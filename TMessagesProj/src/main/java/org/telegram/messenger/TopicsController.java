@@ -161,7 +161,8 @@ public class TopicsController extends BaseController {
                     getMessagesStorage().saveTopics(-chatId, topicsByChatId.get(chatId), true, true, getConnectionsManager().getCurrentTime());
                     getMessagesStorage().putMessages(topics.messages, false, true, false, 0, false, 0, 0);
 
-                    if (!topics.dialogs.isEmpty() && loadType == LOAD_TYPE_LOAD_NEXT) {
+                    if (!topics.dialogs.isEmpty() && loadType == LOAD_TYPE_LOAD_NEXT
+                            && topics.dialogs.get(topics.dialogs.size() - 1) instanceof TLRPC.TL_monoForumDialog) {
                         TLRPC.TL_monoForumDialog lastTopic = (TLRPC.TL_monoForumDialog) topics.dialogs.get(topics.dialogs.size() - 1);
                         TLRPC.Message lastTopicMessage = messagesMap.get(lastTopic.top_message);
                         saveLoadOffset(chatId, lastTopic.top_message, lastTopicMessage == null ? 0 : lastTopicMessage.date, DialogObject.getPeerDialogId(lastTopic.peer));
@@ -187,7 +188,8 @@ public class TopicsController extends BaseController {
                     getMessagesStorage().saveTopics(-chatId, topicsByChatId.get(chatId), true, true, getConnectionsManager().getCurrentTime());
                     getMessagesStorage().putMessages(topics.messages, false, true, false, 0, false, 0, 0);
 
-                    if (!topics.dialogs.isEmpty() && loadType == LOAD_TYPE_LOAD_NEXT) {
+                    if (!topics.dialogs.isEmpty() && loadType == LOAD_TYPE_LOAD_NEXT
+                            && topics.dialogs.get(topics.dialogs.size() - 1) instanceof TLRPC.TL_monoForumDialog) {
                         TLRPC.TL_monoForumDialog lastTopic = (TLRPC.TL_monoForumDialog) topics.dialogs.get(topics.dialogs.size() - 1);
                         TLRPC.Message lastTopicMessage = messagesMap.get(lastTopic.top_message);
                         saveLoadOffset(chatId, lastTopic.top_message, lastTopicMessage == null ? 0 : lastTopicMessage.date, DialogObject.getPeerDialogId(lastTopic.peer));
@@ -1530,3 +1532,4 @@ public class TopicsController extends BaseController {
         return hash;
     }
 }
+

@@ -1483,8 +1483,32 @@ final class FlashChats {
             }
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getSavedDialogs
-                || request instanceof TLRPC.TL_messages_getPinnedSavedDialogs) {
+        if (request instanceof TLRPC.TL_messages_getSavedDialogs) {
+            TLRPC.TL_messages_getSavedDialogs req =
+                    (TLRPC.TL_messages_getSavedDialogs) request;
+            // parent_peer set = channel Direct Messages inbox
+            // (monoforum topics), not Saved Messages sub-dialogs.
+            // Answering with TL_savedDialog here crashed
+            // TopicsController's TL_monoForumDialog cast (2026-12-26,
+            // enabling channel DM at 10 Stars).
+            if (req.parent_peer != null) {
+                monoForumDialogs(req.parent_peer, null, cb);
+            } else {
+                savedDialogs(cb);
+            }
+            return true;
+        }
+        if (request instanceof TLRPC.TL_messages_getSavedDialogsByID) {
+            TLRPC.TL_messages_getSavedDialogsByID req =
+                    (TLRPC.TL_messages_getSavedDialogsByID) request;
+            if (req.parent_peer != null) {
+                monoForumDialogs(req.parent_peer, req.ids, cb);
+            } else {
+                savedDialogs(cb);
+            }
+            return true;
+        }
+        if (request instanceof TLRPC.TL_messages_getPinnedSavedDialogs) {
             savedDialogs(cb);
             return true;
         }
@@ -6790,6 +6814,132 @@ final class FlashChats {
         });
     }
 
+    /**
+     * Channel Direct Messages inbox: one TL_monoForumDialog per
+     * sender in the monoforum chat, exactly what the original
+     * TopicsController/ForumUtilities consume. DM off (or not a
+     * monoforum) answers empty so a stale inbox entry self-heals
+     * instead of crashing; history stays on the server.
+     */
+    private static void monoForumDialogs(TLRPC.InputPeer parentPeer,
+                                         ArrayList<TLRPC.InputPeer> ids,
+                                         RequestDelegate cb) {
+        FlashBridge.peerIds(parentPeer, (authorId, chatId, peer) -> {
+            TLRPC.TL_messages_savedDialogs res =
+                    new TLRPC.TL_messages_savedDialogs();
+            if (chatId == null) {
+                FlashBridge.ok(cb, res);
+                return;
+            }
+            FlashBridge.client().select("chats",
+                    "id=eq." + chatId
+                            + "&select=id,type,direct_messages_enabled,"
+                            + "direct_messages_stars,title,avatar_url,"
+                            + "monoforum_parent_chat_id,owner_id",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject chat = rows.length() > 0
+                                    ? rows.optJSONObject(0) : null;
+                            if (chat == null
+                                    || !"monoforum".equals(
+                                            chat.optString("type"))
+                                    || !chat.optBoolean(
+                                            "direct_messages_enabled",
+                                            false)) {
+                                FlashBridge.ok(cb, res);
+                                return;
+                            }
+                            monoForumDialogsLoaded(chatId, peer, ids,
+                                    res, cb);
+                        }
+                        @Override public void onError(int c, String m) {
+                            FlashBridge.ok(cb, res);
+                        }
+                    });
+        });
+    }
+
+    private static void monoForumDialogsLoaded(
+            String chatId, TLRPC.Peer peer,
+            ArrayList<TLRPC.InputPeer> ids,
+            TLRPC.TL_messages_savedDialogs res, RequestDelegate cb) {
+        String me = FlashBridge.client().getUserId();
+        java.util.HashSet<String> wanted = null;
+        if (ids != null && !ids.isEmpty()) {
+            wanted = new HashSet<>();
+            for (TLRPC.InputPeer id : ids) {
+                if (id != null && id.user_id != 0) {
+                    String uuid = FlashBridge.uuidForLong(id.user_id);
+                    if (uuid != null) wanted.add(uuid);
+                }
+            }
+        }
+        final java.util.HashSet<String> wantedSenders = wanted;
+        FlashBridge.client().select("messages",
+                "chat_id=eq." + chatId
+                        + "&deleted_at=is.null"
+                        + "&select=id,chat_id,sender_id,text,kind,media,"
+                        + "entities,created_at,seq,reply_to_id,edited_at"
+                        + "&order=seq.desc&limit=500",
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        java.util.LinkedHashMap<String, JSONObject> top =
+                                new java.util.LinkedHashMap<>();
+                        java.util.HashMap<String, Integer> unread =
+                                new java.util.HashMap<>();
+                        for (int i = 0; i < rows.length(); i++) {
+                            JSONObject row = rows.optJSONObject(i);
+                            if (row == null) continue;
+                            String sender = row.optString("sender_id");
+                            if (sender == null || sender.isEmpty()
+                                    || "null".equals(sender)) continue;
+                            if (wantedSenders != null
+                                    && !wantedSenders.contains(sender)) {
+                                continue;
+                            }
+                            if (!top.containsKey(sender)) {
+                                top.put(sender, row);
+                            }
+                            if (me != null && !me.equals(sender)) {
+                                unread.put(sender,
+                                        unread.getOrDefault(sender, 0)
+                                                + 1);
+                            }
+                        }
+                        ArrayList<String> senderIds =
+                                new ArrayList<>(top.keySet());
+                        for (String sender : senderIds) {
+                            TLRPC.TL_monoForumDialog dialog =
+                                    new TLRPC.TL_monoForumDialog();
+                            TLRPC.TL_peerUser dialogPeer =
+                                    new TLRPC.TL_peerUser();
+                            dialogPeer.user_id =
+                                    FlashBridge.longId(sender);
+                            dialog.peer = dialogPeer;
+                            TLRPC.Message topMessage = FlashBridge
+                                    .toMessage(top.get(sender), peer);
+                            dialog.top_message = topMessage.id;
+                            dialog.read_inbox_max_id = topMessage.id;
+                            dialog.read_outbox_max_id = topMessage.id;
+                            dialog.unread_count =
+                                    unread.getOrDefault(sender, 0);
+                            res.dialogs.add(dialog);
+                            res.messages.add(topMessage);
+                        }
+                        FlashBridge.loadChats(single(chatId), chats -> {
+                            res.chats.addAll(chats);
+                            FlashBridge.loadProfiles(senderIds, users -> {
+                                res.users.addAll(users);
+                                FlashBridge.ok(cb, res);
+                            });
+                        });
+                    }
+                    @Override public void onError(int c, String m) {
+                        FlashBridge.ok(cb, res);
+                    }
+                });
+    }
+
     private static void commonChats(TLRPC.InputUser input, RequestDelegate cb) {
         String otherId = input instanceof TLRPC.TL_inputUserSelf
                 ? FlashBridge.client().getUserId()
@@ -8001,6 +8151,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

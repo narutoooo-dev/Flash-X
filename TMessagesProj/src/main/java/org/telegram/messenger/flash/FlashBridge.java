@@ -6411,7 +6411,8 @@ public final class FlashBridge {
             return peer;
         }
         if ("channel".equals(type) || "megagroup".equals(type)
-                || "forum".equals(type) || "community".equals(type)) {
+                || "forum".equals(type) || "community".equals(type)
+                || "monoforum".equals(type)) {
             // toChat() builds a TL_channel for these types; the dialog /
             // message peer must be TL_peerChannel too, or original code
             // looks up a basic chat that does not exist.
@@ -8636,6 +8637,8 @@ public final class FlashBridge {
                                                     0, false, false, false);
                                             reconcileDialogsOwner(
                                                     controller, res);
+                                            reconcileMonoForumDialogs(
+                                                    controller, res);
                                             // Complete list, all folders:
                                             // archive has no next page
                                             // either (its skeleton row
@@ -8703,6 +8706,42 @@ public final class FlashBridge {
                         + currentAccount());
             }
             idMap().edit().putString(key, me).apply();
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+            FileLog.e(e);
+        }
+    }
+
+    /**
+     * Channel DM off: the server stops listing the monoforum inbox,
+     * but the original dialogs merge never removes a cached dialog,
+     * so the stale DM entry stayed in chats and crashed on entry
+     * (2026-12-26). Drop local monoforum dialogs the complete
+     * server list no longer contains; channel/history untouched.
+     */
+    private static void reconcileMonoForumDialogs(
+            MessagesController controller,
+            TLRPC.TL_messages_dialogs res) {
+        try {
+            if (controller == null || res == null) return;
+            java.util.HashSet<Long> serverIds = new java.util.HashSet<>();
+            for (TLRPC.Dialog dialog : res.dialogs) {
+                if (dialog != null) serverIds.add(dialog.id);
+            }
+            java.util.ArrayList<Long> stale = new java.util.ArrayList<>();
+            for (int i = 0; i < controller.dialogs_dict.size(); i++) {
+                long did = controller.dialogs_dict.keyAt(i);
+                if (did >= 0 || serverIds.contains(did)) continue;
+                TLRPC.Chat chat = controller.getChat(-did);
+                if (chat != null && chat.monoforum) stale.add(did);
+            }
+            for (long did : stale) {
+                controller.deleteDialog(did, 0);
+            }
+            if (!stale.isEmpty()) {
+                FileLog.d("FlashBridge removed " + stale.size()
+                        + " stale monoforum dialogs (DM off)");
+            }
         } catch (Throwable e) {
             if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
             FileLog.e(e);
@@ -16032,6 +16071,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 
