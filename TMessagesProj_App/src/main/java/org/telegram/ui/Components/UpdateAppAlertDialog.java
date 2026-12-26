@@ -35,6 +35,33 @@ import org.telegram.ui.ActionBar.Theme;
 
 public class UpdateAppAlertDialog extends BottomSheet {
 
+    // Flash X: tracked so unpublishing the update on the server
+    // can close an already-open sheet immediately.
+    private static UpdateAppAlertDialog showingInstance;
+
+    public static void dismissIfShowing() {
+        if (showingInstance != null) {
+            try {
+                showingInstance.dismiss();
+            } catch (Exception ignored) {}
+            showingInstance = null;
+        }
+    }
+
+    @Override
+    public void show() {
+        showingInstance = this;
+        super.show();
+    }
+
+    @Override
+    public void dismiss() {
+        if (showingInstance == this) {
+            showingInstance = null;
+        }
+        super.dismiss();
+    }
+
     private TLRPC.TL_help_appUpdate appUpdate;
     private int accountNum;
     private RadialProgress radialProgress;
@@ -405,4 +432,5 @@ public class UpdateAppAlertDialog extends BottomSheet {
         return false;
     }
 }
+
 

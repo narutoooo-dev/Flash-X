@@ -65,6 +65,20 @@ public class UpdateLayout extends IUpdateLayout {
         updateLayout.setTranslationY(dp(44));
         updateLayout.setBackground(Theme.getSelectorDrawable(0x40ffffff, false));
         sideMenuContainer.addView(updateLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.LEFT | Gravity.BOTTOM));
+        updateLayout.setOnTouchListener((v, event) -> {
+            // Flash X: tapping the X icon dismisses the bar and
+            // clears the persisted pending update; tapping the
+            // rest of the bar keeps the original download action.
+            if (event.getAction() == android.view.MotionEvent.ACTION_UP
+                    && event.getX() < dp(64)
+                    && SharedConfig.isAppUpdateAvailable()
+                    && !FlashUpdateDownload.isDownloading()) {
+                SharedConfig.clearPendingAppUpdate();
+                updateAppUpdateViews(currentAccount, true);
+                return true;
+            }
+            return false;
+        });
         updateLayout.setOnClickListener(v -> {
             if (!SharedConfig.isAppUpdateAvailable()) {
                 return;
@@ -230,4 +244,5 @@ public class UpdateLayout extends IUpdateLayout {
         updateTextView.setText(text, animate);
     }
 }
+
 

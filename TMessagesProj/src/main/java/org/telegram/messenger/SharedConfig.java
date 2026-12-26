@@ -485,6 +485,7 @@ public class SharedConfig {
                     }
                 } else {
                     editor.remove("appUpdate");
+                    editor.remove("appUpdateBuild");
                 }
                 editor.putLong("appUpdateCheckTime", lastUpdateCheckTime);
 
@@ -832,6 +833,18 @@ public class SharedConfig {
             currentVersion = buildVersion();
         }
         return pendingAppUpdateBuildVersion == currentVersion;
+    }
+
+    // Flash X: server unpublished the update (or installed build
+    // caught up) - drop the persisted pending state so the sheet
+    // and bottom bar cannot outlive the server decision.
+    public static void clearPendingAppUpdate() {
+        if (pendingAppUpdate == null) {
+            return;
+        }
+        pendingAppUpdate = null;
+        pendingAppUpdateBuildVersion = 0;
+        saveConfig();
     }
 
     public static boolean setNewAppVersionAvailable(TLRPC.TL_help_appUpdate update) {
@@ -1908,5 +1921,6 @@ public class SharedConfig {
 
 
 }
+
 
 

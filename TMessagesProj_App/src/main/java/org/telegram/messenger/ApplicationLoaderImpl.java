@@ -43,8 +43,14 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
     }
 
     @Override
+    public void dismissUpdateAppPopup() {
+        UpdateAppAlertDialog.dismissIfShowing();
+    }
+
+    @Override
     public IUpdateLayout takeUpdateLayout(Activity activity,
                                           ViewGroup sideMenuContainer) {
         return new UpdateLayout(activity, sideMenuContainer);
     }
 }
+

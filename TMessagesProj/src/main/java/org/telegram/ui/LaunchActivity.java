@@ -6275,7 +6275,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             });
             return;
         }
-        if (!force && Math.abs(System.currentTimeMillis() - SharedConfig.lastUpdateCheckTime) < MessagesController.getInstance(0).updateCheckDelay * 1000) {
+        // Flash X: recheck on launch and on every foreground while
+        // an update bar/sheet is pending, so unpublishing the
+        // update on the server clears it immediately instead of
+        // waiting out the upstream check interval.
+        final boolean firstCheck = firstAppUpdateCheck;
+        firstAppUpdateCheck = false;
+        if (!force && !firstCheck && SharedConfig.pendingAppUpdate == null && Math.abs(System.currentTimeMillis() - SharedConfig.lastUpdateCheckTime) < MessagesController.getInstance(0).updateCheckDelay * 1000) {
             return;
         }
         final TLRPC.TL_help_getAppUpdate req = new TLRPC.TL_help_getAppUpdate();
@@ -6321,6 +6327,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 });
             } else if (response instanceof TLRPC.TL_help_noAppUpdate) {
                 AndroidUtilities.runOnUIThread(() -> {
+                    // Flash X: no update on the server anymore -
+                    // clear persisted pending state and refresh the
+                    // bottom bar / sheet right away.
+                    final boolean hadPending = SharedConfig.pendingAppUpdate != null;
+                    SharedConfig.clearPendingAppUpdate();
+                    ApplicationLoader.applicationLoaderInstance.dismissUpdateAppPopup();
+                    if (blockingUpdateView != null) {
+                        blockingUpdateView.setVisibility(android.view.View.GONE);
+                    }
+                    if (hadPending) {
+                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.appUpdateAvailable);
+                    }
                     if (progress != null) {
                         progress.end();
                         BaseFragment fragment = getLastFragment();
@@ -9775,6 +9793,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 }
+
 
 
 

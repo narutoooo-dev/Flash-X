@@ -1018,6 +1018,9 @@ public class ApplicationLoader extends Application {
         return false;
     }
 
+    public void dismissUpdateAppPopup() {
+    }
+
     public boolean showCustomUpdateAppPopup(Context context, BetaUpdate update, int account) {
         return false;
     }
@@ -1085,6 +1088,7 @@ public class ApplicationLoader extends Application {
         return null;
     }
 }
+
 
 
 
