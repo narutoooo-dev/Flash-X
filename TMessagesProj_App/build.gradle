@@ -142,17 +142,17 @@ android {
         }
     }
 
-    // 13.4.10: displayed code 7425 (APP_VERSION_CODE 7424 + 1, ABI
-    // digit appended by plugin => raw 74259). Admin update row:
-    // code 7425 (displayed scale) + name 13.4.10. Users on
-    // 13.4.9/7424 see the update; after installing 13.4.10/7425
+    // 13.4.11: displayed code 7426 (APP_VERSION_CODE 7425 + 1, ABI
+    // digit appended by plugin => raw 74269). Admin update row:
+    // code 7426 (displayed scale) + name 13.4.11. Users on
+    // 13.4.10/7425 see the update; after installing 13.4.11/7426
     // neither code nor name is newer, so no update loop.
     defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE) + 1
 
     defaultConfig {
         minSdk 23
         targetSdk 36
-        versionName "13.4.10"
+        versionName "13.4.11"
         ndkVersion "27.2.12479018"
 
         multiDexEnabled true
@@ -184,6 +184,7 @@ telegramApp {
 }
 
 apply plugin: 'com.google.gms.google-services'
+
 
 
 

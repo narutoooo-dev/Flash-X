@@ -180,6 +180,14 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
     private final LinkSpanDrawable.LinksTextView subtitleCollectiblesStarsView;
 
     private final ArrayList<GiftPremiumBottomSheet.GiftTier> premiumTiers = new ArrayList<>();
+    // Flash X: premium gift options on our server are Stars (XTR) only, so
+    // updatePremiumTiers() builds no tiers from them. Without this one-shot
+    // guard the empty-tiers branch reloads options, the cached callback runs
+    // synchronously and re-enters updatePremiumTiers() forever (stack
+    // overflow). Load at most once per sheet; tiers still rebuild from the
+    // loaded options on later notifications.
+    private boolean premiumOptionsLoadAttempted;
+    private boolean premiumOptionsLoaded;
 
     private final StarsController.GiftsList myGifts;
     private int TAB_ALL = -1;
@@ -1129,16 +1137,18 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 });
             }
         }
-        if (premiumTiers.isEmpty()) {
+        if (premiumTiers.isEmpty() && !premiumOptionsLoadAttempted) {
+            premiumOptionsLoadAttempted = true;
             BoostRepository.loadGiftOptions(currentAccount, null, paymentOptions -> {
+                premiumOptionsLoaded = true;
                 if (getContext() == null || !isShown()) return;
                 options = BoostRepository.filterGiftOptions(paymentOptions, 1);
                 options = BoostRepository.filterGiftOptionsByBilling(options);
                 if (!options.isEmpty()) {
                     updatePremiumTiers();
-                    if (adapter != null) {
-                        adapter.update(true);
-                    }
+                }
+                if (adapter != null) {
+                    adapter.update(true);
                 }
             });
         }
@@ -1172,7 +1182,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 for (GiftPremiumBottomSheet.GiftTier tier : premiumTiers) {
                     items.add(GiftCell.Factory.asPremiumGift(tier));
                 }
-            } else {
+            } else if (!premiumOptionsLoaded) {
                 items.add(UItem.asFlicker(1, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
                 items.add(UItem.asFlicker(2, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
                 items.add(UItem.asFlicker(3, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
@@ -3726,4 +3736,5 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         }
     }
 }
+
 
