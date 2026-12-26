@@ -542,8 +542,33 @@ public class StoryEntry {
                 opts.inDensity = opts.outHeight;
                 opts.inTargetDensity = maxHeight;
             }
-            return decode.decode(opts);
+            Bitmap decoded = decode.decode(opts);
+            return capBitmapSize(decoded, Math.max(maxWidth, 1), Math.max(maxHeight, 1));
         }
+    }
+
+    // Flash X: some decoders ignore density scaling and return a
+    // full-size bitmap (100MB+) that crashes Canvas drawBitmap.
+    // Downsample anything far above the requested bounds.
+    public static Bitmap capBitmapSize(Bitmap bitmap, int maxWidth, int maxHeight) {
+        if (bitmap == null || bitmap.isRecycled()) {
+            return bitmap;
+        }
+        int limitW = Math.max(maxWidth * 2, 2048);
+        int limitH = Math.max(maxHeight * 2, 2048);
+        if (bitmap.getWidth() <= limitW && bitmap.getHeight() <= limitH
+                && bitmap.getByteCount() <= 64 * 1024 * 1024) {
+            return bitmap;
+        }
+        float scale = Math.min(limitW / (float) bitmap.getWidth(),
+                limitH / (float) bitmap.getHeight());
+        int w = Math.max(1, Math.round(bitmap.getWidth() * scale));
+        int h = Math.max(1, Math.round(bitmap.getHeight() * scale));
+        Bitmap scaled = Bitmap.createScaledBitmap(bitmap, w, h, true);
+        if (scaled != bitmap) {
+            bitmap.recycle();
+        }
+        return scaled;
     }
 
     public File getOriginalFile() {
@@ -1777,3 +1802,4 @@ public class StoryEntry {
         return (long) (attr.video_start_ts * 1000L);
     }
 }
+

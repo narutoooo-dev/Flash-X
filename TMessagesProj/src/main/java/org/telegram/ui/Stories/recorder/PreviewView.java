@@ -710,7 +710,7 @@ public class PreviewView extends FrameLayout {
                 if (bitmap != null && !bitmap.isRecycled()) {
                     bitmap.recycle();
                 }
-                bitmap = resultedBitmap[0];
+                bitmap = StoryEntry.capBitmapSize(resultedBitmap[0], AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y);
                 if (entry != null && !entry.isDraft && entry.isVideo && bitmap != null) {
                     entry.width = bitmap.getWidth();
                     entry.height = bitmap.getHeight();
@@ -2026,3 +2026,4 @@ public class PreviewView extends FrameLayout {
         }
     }
 }
+
