@@ -1153,6 +1153,10 @@ final class FlashExtra {
                             ? "A new version is available. Please update."
                             : FlashBridge.forceUpdateMessage;
                     update.url = url;
+                    // FLAG_2 marks url present; without it the
+                    // persisted pending update lost the URL on
+                    // restart and the update bar vanished.
+                    update.flags |= TLRPC.TLObject.FLAG_2;
                     FlashBridge.ok(cb, update);
                 } else {
                     FlashBridge.ok(cb, new TLRPC.TL_help_noAppUpdate());
@@ -3922,6 +3926,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

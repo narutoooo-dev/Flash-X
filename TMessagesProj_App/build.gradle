@@ -142,17 +142,17 @@ android {
         }
     }
 
-    // 13.4.12: displayed code 7427 (APP_VERSION_CODE 7426 + 1, ABI
+    // 13.4.13: displayed code 7428 (APP_VERSION_CODE 7427 + 1, ABI
     // digit appended by plugin => raw 74269). Admin update row:
-    // code 7427 (displayed scale) + name 13.4.12. Users on
-    // 13.4.10/7425 see the update; after installing 13.4.12/7427
+    // code 7428 (displayed scale) + name 13.4.13. Users on
+    // 13.4.10/7425 see the update; after installing 13.4.13/7428
     // neither code nor name is newer, so no update loop.
     defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE) + 1
 
     defaultConfig {
         minSdk 23
         targetSdk 36
-        versionName "13.4.12"
+        versionName "13.4.13"
         ndkVersion "27.2.12479018"
 
         multiDexEnabled true

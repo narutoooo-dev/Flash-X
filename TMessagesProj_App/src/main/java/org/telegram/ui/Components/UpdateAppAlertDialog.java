@@ -300,8 +300,36 @@ public class UpdateAppAlertDialog extends BottomSheet {
                 FileLoader.getInstance(accountNum).loadFile(appUpdate.document, "update", FileLoader.PRIORITY_NORMAL, 1);
             } else if (appUpdate.url != null
                     && appUpdate.url.startsWith("https://")) {
-                org.telegram.messenger.browser.Browser
-                        .openUrl(getContext(), appUpdate.url);
+                // Flash X: download inside the app, no browser.
+                if (FlashUpdateDownload.isDownloading()) {
+                    FlashUpdateDownload.cancel();
+                    return;
+                }
+                java.io.File ready = FlashUpdateDownload.downloadedFile(getContext());
+                if (ready != null) {
+                    android.app.Activity activity = org.telegram.messenger.AndroidUtilities.findActivity(getContext());
+                    if (activity != null) {
+                        FlashUpdateDownload.install(activity, ready);
+                    }
+                    dismiss();
+                    return;
+                }
+                FlashUpdateDownload.start(getContext(), appUpdate.url, new FlashUpdateDownload.Callback() {
+                    @Override public void onProgress(int percent) {
+                        doneButton.setText(LocaleController.formatString(R.string.AppUpdateDownloading, percent), false);
+                    }
+                    @Override public void onDone(java.io.File file) {
+                        android.app.Activity activity = org.telegram.messenger.AndroidUtilities.findActivity(getContext());
+                        if (activity != null) {
+                            FlashUpdateDownload.install(activity, file);
+                        }
+                        dismiss();
+                    }
+                    @Override public void onError(String message) {
+                        doneButton.setText(LocaleController.formatString("AppUpdateDownloadNow", R.string.AppUpdateDownloadNow), false);
+                    }
+                });
+                return;
             }
             dismiss();
         });
@@ -368,3 +396,4 @@ public class UpdateAppAlertDialog extends BottomSheet {
         return false;
     }
 }
+

@@ -70,11 +70,33 @@ public class UpdateLayout extends IUpdateLayout {
                 return;
             }
             if (SharedConfig.pendingAppUpdate.document == null) {
-                // Flash URL update: open the Admin APK link.
+                // Flash X: download inside the app, no browser.
+                if (FlashUpdateDownload.isDownloading()) {
+                    FlashUpdateDownload.cancel();
+                    updateAppUpdateViews(currentAccount, true);
+                    return;
+                }
+                java.io.File ready = FlashUpdateDownload.downloadedFile(activity);
+                if (ready != null) {
+                    FlashUpdateDownload.install(activity, ready);
+                    return;
+                }
                 if (SharedConfig.pendingAppUpdate.url != null) {
-                    org.telegram.messenger.browser.Browser.openUrl(
-                            activity,
-                            SharedConfig.pendingAppUpdate.url);
+                    updateLayoutIcon.setIcon(MediaActionDrawable.ICON_CANCEL, true, true);
+                    FlashUpdateDownload.start(activity, SharedConfig.pendingAppUpdate.url, new FlashUpdateDownload.Callback() {
+                        @Override public void onProgress(int percent) {
+                            setUpdateText(LocaleController.formatString(R.string.AppUpdateDownloading, percent), true);
+                            updateLayoutIcon.setProgress(percent / 100f, true);
+                        }
+                        @Override public void onDone(java.io.File file) {
+                            updateLayoutIcon.setIcon(MediaActionDrawable.ICON_UPDATE, true, true);
+                            setUpdateText(LocaleController.getString(R.string.AppUpdateNow), true);
+                            FlashUpdateDownload.install(activity, file);
+                        }
+                        @Override public void onError(String message) {
+                            updateAppUpdateViews(currentAccount, true);
+                        }
+                    });
                 }
                 return;
             }
@@ -208,3 +230,4 @@ public class UpdateLayout extends IUpdateLayout {
         updateTextView.setText(text, animate);
     }
 }
+
