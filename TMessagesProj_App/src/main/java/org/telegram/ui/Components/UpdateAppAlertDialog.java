@@ -75,8 +75,17 @@ public class UpdateAppAlertDialog extends BottomSheet {
             background = new View(context);
             if (hasBackground) {
                 background.setBackground(Theme.AdaptiveRipple.filledRectByKey(Theme.key_featuredStickers_addButton, 4));
+            } else {
+                // Flash X: faint light-blue button background like
+                // the primary button design, with contained ripple.
+                int faintBlue = androidx.core.graphics.ColorUtils.setAlphaComponent(
+                        Theme.getColor(Theme.key_featuredStickers_addButton), 26);
+                background.setBackground(Theme.AdaptiveRipple.filledRect(faintBlue, 4));
             }
-            addView(background, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, 16, withoutBackground ? 0 : 16, 16, 16));
+            // Original press animation (same as ButtonWithCounterView),
+            // contained within the button bounds, incl. long-press.
+            org.telegram.ui.Components.ScaleStateListAnimator.apply(this, .02f, 1.2f);
+            addView(background, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, 16, 16, 16, 16));
 
             for (int a = 0; a < 2; a++) {
                 textView[a] = new TextView(context);
