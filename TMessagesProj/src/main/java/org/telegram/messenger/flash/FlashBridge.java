@@ -3076,6 +3076,7 @@ public final class FlashBridge {
     // Rollout bucket is per user: one account's flag answer must
     // never enable/disable the feature for another account.
     private static final boolean[] beforeAfterEnabled = new boolean[4];
+    private static final boolean[] beforeAfterFlagLoaded = new boolean[4];
     private static final long[] beforeAfterFlagAt = new long[4];
 
     static String variantFlagKey() {
@@ -3104,6 +3105,18 @@ public final class FlashBridge {
     }
 
     public static boolean beforeAfterActive() {
+        // Synchronous last-known state: the attach tab/menu must not
+        // wait for the async flag fetch (it was missing on first open).
+        // Default ON in every variant per owner order; the server flag
+        // can still turn it off and that answer is persisted.
+        try {
+            String key = "before_after_" + variantFlagKey() + "_" + currentAccount();
+            if (!beforeAfterFlagLoaded[currentAccount()]) {
+                beforeAfterEnabled[currentAccount()] =
+                        idMap().getBoolean(key, true);
+                beforeAfterFlagLoaded[currentAccount()] = true;
+            }
+        } catch (Throwable ignored) {}
         refreshBeforeAfterFlag();
         return beforeAfterEnabled[currentAccount()];
     }
@@ -3130,6 +3143,11 @@ public final class FlashBridge {
                             : Math.abs(me.hashCode()) % 100;
                     beforeAfterEnabled[currentAccount()] = row.optBoolean("is_enabled", false)
                             && rollout > bucket;
+                    try {
+                        idMap().edit().putBoolean("before_after_"
+                                + variantFlagKey() + "_" + currentAccount(),
+                                beforeAfterEnabled[currentAccount()]).apply();
+                    } catch (Throwable ignored) {}
                 }
                 @Override public void onError(int code, String msg) {
                     // Keep last known state; never break rendering.
@@ -16071,6 +16089,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

@@ -1558,6 +1558,12 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
     private boolean beforeAfterMode;
     public boolean isBeforeAfterMode() { return beforeAfterMode; }
     public void setBeforeAfterMode(boolean value) { beforeAfterMode = value; }
+
+    /** Send the two selected photos as Before/After (attach menu entry). */
+    public void sendBeforeAfter() {
+        beforeAfterMode = true;
+        sendPressed(true, 0, 0, 0, false);
+    }
     private EmojiView.EmojiViewDelegate emojiViewDelegate;
 
     /** The sheet's geometry of the frame (see computeSheetMetrics); the layouts read it, never compute their own. */
@@ -9450,3 +9456,4 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         }
     }
 }
+

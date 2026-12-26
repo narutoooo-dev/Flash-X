@@ -259,6 +259,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     public final static int preview = 7;
     public final static int caption = 8;
     public final static int stars = 9;
+    public final static int before_after = -100;
 
     private ActionBarMenuSubItem spoilerItem;
     private ActionBarMenuSubItem compressItem;
@@ -810,6 +811,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         parentAlert.selectedMenuItem.addSubItem(open_in, R.drawable.msg_openin, LocaleController.getString(R.string.OpenInExternalApp));
         compressItem = parentAlert.selectedMenuItem.addSubItem(compress, R.drawable.msg_filehq, LocaleController.getString(R.string.SendWithoutCompression));
         parentAlert.selectedMenuItem.addSubItem(group, R.drawable.msg_ungroup, LocaleController.getString(R.string.SendWithoutGrouping));
+        parentAlert.selectedMenuItem.addSubItem(before_after, R.drawable.msg_view_file, LocaleController.getString(R.string.BeforeAfterAttach));
         parentAlert.selectedMenuItem.addColoredGap(media_gap);
         spoilerItem = parentAlert.selectedMenuItem.addSubItem(spoiler, R.drawable.msg_spoiler, LocaleController.getString(R.string.EnablePhotoSpoiler));
         qualityItem = parentAlert.selectedMenuItem.addSubItem(quality, R.drawable.menu_quality_hd, getString(R.string.SendInHighQuality));
@@ -3733,6 +3735,9 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             }
         } else if (id == preview) {
             parentAlert.updatePhotoPreview(parentAlert.getCurrentAttachLayout() != parentAlert.getPhotoPreviewLayout());
+        } else if (id == before_after) {
+            parentAlert.closeHeaderMenu();
+            parentAlert.sendBeforeAfter();
         } else if (id == stars) {
             StarsIntroActivity.showMediaPriceSheet(getContext(), getStarsPrice(), true, (price, done) -> {
                 done.run();
@@ -3868,6 +3873,16 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             parentAlert.selectedMenuItem.showSubItem(media_gap);
         } else {
             parentAlert.selectedMenuItem.hideSubItem(media_gap);
+        }
+        boolean hasBeforeAfter = count == 2 && getSelectedPhotosCount() == 2
+                && parentAlert != null && parentAlert.editingMessageObject == null
+                && parentAlert.baseFragment instanceof ChatActivity
+                && !((ChatActivity) parentAlert.baseFragment).isSecretChat()
+                && org.telegram.messenger.flash.FlashBridge.beforeAfterActive();
+        if (hasBeforeAfter) {
+            parentAlert.selectedMenuItem.showSubItem(before_after);
+        } else {
+            parentAlert.selectedMenuItem.hideSubItem(before_after);
         }
         if (hasStars) {
             updateStarsItem();
@@ -5632,3 +5647,4 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
     }
 }
+
