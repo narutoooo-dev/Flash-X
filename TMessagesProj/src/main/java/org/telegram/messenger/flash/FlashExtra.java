@@ -1156,7 +1156,7 @@ final class FlashExtra {
                     // FLAG_2 marks url present; without it the
                     // persisted pending update lost the URL on
                     // restart and the update bar vanished.
-                    update.flags |= TLRPC.TLObject.FLAG_2;
+                    update.flags |= org.telegram.tgnet.TLObject.FLAG_2;
                     FlashBridge.ok(cb, update);
                 } else {
                     FlashBridge.ok(cb, new TLRPC.TL_help_noAppUpdate());
