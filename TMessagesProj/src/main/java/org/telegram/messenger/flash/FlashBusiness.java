@@ -462,9 +462,23 @@ final class FlashBusiness {
                     JSONArray replies = quickReplies(biz);
                     JSONObject reply = null;
                     if (sc instanceof TLRPC.TL_inputQuickReplyShortcutId) {
-                        reply = findReply(replies,
-                                ((TLRPC.TL_inputQuickReplyShortcutId) sc)
-                                        .shortcut_id);
+                        int wantedId = ((TLRPC.TL_inputQuickReplyShortcutId) sc)
+                                .shortcut_id;
+                        reply = findReply(replies, wantedId);
+                        if (reply == null) {
+                            // Greeting/Away creation sends the template
+                            // against a shortcut id the server has not
+                            // issued yet; rejecting it showed the red
+                            // failed bubble and Remove shortcut on exit
+                            // (2026-12-27). Create it under that id
+                            // (or the next free id when 0).
+                            reply = new JSONObject()
+                                    .put("id", wantedId > 0 ? wantedId
+                                            : nextReplyId(replies))
+                                    .put("name", "")
+                                    .put("messages", new JSONArray());
+                            replies.put(reply);
+                        }
                     } else if (sc instanceof TLRPC.TL_inputQuickReplyShortcut) {
                         String name = ((TLRPC.TL_inputQuickReplyShortcut) sc)
                                 .shortcut;
@@ -2441,6 +2455,7 @@ final class FlashBusiness {
         return lang;
     }
 }
+
 
 
 
