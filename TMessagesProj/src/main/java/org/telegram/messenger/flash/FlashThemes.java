@@ -697,7 +697,16 @@ final class FlashThemes {
                                         .put("p_chat", chatUuid)
                                         .put("p_message", messageUuid)
                                         .put("p_stars",
-                                                Math.max(1, req.count)),
+                                                Math.max(1, req.count))
+                                        // count is the increment sent
+                                        // this time (original semantics);
+                                        // random_id deduplicates a
+                                        // retried request server-side so
+                                        // cumulative sends above 10k add
+                                        // up instead of reverting.
+                                        .put("p_random_id",
+                                                String.valueOf(
+                                                        req.random_id)),
                                 new FlashSupabaseClient
                                         .Callback<JSONArray>() {
                                     @Override public void onSuccess(
@@ -4525,6 +4534,7 @@ final class FlashThemes {
         });
     }
 }
+
 
 
 
