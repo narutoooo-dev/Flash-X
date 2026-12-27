@@ -174,6 +174,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (store != null && refreshToken != null && !sessionEnded
+                && verifyRetryStep > 0) {
+            verifyAdmin();
+        }
         // Returning to Admin after a while: silently rotate an expired
         // or expiring access token before the next action needs it.
         if (store == null || refreshToken == null) return;
@@ -1139,7 +1143,8 @@ public class MainActivity extends Activity {
                     cb.run(null, text, code);
                     return;
                 }
-                if ((code == 429 || code == 502 || code == 503
+                if ((code == 402 || code == 429 || code == 500
+                        || code == 502 || code == 503
                         || code == 504) && attemptsLeft > 1) {
                     scheduleRequestRetry(method, url, body, auth,
                             retried, attemptsLeft, cb);
@@ -1499,6 +1504,7 @@ public class MainActivity extends Activity {
                     ui(() -> {
                         if (!homeShownFromCache) showRestoreRetry();
                     });
+                    scheduleVerifyRetry();
                     return;
                 }
             }
@@ -1513,6 +1519,7 @@ public class MainActivity extends Activity {
                         && ("owner".equals(role) || "admin".equals(role))
                         && !me.optBoolean("is_banned")) {
                     sessionEnded = false;
+                    verifyRetryStep = 0;
                     cacheAdminMe(me);
                     // Cached-first home already painted (and its
                     // admin_stats already fired): re-rendering the
@@ -1528,19 +1535,34 @@ public class MainActivity extends Activity {
                 } else if (token == null && refreshToken == null) {
                     // Refresh was definitively rejected and endSession
                     // already routed to login.
-                } else if (homeShownFromCache) {
-                    // Transient failure with a cached home on screen:
-                    // keep it (session saved), re-verify shortly.
-                    homeShownFromCache = false;
-                    toast("تعذّر الاتصال الآن. جلستك محفوظة.");
-                    deadlineScheduler.schedule(this::verifyAdmin,
-                            30_000,
-                            java.util.concurrent.TimeUnit.MILLISECONDS);
                 } else {
-                    showRestoreRetry();
+                    // Transient failure (network/402/429/5xx):
+                    // session and cached home stay, auto-retry
+                    // with backoff forever until the server
+                    // answers. Never a dead screen, never login.
+                    if (homeShownFromCache) {
+                        homeShownFromCache = false;
+                        toast("تعذّر الاتصال الآن. جلستك محفوظة.");
+                    } else {
+                        showRestoreRetry();
+                    }
+                    scheduleVerifyRetry();
                 }
             }));
         });
+    }
+
+    private int verifyRetryStep;
+
+    private void scheduleVerifyRetry() {
+        if (sessionEnded || refreshToken == null) return;
+        long[] delays = {5_000, 15_000, 30_000, 60_000};
+        long delay = delays[Math.min(verifyRetryStep++,
+                delays.length - 1)];
+        try {
+            deadlineScheduler.schedule(this::verifyAdmin, delay,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Throwable ignored) {}
     }
 
     /** Original-component retry surface while the saved session waits
