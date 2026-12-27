@@ -43,6 +43,7 @@ import java.util.HashSet;
 public class FlashAdsActivity extends UniversalFragment {
 
     private static final int ROW_SEARCH = 1;
+    private static final int ROW_START = 3;
     private static final int ROW_SUBMIT = 2;
     private static final int ROW_CHANNEL_BASE = 1000;
     private static final int ROW_CAMPAIGN_BASE = 5000;
@@ -194,6 +195,38 @@ public class FlashAdsActivity extends UniversalFragment {
                         "A short ad shown at the bottom of public channels only, paid from your internal GRAM wallet. Private chats are never targeted, and channel owners earn their share of every view."),
                 R.raw.channel_create));
         items.add(UItem.asShadow(null));
+        // Internal Flash Ads platform landing (original components
+        // only, real internal numbers -- no invented reach figures).
+        long myViews = 0, myClicks = 0;
+        for (int i = 0; i < campaigns.length(); i++) {
+            JSONObject c = campaigns.optJSONObject(i);
+            if (c != null) {
+                myViews += c.optLong("impressions_count", 0);
+                myClicks += c.optLong("clicks_count", 0);
+            }
+        }
+        items.add(UItem.asButton(ROW_START, R.drawable.ads_info_rocket,
+                t("ابدأ الإعلان", "Start Advertising")).accent());
+        items.add(UItem.asButton(0, R.drawable.ads_info_target,
+                t("دقيق وفعّال", "Precise and Efficient"),
+                t("اختر القنوات العامة بنفسك، وادفع مقابل المشاهدات الحقيقية فقط.",
+                        "Choose the public channels yourself and pay only for real views.")));
+        items.add(UItem.asButton(0, R.drawable.ads_info_lock,
+                t("يحترم الخصوصية", "Privacy-Conscious"),
+                t("لا استهداف للمحادثات الخاصة أو جهات الاتصال أبدًا.",
+                        "Private chats and contacts are never targeted.")));
+        items.add(UItem.asButton(0, R.drawable.msg_channel,
+                t("مفيد لصنّاع المحتوى", "Beneficial for Creators"),
+                t("يحصل صاحب القناة على 50% من قيمة كل مشاهدة.",
+                        "Channel owners earn 50% of every view.")));
+        items.add(UItem.asButton(0,
+                t("إعلاناتك حتى الآن", "Your ads so far"),
+                campaigns.length() + " · " + myViews + " "
+                        + t("مشاهدة", "views") + " · " + myClicks + " "
+                        + t("نقرة", "clicks")));
+        items.add(UItem.asShadow(t(
+                "منصة إعلانات Flash X الداخلية على خادمنا، لا موقع خارجي.",
+                "The internal Flash X Ads platform on our server, no external site.")));
 
         items.add(UItem.asHeader(t("الأسعار والمحفظة", "Pricing and wallet")));
         if (loading || config == null) {
@@ -315,7 +348,12 @@ public class FlashAdsActivity extends UniversalFragment {
     @Override
     protected void onClick(UItem item, View view, int position,
                            float x, float y) {
-        if (item.id == ROW_SEARCH) {
+        if (item.id == ROW_START) {
+            if (textField != null) {
+                textField.requestFocus();
+                AndroidUtilities.showKeyboard(textField);
+            }
+        } else if (item.id == ROW_SEARCH) {
             searchChannels(searchField.getText() == null ? ""
                     : searchField.getText().toString().trim());
         } else if (item.id >= ROW_CHANNEL_BASE

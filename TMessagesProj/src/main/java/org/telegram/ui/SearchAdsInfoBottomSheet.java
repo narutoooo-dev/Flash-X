@@ -135,7 +135,8 @@ public class SearchAdsInfoBottomSheet extends BottomSheetWithRecyclerListView {
         String bottomSubtitle2 = getString(R.string.SearchAdsAboutLaunchLearnMore);
         CharSequence stringBuilder2 = AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(bottomSubtitle2, () -> {
             dismiss();
-            Browser.openUrl(getContext(), LocaleController.getString(R.string.PromoteUrl));
+            { BaseFragment last = LaunchActivity.getSafeLastFragment();
+              if (last != null) last.presentFragment(new FlashAdsActivity()); }
         }), true);
         SpannableStringBuilder bottomSubtitleFinal = AndroidUtilities.replaceCharSequence("%1$s", bottomSubtitle1, stringBuilder2);
         LinkSpanDrawable.LinksTextView textViewSubtitle4 = new LinkSpanDrawable.LinksTextView(context);

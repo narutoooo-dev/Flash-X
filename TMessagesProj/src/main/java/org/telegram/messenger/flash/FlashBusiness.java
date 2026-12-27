@@ -163,7 +163,14 @@ final class FlashBusiness {
                 full.business_away_message = awayFromJson(away);
                 full.flags2 |= 1 << 3;
             }
-            done.run();
+            // Do Not Hide Ads toggle (PremiumPreviewFragment):
+            // persisted in settings.sponsored; without reading it
+            // back the switch reverted on reopen.
+            FlashExtra.getSettings("settings", settings -> {
+                full.sponsored_enabled =
+                        settings.optBoolean("sponsored", false);
+                done.run();
+            });
         });
     }
 
@@ -1125,6 +1132,9 @@ final class FlashBusiness {
                             .put("title", req.link == null
                                     || req.link.title == null
                                     ? "" : req.link.title)
+                            .put("entities", FlashBridge.entitiesJson(
+                                    req.link == null ? null
+                                            : req.link.entities))
                             .put("views", 0);
                     links.put(link);
                     biz.put("chat_links", links);
@@ -1146,9 +1156,8 @@ final class FlashBusiness {
                     if (links != null) {
                         for (int i = 0; i < links.length(); i++) {
                             JSONObject link = links.optJSONObject(i);
-                            if (link != null && req.slug != null
-                                    && req.slug.equals(
-                                            link.optString("slug"))) {
+                            if (link != null
+                                    && slugEquals(link, req.slug)) {
                                 found = link;
                             }
                         }
@@ -1162,6 +1171,8 @@ final class FlashBusiness {
                                 ? "" : req.link.message);
                         found.put("title", req.link.title == null
                                 ? "" : req.link.title);
+                        found.put("entities", FlashBridge.entitiesJson(
+                                req.link.entities));
                     }
                     JSONObject result = found;
                     saveBiz(biz, () -> FlashBridge.ok(cb, chatLink(result)),
@@ -1197,7 +1208,8 @@ final class FlashBusiness {
             return true;
         }
         if (request instanceof TL_account.resolveBusinessChatLink) {
-            String slug = ((TL_account.resolveBusinessChatLink) request).slug;
+            String slug = normalizeSlug(
+                    ((TL_account.resolveBusinessChatLink) request).slug);
             try {
                 FlashBridge.client().rpc("resolve_business_chat_link",
                         new JSONObject().put("p_slug",
@@ -1372,8 +1384,25 @@ final class FlashBusiness {
         return handleSettings(request, cb);
     }
 
+    /** Original edit/delete send the FULL link as slug
+     *  (BusinessLinksController: req.slug = link.link), while we
+     *  store only the slug -- comparing verbatim made every preset
+     *  message edit fail LINK_INVALID and reopen empty
+     *  (device video 2026-12-28). Accept full link or bare slug. */
+    static String normalizeSlug(String slug) {
+        if (slug == null) return "";
+        String value = slug.trim();
+        int marker = value.lastIndexOf("/m/");
+        if (marker >= 0) value = value.substring(marker + 3);
+        int query = value.indexOf('?');
+        if (query >= 0) value = value.substring(0, query);
+        int slash = value.lastIndexOf('/');
+        if (slash >= 0) value = value.substring(slash + 1);
+        return value;
+    }
+
     private static boolean slugEquals(JSONObject link, String slug) {
-        return slug != null && slug.equals(link.optString("slug"));
+        return normalizeSlug(slug).equals(link.optString("slug"));
     }
 
     private static TL_account.TL_businessChatLink chatLink(JSONObject link) {
@@ -1382,6 +1411,14 @@ final class FlashBusiness {
         res.link = FlashBridge.profileLinkBase() + "m/"
                 + link.optString("slug");
         res.message = link.optString("message", "");
+        JSONArray entities = link.optJSONArray("entities");
+        if (entities != null) {
+            for (int i = 0; i < entities.length(); i++) {
+                TLRPC.MessageEntity entity = FlashBridge.parseEntity(
+                        entities.optJSONObject(i));
+                if (entity != null) res.entities.add(entity);
+            }
+        }
         res.title = link.optString("title", "");
         res.views = link.optInt("views");
         if (!res.title.isEmpty()) res.flags |= 1;

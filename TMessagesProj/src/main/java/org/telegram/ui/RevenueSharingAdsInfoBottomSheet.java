@@ -153,7 +153,7 @@ public class RevenueSharingAdsInfoBottomSheet extends BottomSheetWithRecyclerLis
 
         CharSequence privateText = AndroidUtilities.replaceSingleTag(LocaleController.getString(R.string.AdsInfoCompactPrivateText), Theme.key_windowBackgroundWhiteBlueText4, 0, () -> {
             dismiss();
-            Browser.openUrl(getContext(), LocaleController.getString(R.string.PrivacyPolicyUrl));
+            Browser.openUrl(getContext(), "https://flash.deltadev.me/privacy");
         });
         linearLayout.addView(new FeatureCell(context, R.drawable.ads_info_lock, LocaleController.getString(R.string.AdsInfoCompactPrivateTitle), privateText),
             LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 24, 0, 0));
@@ -161,7 +161,8 @@ public class RevenueSharingAdsInfoBottomSheet extends BottomSheetWithRecyclerLis
             LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 18, 0, 0));
         CharSequence launchText = AndroidUtilities.replaceSingleTag(LocaleController.getString(R.string.AdsInfoCompactLaunchText), Theme.key_windowBackgroundWhiteBlueText4, 0, () -> {
             dismiss();
-            Browser.openUrl(getContext(), LocaleController.getString(R.string.PromoteUrl));
+            { BaseFragment last = LaunchActivity.getSafeLastFragment();
+              if (last != null) last.presentFragment(new FlashAdsActivity()); }
         });
         linearLayout.addView(new FeatureCell(context, R.drawable.ads_info_rocket, LocaleController.getString(R.string.AdsInfoCompactLaunchTitle), launchText),
             LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 18, 0, 8));
@@ -199,7 +200,8 @@ public class RevenueSharingAdsInfoBottomSheet extends BottomSheetWithRecyclerLis
         button.setText(label, false);
         button.setOnClickListener(e -> { // [ADS-SHEET-COMPACT] "Launch your Ad" opens the ads platform
             dismiss();
-            Browser.openUrl(getContext(), LocaleController.getString(R.string.PromoteUrl));
+            { BaseFragment last = LaunchActivity.getSafeLastFragment();
+              if (last != null) last.presentFragment(new FlashAdsActivity()); }
         });
         buttonContainer.addView(button, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 14, 0, 14, 12));
         buttonContainer.setPadding(backgroundPaddingLeft, 0, backgroundPaddingLeft, 0);
