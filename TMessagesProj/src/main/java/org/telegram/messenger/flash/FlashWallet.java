@@ -42,6 +42,8 @@ public final class FlashWallet {
     private static final long[] feeBps = new long[4];
     private static final long[] feeMinNano = new long[4];
     private static final long[] minTransferNano = new long[4];
+    private static final String[] fiatCurrency = new String[4];
+    private static final double[] fiatRatePerGram = new double[4];
     private static final long[] lastRefreshAt = new long[4];
     private static final boolean[] refreshInFlight = new boolean[4];
     // Manual-retry idempotency: after a deadline/transport failure the
@@ -107,6 +109,8 @@ public final class FlashWallet {
         balances[s] = 0;
         frozen[s] = false;
         configKnown[s] = false;
+        fiatCurrency[s] = null;
+        fiatRatePerGram[s] = 0;
         lastRefreshAt[s] = 0;
         pendingSignature[s] = null;
         pendingKey[s] = null;
@@ -172,6 +176,34 @@ public final class FlashWallet {
         return configKnown[s] ? minTransferNano[s] : -1;
     }
 
+    public static void noteConfig(int account, JSONObject config) {
+        if (config == null) return;
+        int s = slot(account);
+        String currency = config.optString("fiat_currency", "").trim().toUpperCase(java.util.Locale.ROOT);
+        double rate = config.optDouble("fiat_rate_per_gram", 0);
+        if (currency.matches("[A-Z]{3}") && rate > 0 && Double.isFinite(rate)) {
+            fiatCurrency[s] = currency;
+            fiatRatePerGram[s] = rate;
+        } else {
+            fiatCurrency[s] = null;
+            fiatRatePerGram[s] = 0;
+        }
+    }
+
+    /** Admin-configured fiat estimate only; null when no rate is set. */
+    public static String formatFiatEstimate(int account, long balanceNano) {
+        int s = slot(account);
+        if (fiatCurrency[s] == null || fiatRatePerGram[s] <= 0) return null;
+        double value = (balanceNano / 1_000_000_000.0) * fiatRatePerGram[s];
+        try {
+            java.text.NumberFormat format = java.text.NumberFormat.getCurrencyInstance();
+            format.setCurrency(java.util.Currency.getInstance(fiatCurrency[s]));
+            return "\u2248 " + format.format(value);
+        } catch (Throwable ignored) {
+            return String.format(java.util.Locale.US, "\u2248 %.2f %s", value, fiatCurrency[s]);
+        }
+    }
+
     private static void rememberMe(int account, JSONObject me) {
         if (me == null) return;
         int s = slot(account);
@@ -185,6 +217,7 @@ public final class FlashWallet {
             feeBps[s] = config.optLong("fee_bps", 0);
             feeMinNano[s] = config.optLong("fee_min_nano", 0);
             minTransferNano[s] = config.optLong("min_transfer_nano", 0);
+            noteConfig(s, config);
             configKnown[s] = true;
         }
         lastRefreshAt[s] = System.currentTimeMillis();

@@ -2223,7 +2223,9 @@ public class MainActivity extends Activity {
         row("الحد اليومي (وحدات كاملة)", null, true, v -> customAmount(
                 "الحد اليومي بالوحدات", units -> walletConfig(-1, units, -1)));
         row("للمميزين فقط / للجميع (تبديل)", null, true, v -> walletConfig(-1, -1, 1));
-        row("تفعيل / إيقاف المحفظة (تبديل)", null, false, v -> walletConfig(-1, -1, 2));
+        row("تفعيل / إيقاف المحفظة (تبديل)", null, true, v -> walletConfig(-1, -1, 2));
+        row("عملة التقدير النقدي وسعر GRAM", null, true, v -> showWalletFiat());
+        row("إخفاء التقدير النقدي", null, false, v -> walletFiat("", 0));
         shadow();
         info("منح الرصيد وتجميد محفظة مستخدم من شاشة المستخدم. كل إجراء يُسجَّل في سجل التدقيق.");
         rpc("admin_wallet_overview", new JSONObject(), (rows, error) -> ui(() -> {
@@ -2243,7 +2245,11 @@ public class MainActivity extends Activity {
                 detailRowInto(box, "مفعّلة", String.valueOf(cfg.optBoolean("enabled")), true);
                 detailRowInto(box, "للمميزين فقط", String.valueOf(cfg.optBoolean("premium_only")), true);
                 detailRowInto(box, "الرسوم (نقاط أساس)", String.valueOf(cfg.optLong("fee_bps")), true);
-                detailRowInto(box, "الحد اليومي (نانو)", String.valueOf(cfg.optLong("daily_limit_nano")), false);
+                detailRowInto(box, "الحد اليومي (نانو)", String.valueOf(cfg.optLong("daily_limit_nano")), true);
+                String fiatCurrency = cfg.optString("fiat_currency", "");
+                double fiatRate = cfg.optDouble("fiat_rate_per_gram", 0);
+                detailRowInto(box, "التقدير النقدي", fiatCurrency.isEmpty() || fiatRate <= 0
+                        ? "غير مضبوط" : fiatCurrency + " " + fiatRate + " لكل GRAM", false);
             }
         }));
     }
@@ -2263,7 +2269,51 @@ public class MainActivity extends Activity {
                     "p_fee_min_nano", cfg.optLong("fee_min_nano", 1000000L),
                     "p_daily_limit_nano", dailyUnits >= 0 ? dailyUnits * 1000000000L
                             : cfg.optLong("daily_limit_nano", 100000000000L),
-                    "p_min_transfer_nano", cfg.optLong("min_transfer_nano", 1000000L)));
+                    "p_min_transfer_nano", cfg.optLong("min_transfer_nano", 1000000L),
+                    "p_fiat_currency", cfg.optString("fiat_currency", ""),
+                    "p_fiat_rate_per_gram", cfg.optDouble("fiat_rate_per_gram", 0)));
+        });
+    }
+
+    private void showWalletFiat() {
+        screen("التقدير النقدي", true);
+        info("يظهر هذا التقدير في بطاقة GRAM فقط عند ضبط عملة وسعر. اتركه مخفيًا إذا لم تحدد سعرًا رسميًا.");
+        EditTextBoldCursor currency = field("رمز العملة من 3 أحرف (مثال EGP)", false);
+        EditTextBoldCursor rate = field("سعر GRAM الواحد بهذه العملة", false);
+        row("حفظ التقدير النقدي", null, true, v -> {
+            try {
+                String code = currency.getText().toString().trim().toUpperCase(java.util.Locale.ROOT);
+                double value = Double.parseDouble(rate.getText().toString().trim());
+                if (!code.matches("[A-Z]{3}") || value <= 0) {
+                    toast("أدخل رمز عملة صحيحًا وسعرًا أكبر من صفر");
+                    return;
+                }
+                walletFiat(code, value);
+            } catch (Exception e) {
+                toast("أدخل رمز عملة صحيحًا وسعرًا أكبر من صفر");
+            }
+        });
+        row("رجوع إلى المحفظة", null, false, v -> showWallet());
+    }
+
+    private void walletFiat(String currency, double rate) {
+        rpc("admin_wallet_overview", new JSONObject(), (rows, error) -> {
+            if (rows == null || rows.length() == 0) { ui(() -> toast("تعذّر قراءة الإعدادات")); return; }
+            JSONObject cfg = rows.optJSONObject(0).optJSONObject("config");
+            if (cfg == null) cfg = new JSONObject();
+            rpc("admin_wallet_config", obj(
+                    "p_enabled", cfg.optBoolean("enabled", true),
+                    "p_premium_only", cfg.optBoolean("premium_only", false),
+                    "p_fee_bps", cfg.optInt("fee_bps", 50),
+                    "p_fee_min_nano", cfg.optLong("fee_min_nano", 1000000L),
+                    "p_daily_limit_nano", cfg.optLong("daily_limit_nano", 100000000000L),
+                    "p_min_transfer_nano", cfg.optLong("min_transfer_nano", 1000000L),
+                    "p_fiat_currency", currency,
+                    "p_fiat_rate_per_gram", rate),
+                    (r2, e2) -> ui(() -> {
+                        toast(e2 == null ? "تم حفظ التقدير النقدي" : friendlyError(e2));
+                        if (e2 == null) showWallet();
+                    }));
         });
     }
 

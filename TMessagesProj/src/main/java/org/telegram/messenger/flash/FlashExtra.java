@@ -11,6 +11,8 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_feed;
 import org.telegram.tgnet.tl.TL_bots;
+import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tgnet.tl.TL_wallet;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -55,7 +57,7 @@ final class FlashExtra {
         if (FlashChats.handle(account, request, cb)) return true;
         if (FlashEconomy.handle(account, request, cb)) return true;
         if (request instanceof TLRPC.TL_users_getFullUser) {
-            getFullUser((TLRPC.TL_users_getFullUser) request, cb);
+            getFullUser((TLRPC.TL_users_getFullUser) request, cb, account);
             return true;
         }
         if (request instanceof TL_account.updateProfile) {
@@ -1476,9 +1478,10 @@ final class FlashExtra {
     // ---------- profile ----------
 
 
-    private static void getFullUser(TLRPC.TL_users_getFullUser req, RequestDelegate cb) {
+    private static void getFullUser(TLRPC.TL_users_getFullUser req,
+            RequestDelegate cb, int account) {
         String userId = req.id instanceof TLRPC.TL_inputUserSelf
-                ? FlashBridge.client().getUserId()
+                ? FlashBridge.clientFor(account).getUserId()
                 : FlashBridge.uuidForLong(req.id.user_id);
         if (userId == null) {
             FlashBridge.err(cb, 400, "USER_ID_INVALID");
@@ -1493,13 +1496,13 @@ final class FlashExtra {
         // share-theme remains a chained read. The gate answers
         // exactly once when prefetch + main chain both land.
         final boolean selfPrefetch = userId.equals(
-                FlashBridge.client().getUserId());
+                FlashBridge.clientFor(account).getUserId());
         final TLRPC.TL_userFull giftHolder = new TLRPC.TL_userFull();
         final Object[] fullHolder = new Object[2];
         final TLRPC.TL_peerSettings peerHolder =
                 new TLRPC.TL_peerSettings();
         final java.util.concurrent.atomic.AtomicInteger gatePending =
-                new java.util.concurrent.atomic.AtomicInteger(6);
+                new java.util.concurrent.atomic.AtomicInteger(8);
         final Runnable gate = () -> {
             if (gatePending.decrementAndGet() > 0) return;
             TLRPC.TL_users_userFull res =
@@ -1520,6 +1523,14 @@ final class FlashExtra {
             // userInfo.saved_music; flags2.21 on the wire.
             full.saved_music = giftHolder.saved_music;
             if (full.saved_music != null) full.flags2 |= 1 << 21;
+            // Internal GRAM card for the original Balance pill and
+            // ProfileWalletCardDialog. wallet_peer is the privacy
+            // gate: no visible balance means no card object at all,
+            // so neither balance nor internal address can leak via
+            // the profile. flags2.19 is wallet_card on the wire.
+            full.wallet_card = giftHolder.wallet_card;
+            if (full.wallet_card != null) full.flags2 |= 1 << 19;
+            full.stories_pinned_available = giftHolder.stories_pinned_available;
             // Real peerSettings, not an empty object:
             // MessagesController.savePeerSettings(userFull.settings)
             // overwrites dialog_bar_* (incl. the exception flag
@@ -1536,6 +1547,8 @@ final class FlashExtra {
         applyGiftCount(giftHolder, userId, selfPrefetch, gate);
         applyStarRating(giftHolder, userId, gate);
         applySavedMusic(giftHolder, userId, gate);
+        applyWalletCard(giftHolder, userId, selfPrefetch, account, gate);
+        applyPinnedStories(giftHolder, userId, account, gate);
         // Scrubbed server read (v48): direct profiles select showed
         // photo/bio/birthday to every second account regardless of
         // the owner's privacy settings.
@@ -1576,7 +1589,7 @@ final class FlashExtra {
                                     || profile.optBoolean("_calls_allowed", true);
                             full.phone_calls_available = callsAllowed;
                             full.video_calls_available = callsAllowed;
-                            full.stories_pinned_available = true;
+                            full.stories_pinned_available = profile.optBoolean("_stories_pinned_available", false);
                             full.display_gifts_button = profile
                                     .optBoolean("_display_gifts_button", true);
                             full.flags2 |= 1 << 16;
@@ -1746,6 +1759,135 @@ final class FlashExtra {
      * round-trip dropped the count and the tab vanished on reopen.
      * A failed count never blocks the profile itself.
      */
+
+    /**
+     * Internal GRAM profile card. wallet_peer is the privacy gate;
+     * top/worn unique gifts become original card stickers/backdrop.
+     * Any failure leaves wallet_card null and never blocks profile.
+     */
+    private static void applyWalletCard(TLRPC.TL_userFull full,
+            String userId, boolean self, int account, Runnable done) {
+        java.util.concurrent.atomic.AtomicBoolean finished =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        Runnable finish = () -> {
+            if (finished.compareAndSet(false, true)) done.run();
+        };
+        try {
+            FlashSupabaseClient client = FlashBridge.clientFor(account);
+            java.util.concurrent.atomic.AtomicInteger pending =
+                    new java.util.concurrent.atomic.AtomicInteger(2);
+            JSONObject[] peerBox = new JSONObject[1];
+            JSONArray[] giftBox = new JSONArray[1];
+            Runnable assemble = () -> {
+                if (pending.decrementAndGet() > 0) return;
+                try {
+                    JSONObject peer = peerBox[0];
+                    if (peer != null && peer.optBoolean("visible", false)
+                            && !peer.isNull("balance")) {
+                        String address = FlashBridge.cleanText(
+                                peer.optString("address", null));
+                        if (address == null || address.isEmpty()) {
+                            address = "flash:" + userId;
+                        }
+                        TL_wallet.card card = new TL_wallet.card();
+                        card.address = address;
+                        card.balance = peer.optLong("balance", 0);
+                        JSONArray gifts = giftBox[0];
+                        float[][] coords = {{35f,29f,-8f},{50f,25f,0f},{65f,29f,8f}};
+                        if (gifts != null) {
+                            for (int i = 0; i < gifts.length() && i < 3; i++) {
+                                JSONObject row = gifts.optJSONObject(i);
+                                JSONObject catalog = row == null ? null
+                                        : row.optJSONObject("gifts_catalog");
+                                if (row == null || catalog == null) continue;
+                                TL_wallet.nftItem item = new TL_wallet.nftItem();
+                                String ownId = row.optString("id", "");
+                                item.address = "flash:gift:" + ownId;
+                                item.owner_address = "flash:" + userId;
+                                int serial = row.optInt("serial_number", 0);
+                                item.index = String.valueOf(serial);
+                                String name = catalog.optString("name", "Gift");
+                                item.name = serial > 0 ? name + " #" + serial : name;
+                                item.gift = FlashEconomy.toUniqueGift(row, catalog);
+                                TL_wallet.cardSticker sticker =
+                                        new TL_wallet.cardSticker();
+                                TL_stories.TL_mediaAreaCoordinates c =
+                                        new TL_stories.TL_mediaAreaCoordinates();
+                                c.x = coords[i][0]; c.y = coords[i][1];
+                                c.w = 16f; c.h = 16f; c.rotation = coords[i][2];
+                                sticker.coordinates = c;
+                                sticker.nft = item;
+                                card.stickers.add(sticker);
+                                if (card.bg_nft_item == null) card.bg_nft_item = item;
+                            }
+                        }
+                        full.wallet_card = card;
+                        full.flags2 |= 1 << 19;
+                        FlashWallet.noteConfig(account, peer.optJSONObject("config"));
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    finish.run();
+                }
+            };
+            try {
+                client.rpc("wallet_peer",
+                        new JSONObject().put("p_user", userId),
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray rows) {
+                                peerBox[0] = FlashBridge.rpcObject(rows);
+                                assemble.run();
+                            }
+                            @Override public void onError(int code, String msg) {
+                                assemble.run();
+                            }
+                        });
+            } catch (Throwable ignored) { assemble.run(); }
+            try {
+                String filter = "owner_id=eq." + userId
+                        + "&status=eq.owned&serial_number=not.is.null"
+                        + (self ? "" : "&is_displayed=eq.true")
+                        + "&select=*,gifts_catalog(*),gift_craft_models(*)"
+                        + "&order=pinned_to_top.desc,pinned_order.asc.nullslast,created_at.desc&limit=3";
+                client.select("gift_ownership", filter,
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray rows) {
+                                giftBox[0] = rows;
+                                assemble.run();
+                            }
+                            @Override public void onError(int code, String msg) {
+                                assemble.run();
+                            }
+                        });
+            } catch (Throwable ignored) { assemble.run(); }
+        } catch (Throwable ignored) {
+            finish.run();
+        }
+    }
+
+
+    private static void applyPinnedStories(TLRPC.TL_userFull full,
+            String userId, int account, Runnable done) {
+        java.util.concurrent.atomic.AtomicBoolean finished =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        Runnable finish = () -> {
+            if (finished.compareAndSet(false, true)) done.run();
+        };
+        try {
+            FlashBridge.clientFor(account).select("stories",
+                    "author_id=eq." + userId + "&is_pinned=eq.true&select=id&limit=1",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            full.stories_pinned_available = rows.length() > 0;
+                            finish.run();
+                        }
+                        @Override public void onError(int code, String msg) {
+                            finish.run();
+                        }
+                    });
+        } catch (Throwable ignored) { finish.run(); }
+    }
+
     /** First saved profile song, privacy-gated on the server. */
     private static void applySavedMusic(TLRPC.TL_userFull full,
             String userId, Runnable done) {

@@ -445,9 +445,9 @@
     <string name="PrivacyPolicy">سياسة الخصوصية</string>
     <string name="TermsOfService">شروط الخدمة</string>
     <string name="TermsOfServiceLogin">تسجيلك يعني موافقتك\nعلى *شروط الخدمة*.</string>
-    <string name="PrivacyPolicyUrl">https://telegram.org/faq/ar#a10</string>
-    <string name="TermsOfServiceUrl">https://telegram.org/tos</string>
-    <string name="WebAppDisclaimerUrl">https://telegram.org/tos/mini-apps</string>
+    <string name="PrivacyPolicyUrl">https://flash.deltadev.me/flashx/privacy/?lang=ar</string>
+    <string name="TermsOfServiceUrl">https://flash.deltadev.me/flashx/privacy/?lang=ar</string>
+    <string name="WebAppDisclaimerUrl">https://flash.deltadev.me/flashx/privacy/?lang=ar/mini-apps</string>
     <string name="DeleteLocalizationTitle">حذف حزمة اللغة</string>
     <string name="DeleteLocalizationText">هل ترغب حقًا في حذف حزمة اللغة **%1$s**؟</string>
     <string name="IncorrectLocalization">ملف الترجمة غير صالح</string>
@@ -1332,6 +1332,23 @@
     <string name="StarsTransactionFragment">محفظة Flash X</string>
     <string name="StarsTransactionWithdrawFragment">حُوّل إلى محفظة GRAM</string>
     <string name="StarsTransactionTONFromFragment">محفظة GRAM</string>
+    <string name="StarsBalance">الرصيد</string>
+    <string name="HowDoesItWork">كيف يعمل؟</string>
+    <string name="WalletSendMoney">إرسال الأموال</string>
+    <string name="WalletOpenMyMoney">فتح أموالي</string>
+    <string name="WalletProfileOwnsGrams">يمتلك %1$s مبلغ %2$s في محفظة Flash X الداخلية.</string>
+    <string name="WalletPublicBalanceNote">يظهر رصيدك وفق إعدادات الرؤية التي تختارها.</string>
+    <string name="WalletHowItWorks">كيف يعمل</string>
+    <string name="WalletHowItWorksInfo">يُحفظ رصيد GRAM الداخلي في سجل خادم Flash X.</string>
+    <string name="WalletNoFees">الرسوم</string>
+    <string name="WalletNoFeesInfo">تخضع رسوم التحويل لإعدادات محفظة Flash X الحالية.</string>
+    <string name="WalletBlockchainVerified">موثّق في سجل الخادم</string>
+    <string name="WalletBlockchainVerifiedInfo">تُسجَّل جميع المعاملات في سجل خادم Flash X الداخلي.</string>
+    <string name="WalletGotIt">حسنًا</string>
+    <string name="WalletTermsOfService">باستخدام المحفظة فأنت توافق على **شروط الخدمة**.</string>
+    <string name="WalletSendInstantly">إرسال فوري</string>
+    <string name="WalletSendInstantlyInfo">تصل التحويلات الداخلية فورًا داخل Flash X.</string>
+    <string name="WalletProfileOwnsNoGrams">لا يمتلك %1$s أي GRAM بعد.</string>
 </resources>
 
 

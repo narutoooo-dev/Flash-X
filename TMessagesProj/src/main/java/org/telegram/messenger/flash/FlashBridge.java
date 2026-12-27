@@ -193,6 +193,7 @@ public final class FlashBridge {
         bootstrapCaches[slot] = null;
         giftsHomeCaches[slot] = null;
         bootstrapLoaded[slot] = false;
+        dialogsSynced[slot] = false;
         bootstrapInFlight[slot] = false;
         dialogsLoadInFlight[slot] = false;
         dialogsLoadPending[slot] = false;
@@ -1068,6 +1069,7 @@ public final class FlashBridge {
     private static final JSONObject[] giftsHomeCaches = new JSONObject[4];
     private static final JSONObject[] bootstrapCaches = new JSONObject[4];
     private static final boolean[] bootstrapLoaded = new boolean[4];
+    private static final boolean[] dialogsSynced = new boolean[4];
 
     static JSONObject bootstrapCache() {
         return bootstrapCaches[currentAccount()];
@@ -9129,6 +9131,7 @@ public final class FlashBridge {
                                 // built are the truth; overwrite the maps
                                 // before the original loader max()es them.
                                 healDialogReadMarkers(res);
+                                dialogsSynced[currentAccount()] = true;
                                 prefetchSyncCaches(syncTopChats);
                                 FlashCommunities.refresh(false);
                                 if (cb == null) {
@@ -9737,7 +9740,8 @@ public final class FlashBridge {
             } catch (Throwable ignored) {}
             boolean hasLocalHistory = dialog != null
                     && dialog.top_message > 0;
-            if (other != null && !other.equals(me) && cached != null
+            if (dialogsSynced[currentAccount()]
+                    && other != null && !other.equals(me) && cached != null
                     && !cached.bot && !knownChat && !hasLocalHistory
                     && botUsernameForLong(input.user_id) == null) {
                 TLRPC.TL_messages_messages empty =
@@ -14825,6 +14829,18 @@ public final class FlashBridge {
      *  auto-replies inserted by server triggers during send). Same
      *  dedup + update shape as realtime INSERT, so whichever arrives
      *  first wins and the other is dropped. */
+    private static boolean isBotPeer(TLRPC.Peer peer) {
+        try {
+            if (peer instanceof TLRPC.TL_peerUser) {
+                long id = ((TLRPC.TL_peerUser) peer).user_id;
+                TLRPC.User user = cachedUser(id);
+                return (user != null && user.bot)
+                        || botUsernameForLong(id) != null;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     static void fetchNewerMessages(String chatUuid, TLRPC.Peer peer,
                                    int afterSeq) {
         fetchNewerMessages(chatUuid, peer, afterSeq, 0);
@@ -14839,7 +14855,7 @@ public final class FlashBridge {
                         + "&select=*",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        if (rows.length() == 0 && attempt < 3) {
+                        if (rows.length() == 0 && attempt < 3 && isBotPeer(peer)) {
                             // Bot reply may land a beat after the
                             // send response, or realtime may be down:
                             // keep checking briefly so it paints in
@@ -14912,7 +14928,7 @@ public final class FlashBridge {
                         // fall back to a possibly dead socket: retry
                         // on the same schedule as the empty case.
                         FileLog.e("FlashBridge fetchNewer failed: " + msg);
-                        if (attempt < 3) {
+                        if (attempt < 3 && isBotPeer(peer)) {
                             long delay = attempt == 0 ? 800
                                     : attempt == 1 ? 2000 : 4000;
                             FlashGuard.delayed(

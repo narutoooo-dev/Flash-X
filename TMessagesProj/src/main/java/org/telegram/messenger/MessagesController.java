@@ -3401,6 +3401,19 @@ public class MessagesController extends BaseController implements NotificationCe
             return peerColor;
         }
 
+        private static int darkenCollectible(int color) {
+            int r = (color >> 16) & 0xFF;
+            int g = (color >> 8) & 0xFF;
+            int b = color & 0xFF;
+            double luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+            double factor = luminance <= 0.18 ? 1.0
+                    : Math.max(0.22, 0.18 / Math.max(luminance, 0.01));
+            int dr = (int) Math.round(r * factor);
+            int dg = (int) Math.round(g * factor);
+            int db = (int) Math.round(b * factor);
+            return 0xFF000000 | (dr << 16) | (dg << 8) | db;
+        }
+
         public static PeerColor fromCollectible(TLRPC.EmojiStatus status) {
             if (!(status instanceof TLRPC.TL_emojiStatusCollectible)) return null;
             final TLRPC.TL_emojiStatusCollectible s = (TLRPC.TL_emojiStatusCollectible) status;
@@ -3413,7 +3426,15 @@ public class MessagesController extends BaseController implements NotificationCe
             peerColor.colors[3] = s.center_color | 0xFF000000;
             peerColor.colors[4] = s.text_color | 0xFF000000;
             peerColor.colors[5] = s.text_color | 0xFF000000;
-            System.arraycopy(peerColor.colors, 0, peerColor.darkColors, 0, 6);
+            // Flash X collectible palettes are stored once; derive a
+            // real dark variant so a light backdrop (Steel Grey) does
+            // not wash the whole dark profile grey-blue.
+            peerColor.darkColors[0] = darkenCollectible(peerColor.colors[0]);
+            peerColor.darkColors[1] = darkenCollectible(peerColor.colors[1]);
+            peerColor.darkColors[2] = darkenCollectible(peerColor.colors[2]);
+            peerColor.darkColors[3] = darkenCollectible(peerColor.colors[3]);
+            peerColor.darkColors[4] = peerColor.colors[4];
+            peerColor.darkColors[5] = peerColor.colors[5];
             peerColor.patternColor = s.pattern_color | 0xFF000000;
             peerColor.textColor = s.text_color | 0xFF000000;
             return peerColor;

@@ -30,6 +30,7 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 
+import org.telegram.messenger.flash.FlashWallet;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BillingController;
 import org.telegram.messenger.MessagesController;
@@ -712,10 +713,6 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
             setCardNumber(formatAddress(profileCard.address.toUpperCase(Locale.ROOT)));
         }
         setCardBalance(account, profileCard.balance);
-        final CharSequence currency = GramWallet.getInstance(account).formatCurrency(profileCard.balance);
-        if (!TextUtils.isEmpty(currency)) {
-            usdBalanceView.setText(currency, false);
-        }
     }
 
     private void setWalletBalance(GramWallet wallet, long nanotons) {
@@ -740,13 +737,9 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         balanceView.setText(text);
 
-        final double grams = (double) nanotons / 1_000_000_000.0;
-        final long usdCents = Math.round(grams
-                * MessagesController.getInstance(account).config.tonUsdRate.get()
-                * 100.0);
-        usdBalanceView.setText(BillingController.getInstance().formatCurrency(
-                usdCents, "USD", 2, usdCents % 100 == 0
-        ));
+        String fiat = FlashWallet.formatFiatEstimate(account, nanotons);
+        usdBalanceView.setText(fiat == null ? "" : fiat);
+        usdBalanceView.setVisibility(fiat == null ? GONE : VISIBLE);
     }
 
     static String formatAddress(String address) {

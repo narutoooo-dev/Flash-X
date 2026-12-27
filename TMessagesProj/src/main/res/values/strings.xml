@@ -1236,7 +1236,7 @@
     <string name="SponsoredMessageSponsor">Advertiser Info</string>
     <string name="SponsoredMessageSponsorReportable">Sponsor Info</string>
     <string name="SponsoredMessageInfo">What are sponsored\nmessages?</string>
-    <string name="SponsoredMessageInfo2Description1">Unlike other apps, Flash X never uses your private data to target ads. [Learn more in the Privacy Policy](https://telegram.org/privacy#5-6-no-ads-based-on-user-data)</string>
+    <string name="SponsoredMessageInfo2Description1">Unlike other apps, Flash X never uses your private data to target ads. [Learn more in the Privacy Policy](https://flash.deltadev.me/flashx/privacy/?lang=en#5-6-no-ads-based-on-user-data)</string>
     <string name="SponsoredMessageInfo2Description2">Unlike other apps, Flash X doesn\'t track whether you tapped on a sponsored message and doesn\'t profile you based on your activity. We also prevent external links in sponsored messages to ensure that third parties can’t spy on our users. We believe that everyone has the right to privacy, and technological platforms should respect that.</string>
     <string name="SponsoredMessageInfo2Description3">Flash X offers free and unlimited service to hundreds of millions of users, which involves significant server and traffic costs. In order to remain independent and stay true to its values, Flash X developed a paid tool to promote messages with user privacy in mind. We welcome responsible advertisers at:</string>
     <string name="SponsoredMessageInfo2Description4">Ads should no longer be synonymous with abuse of user privacy. Let us redefine how a tech company should operate – together.</string>
@@ -1260,7 +1260,7 @@
     <string name="RevenueSharingAdsInfo2TitleBot">Help the Bot Creator</string>
     <string name="RevenueSharingAdsInfo2SubtitleBot">50% of the revenue from Flash X Ads goes to the owner of the bot where they are displayed.</string>
     <string name="RevenueSharingAdsInfo4Subtitle2Bot">Anyone can create an ad to display in this bot — with minimal budgets. Check out the **Flash X Ad Platform** for details. %1$s</string>
-    <string name="PromoteUrl">https://ads.telegram.org</string>
+    <string name="PromoteUrl">https://flash.deltadev.me/flashx/ads/</string>
     <string name="InstantViewReference">Reference</string>
     <string name="InstantViewReferences">References</string>
     <string name="IsSendingGame">%1$s is playing a game...</string>
@@ -2502,9 +2502,9 @@
     <string name="PrivacyPolicy">Privacy Policy</string>
     <string name="TermsOfService">Terms of Service</string>
     <string name="TermsOfServiceLogin">By signing up,\nyou agree to the *Terms of Service*.</string>
-    <string name="PrivacyPolicyUrl">https://telegram.org/privacy</string>
-    <string name="TermsOfServiceUrl">https://telegram.org/tos</string>
-    <string name="WebAppDisclaimerUrl">https://telegram.org/tos/mini-apps</string>
+    <string name="PrivacyPolicyUrl">https://flash.deltadev.me/flashx/privacy/?lang=en</string>
+    <string name="TermsOfServiceUrl">https://flash.deltadev.me/flashx/privacy/?lang=en</string>
+    <string name="WebAppDisclaimerUrl">https://flash.deltadev.me/flashx/privacy/?lang=en/mini-apps</string>
     <string name="DeleteLocalizationTitle">Delete language pack</string>
     <string name="DeleteLocalizationText">Are you sure you want to delete **%1$s** language pack?</string>
     <string name="IncorrectLocalization">Incorrect localization file</string>
@@ -3766,7 +3766,7 @@
     <string name="BotWebViewSettings">Settings</string>
     <string name="BotWebViewOpenBot">Open bot</string>
     <string name="BotWebViewToS">Terms of Use</string>
-    <string name="BotWebViewToSLink">https://telegram.org/tos/mini-apps</string>
+    <string name="BotWebViewToSLink">https://flash.deltadev.me/flashx/privacy/?lang=en/mini-apps</string>
     <string name="BotWebViewReloadPage">Reload page</string>
     <string name="BotWebViewDeleteBot">Delete bot</string>
     <string name="BotWebViewReportBot">Report</string>
@@ -5808,7 +5808,7 @@
     <string name="RemoveAds">Remove Ads</string>
     <string name="AboutRevenueSharingAds">About These Ads</string>
     <string name="ReportAd">Report Ad</string>
-    <string name="ReportAdLearnMore">Learn more about our [Ad Policies and Guidelines.](https://ads.telegram.org/guidelines)</string>
+    <string name="ReportAdLearnMore">Learn more about our [Ad Policies and Guidelines.](https://flash.deltadev.me/flashx/ads//guidelines)</string>
     <string name="AdReported">We will review this ad to ensure it matches our **Ad Policies and Guidelines.**</string>
     <string name="AdHidden">You will no longer see ads from Flash X.</string>
     <string name="BioLimitTitle">Bio</string>
@@ -6555,7 +6555,7 @@
     <string name="WallpaperNotification">Set a new chat Wallpaper</string>
     <string name="WallpaperSameNotification">Set a same chat Wallpaper</string>
     <string name="BotWebViewStartPermission2">By launching this mini app, you agree to the **Terms of Service for Mini Apps**.</string>
-    <string name="BotWebViewStartPermissionLink">https://telegram.org/tos/mini-apps</string>
+    <string name="BotWebViewStartPermissionLink">https://flash.deltadev.me/flashx/privacy/?lang=en/mini-apps</string>
     <string name="MoreAboutThisBot">More about this bot</string>
     <string name="ChatThemeDaySwitchTooltip">Tap to view this theme in the day mode.</string>
     <string name="ChatThemeNightSwitchTooltip">Tap to view this theme in the night mode.</string>
@@ -8442,7 +8442,7 @@
 
 
     <string name="StarsTOS">By proceeding and purchasing Stars, you agree with the **Terms and Conditions**.</string>
-    <string name="StarsTOSLink">https://telegram.org/tos</string>
+    <string name="StarsTOSLink">https://flash.deltadev.me/flashx/privacy/?lang=en</string>
     <string name="StarsBalance">Balance</string>
     <string name="StarsTransactionsAll">All Transactions</string>
     <string name="StarsTransactionsIncoming">Incoming</string>
@@ -8569,7 +8569,7 @@
     <string name="BotStarsWithdrawInfo">You can withdraw Stars using Fragment, or use Stars to advertise your bot. **Learn more >**</string>
     <string name="SelfStarsWithdrawInfo_one">You can withdraw from %d Stars using Fragment. **Learn more >**</string>
     <string name="SelfStarsWithdrawInfo_other">You can withdraw from %d Stars using Fragment. **Learn more >**</string>
-    <string name="BotStarsWithdrawInfoLink">https://telegram.org/privacy</string>
+    <string name="BotStarsWithdrawInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en</string>
     <string name="BotStarsButtonWithdrawShortAll">Withdraw all</string>
     <string name="BotStarsButtonWithdrawShort_one">Withdraw ⭐️%d</string>
     <string name="BotStarsButtonWithdrawShort_other">Withdraw ⭐️%d</string>
@@ -8611,7 +8611,7 @@
     <string name="PaidContentTitle">Paid Content</string>
     <string name="PaidContentPriceTitle">Enter unlock cost</string>
     <string name="PaidContentInfo">Users will have to transfer this amount of Stars to your channel in order to view this media. **Learn more >**</string>
-    <string name="PaidContentInfoLink">https://telegram.org/tos/stars</string>
+    <string name="PaidContentInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en/stars</string>
     <string name="PaidContentButton">Make This Media Paid</string>
     <string name="PaidContentUpdateButton">Save Price</string>
     <string name="PaidContentClearButton">Keep this media free</string>
@@ -8681,9 +8681,9 @@
     <string name="BotProfileOpenChat">Open Chat</string>
     <string name="BotProfileStopBot">Stop Bot</string>
     <string name="ProfileBotOpenAppInfo">By launching this mini app, you agree to the **Terms of Service for Mini Apps.**</string>
-    <string name="ProfileBotOpenAppInfoLink">https://telegram.org/tos/mini-apps</string>
+    <string name="ProfileBotOpenAppInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en/mini-apps</string>
     <string name="ProfileBotOpenAppInfoOwner">By publishing this mini app, you agree to the **Flash X Terms of Service for Developers.**</string>
-    <string name="ProfileBotOpenAppInfoOwnerLink">https://telegram.org/tos/mini-apps</string>
+    <string name="ProfileBotOpenAppInfoOwnerLink">https://flash.deltadev.me/flashx/privacy/?lang=en/mini-apps</string>
     <string name="ProfileBotAffiliateProgram">Affiliate Program</string>
     <string name="ProfileBotAffiliateProgramInfo">Share a link to %1$s with your friends and earn %2$s of their spending there.</string>
     <string name="ProfileBotAffiliateProgramInfoOwner">Share a link to %1$s with other users and earn %2$s of their spending there.</string>
@@ -8817,7 +8817,7 @@
     <string name="RequireMonthlyFeePrice">~%s/month</string>
     <string name="RequireMonthlyFeePriceTest5Minutes">~%s/5min</string>
     <string name="RequireMonthlyFeeInfo">Charge a subscription fee from people joining your channel via this link.</string>
-    <string name="RequireMonthlyFeeInfoLink">https://telegram.org/tos/stars</string>
+    <string name="RequireMonthlyFeeInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en/stars</string>
     <string name="RequireMonthlyFeeInfoFrozen">If you need to change the subscription fee, create a new invite link with different price.</string>
     <string name="LinkRevenue">Subscription fee</string>
     <string name="LinkRevenuePrice">⭐️%1$d/month</string>
@@ -8829,13 +8829,13 @@
     <string name="StarsSubscribeTextTest_other">Do you want to subscribe to **%2$s** for **%1$d Stars** per %3$s?</string>
     <string name="StarsSubscribeButton">Subscribe</string>
     <string name="StarsSubscribeInfo">By subscribing you agree to the **Terms of Service**.</string>
-    <string name="StarsSubscribeInfoLink">https://telegram.org/tos/stars</string>
+    <string name="StarsSubscribeInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en/stars</string>
     <string name="StarsSubscriptionCompleted">Subscription successful!</string>
     <string name="StarsSubscriptionCompletedText_one">%1$d Star transferred to **%2$s**.</string>
     <string name="StarsSubscriptionCompletedText_other">%1$d Stars transferred to **%2$s**.</string>
     <string name="StarsTransactionSubscriptionMonthly">Monthly subscription fee</string>
     <string name="StarsReactionTerms">By sending Stars you agree to the **Terms of Service**.</string>
-    <string name="StarsReactionTermsLink">https://telegram.org/tos/stars</string>
+    <string name="StarsReactionTermsLink">https://flash.deltadev.me/flashx/privacy/?lang=en/stars</string>
     <string name="StarsSubscriptionRenews">renews on %s</string>
     <string name="StarsSubscriptionExpires">expires on %s</string>
     <string name="StarsSubscriptionExpired">expired on %s</string>
@@ -8897,7 +8897,7 @@
     <string name="StarsReactionsSent">Star Reaction</string>
     <string name="ChannelEnablePaidReactions">Enable Paid Reactions</string>
     <string name="ChannelEnablePaidReactionsInfo">Switch this on to let your subscribers set paid reactions with Flash X Stars, which you will be able to withdraw later as TON.</string>
-    <string name="ChannelEnablePaidReactionsInfoLink">https://telegram.org/tos/stars/</string>
+    <string name="ChannelEnablePaidReactionsInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en/stars/</string>
     <string name="ChannelSignInfo">Add names of admins to the messages they post.</string>
     <string name="ChannelSignProfilesInfo">Add names and photos of admins to the messages they post, linking to their profiles.</string>
     <string name="ChannelLinksInfoPaid">You can create additional invite links that have limited time, number of users or require a paid subscription.</string>
@@ -8938,7 +8938,7 @@
     <string name="StarMySubscriptionsExpand">Show More</string>
     <string name="StarsTopupLinkEnough">You have enough stars at the moment.</string>
     <string name="StarsTopupLinkTopupAnyway">Topup Anyway</string>
-    <string name="BotDefaultPrivacyPolicy">https://telegram.org/privacy-tpa</string>
+    <string name="BotDefaultPrivacyPolicy">https://flash.deltadev.me/flashx/privacy/?lang=en-tpa</string>
     <string name="PeopleSubscriptionExpired_one">%d expired subscription</string>
     <string name="PeopleSubscriptionExpired_other">%d expired subscriptions</string>
     <string name="StarsSubscriptionCancelledToast">Subscription cancelled</string>
@@ -9307,9 +9307,9 @@
     <string name="BotMonetizationTransactions">Transactions</string>
     <string name="BotMonetizationInfo">Flash X shares %1$d%% of the revenue from ads displayed in your bot. **Learn more >**</string>
     <string name="BotMonetizationProceedsTONInfo">TON from your total balance become available for spending on ads and rewards 3 days after they are earned.</string>
-    <string name="BotMonetizationProceedsTONInfoLink">https://telegram.org/tos/content-creator-rewards</string>
+    <string name="BotMonetizationProceedsTONInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en/content-creator-rewards</string>
     <string name="BotMonetizationBalanceInfo">You can collect your reward using Fragment, a third-party platform used by advertisers to pay for ads. **Learn more >**</string>
-    <string name="BotMonetizationBalanceInfoLink">https://telegram.org/tos/content-creator-rewards</string>
+    <string name="BotMonetizationBalanceInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en/content-creator-rewards</string>
     <string name="BotMonetizationBalanceInfoNotAvailable">In the coming weeks you will be able to collect your reward using Fragment, a third-party platform used by advertisers to pay ads. **Learn more >**</string>
     <string name="BotMonetizationInfoTitle">Earn From Your Bot</string>
     <string name="BotMonetizationInfoFeature1Name">Flash X Ads</string>
@@ -9320,7 +9320,7 @@
     <string name="BotMonetizationInfoFeature3Text">You can withdraw your TON any time.</string>
     <string name="BotMonetizationInfoTONTitle">What is 💎 TON?</string>
     <string name="BotMonetizationInfoTONText">**TON** is a blockchain platform and cryptocurrency that Flash X uses for its high speed and low commisions on transactions.</string>
-    <string name="BotMonetizationInfoTONLink">https://telegram.org/privacy</string>
+    <string name="BotMonetizationInfoTONLink">https://flash.deltadev.me/flashx/privacy/?lang=en</string>
     <string name="HashtagSuggestion1Title">Use %s</string>
     <string name="HashtagSuggestion1Text">searches posts from all channels</string>
     <string name="HashtagSuggestion2Title">Use %s</string>
@@ -9397,13 +9397,13 @@
     <string name="AffiliateProgramExistingProgramsText">Explore what other mini apps offer.</string>
     <string name="AffiliateProgramStart">Start Affiliate Program</string>
     <string name="AffiliateProgramStartInfo">By creating an affiliate program, you agree to the **Terms and Conditions** of Affiliate Programs.</string>
-    <string name="AffiliateProgramStartInfoLink">https://telegram.org/privacy</string>
+    <string name="AffiliateProgramStartInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en</string>
     <string name="AffiliateProgramStartAvailableIn">Available in %s</string>
     <string name="AffiliateProgramStartAlertText">Once you start the affiliated program, you won\'t be able to decrease its commission or duration. You can only increase these parameters or end the program, which will disable all previously distributed referral links.</string>
     <string name="AffiliateProgramStartAlertButton">Start</string>
     <string name="AffiliateProgramUpdate">Update Affiliate Program</string>
     <string name="AffiliateProgramUpdateInfo">By updating an affiliate program, you agree to the **Terms and Conditions** of Affiliate Programs.</string>
-    <string name="AffiliateProgramUpdateInfoLink">https://telegram.org/privacy</string>
+    <string name="AffiliateProgramUpdateInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en</string>
     <string name="AffiliateProgramUpdateAlertText">This change is irreversible. You won\'t be able to reduce commission or duration. You can only increase these parameters or end the program, which will disable all previously shared referral links.</string>
     <string name="AffiliateProgramUpdateAlertButton">Update</string>
     <string name="AffiliateProgramAlert">Warning</string>
@@ -9441,7 +9441,7 @@
     <string name="ChannelAffiliateProgramJoinDailyRevenue">Their average daily\nrevenue per user</string>
     <string name="ChannelAffiliateProgramJoinButton">Join Program</string>
     <string name="ChannelAffiliateProgramJoinButtonInfo">By joining this program, you agree to the **Terms and Services** of Affiliate Programs.</string>
-    <string name="ChannelAffiliateProgramJoinButtonInfoLink">https://telegram.org/privacy</string>
+    <string name="ChannelAffiliateProgramJoinButtonInfoLink">https://flash.deltadev.me/flashx/privacy/?lang=en</string>
     <string name="UserAffiliateProgramRowTitle">Earn Stars</string>
     <string name="UserAffiliateProgramRowText">Distribute links to mini apps and earn a share of their revenue in Stars.</string>
     <string name="ChannelAffiliateProgramRowTitle">Earn Stars</string>
@@ -11653,9 +11653,9 @@
     <string name="WalletLockInfo">Required when sending funds or confirming other sensitive Wallet actions.</string>
     <string name="WalletSendMoney">Send Money</string>
     <string name="WalletOpenMyMoney">Open My Money</string>
-    <string name="WalletProfileOwnsGrams">%1$s owns %2$s on the TON Blockchain.</string>
+    <string name="WalletProfileOwnsGrams">%1$s owns %2$s in the internal Flash X wallet.</string>
     <string name="WalletProfileOwnsNoGrams">%1$s doesn\'t own any Grams yet.</string>
-    <string name="WalletPublicBalanceNote">Your balance is public due to\nblockchain transparency.</string>
+    <string name="WalletPublicBalanceNote">Your balance is shown according to\nthe visibility you choose.</string>
     <string name="WalletCurrencyUSD">US Dollar</string>
     <string name="WalletBackupDisabled">Backup Disabled</string>
     <string name="WalletBackupDisabledInfo">Your recovery phrase is now the only way to restore your wallet</string>
@@ -11704,13 +11704,13 @@
     <string name="WalletReceiveInfo">Share your address or this\nQR code to receive GRAM.</string>
     <string name="WalletBuyWithCashOrCrypto">Buy with cash or crypto</string>
     <string name="WalletHowItWorks">How It Works</string>
-    <string name="WalletHowItWorksInfo">Only you control your funds —\nno one else has access.</string>
+    <string name="WalletHowItWorksInfo">Your internal GRAM balance is kept on the Flash X server ledger.</string>
     <string name="WalletSendInstantly">Send Money Instantly</string>
     <string name="WalletSendInstantlyInfo">Send Grams in any chat, just like sharing a photo.</string>
     <string name="WalletNoFees">No Fees</string>
-    <string name="WalletNoFeesInfo">First 5 transfers each day are free, the rest cost almost nothing.</string>
-    <string name="WalletBlockchainVerified">Blockchain Verified</string>
-    <string name="WalletBlockchainVerifiedInfo">All transactions are recorded and verifiable on a public ledger.</string>
+    <string name="WalletNoFeesInfo">Transfer fees follow the current Flash X wallet settings.</string>
+    <string name="WalletBlockchainVerified">Server Ledger Verified</string>
+    <string name="WalletBlockchainVerifiedInfo">All transactions are recorded in the internal Flash X server ledger.</string>
     <string name="WalletGotIt">Got it</string>
     <string name="WalletFirstGrams">Your first Grams!</string>
     <string name="WalletFirstGramsActions">You can:</string>
@@ -11943,7 +11943,7 @@
     <string name="WalletCollectibleTransferPrepareFailed">Unable to prepare collectible transfer</string>
     <string name="WalletSearchNoResults">There were no results for \"%1$s\".\nTry another name or address.</string>
     <string name="WalletUserWallet">%1$s\'s wallet</string>
-    <string name="WalletAddressLinkedToUser">This TON Blockchain address is linked to **%1$s** on Flash X.</string>
+    <string name="WalletAddressLinkedToUser">This internal Flash X wallet address is linked to **%1$s**.</string>
     <string name="WalletAddressNoLinkedAccount">This address has no linked\nFlash X account.</string>
     <string name="WalletTapToSetAmount">Tap to set amount</string>
     <string name="WalletTonConnectRequestUnavailable">This TON Connect request is unavailable or has already been answered</string>

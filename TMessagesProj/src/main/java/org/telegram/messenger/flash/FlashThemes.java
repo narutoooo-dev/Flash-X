@@ -2101,6 +2101,18 @@ final class FlashThemes {
     interface StyleCallback { void onStyle(JSONObject style); }
 
     /** Owned collectible -> the style JSON stored on profiles/chats. */
+    private static int darkenBackdrop(int color) {
+        int r = (color >> 16) & 0xFF;
+        int g = (color >> 8) & 0xFF;
+        int b = color & 0xFF;
+        double luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+        double factor = luminance <= 0.18 ? 1.0
+                : Math.max(0.22, 0.18 / Math.max(luminance, 0.01));
+        return 0xFF000000 | ((int) Math.round(r * factor) << 16)
+                | ((int) Math.round(g * factor) << 8)
+                | (int) Math.round(b * factor);
+    }
+
     private static void lookupCollectibleStyle(long collectibleId,
                                                StyleCallback callback) {
         String uuid = FlashBridge.uuidForLong(collectibleId);
@@ -2128,21 +2140,25 @@ final class FlashThemes {
                                     .put(backdrop.center_color)
                                     .put(backdrop.edge_color)
                                     .put(backdrop.pattern_color);
+                            JSONArray darkColors = new JSONArray()
+                                    .put(darkenBackdrop(backdrop.center_color))
+                                    .put(darkenBackdrop(backdrop.edge_color))
+                                    .put(backdrop.pattern_color);
                             JSONObject style = new JSONObject()
                                     .put("collectible_id", collectibleId)
                                     .put("gift_emoji_id", documentId)
                                     .put("document_id", documentId)
                                     .put("pattern_document_id", documentId)
                                     .put("colors", colors)
-                                    .put("dark_colors", colors)
+                                    .put("dark_colors", darkColors)
                                     .put("accent_color", backdrop.center_color)
-                                    .put("dark_accent_color", backdrop.edge_color)
+                                    .put("dark_accent_color", darkenBackdrop(backdrop.edge_color))
                                     .put("background_emoji_id", documentId)
                                     .put("center_color", backdrop.center_color)
                                     .put("edge_color", backdrop.edge_color)
                                     .put("pattern_color", backdrop.pattern_color)
                                     .put("text_color", backdrop.text_color)
-                                    .put("title", catalog.optString("name", ""))
+                                    .put("title", catalog.optString("name", "") + " #" + row.optInt("serial_number", 0))
                                     .put("slug", catalog.optString("slug", "")
                                             + "-" + row.optInt("serial_number", 0));
                             callback.onStyle(style);

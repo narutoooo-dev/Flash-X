@@ -11997,6 +11997,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         applyTopPanelOffset();
         if (giftsContainer != null) {
             giftsContainer.setOverscan(overscanTop, overscanBottom);
+            giftsContainer.setExternalPaddingBottom(paddingBottom);
             updateGiftsPaddingTop();
         }
         for (MediaPage page : mediaPages) {
