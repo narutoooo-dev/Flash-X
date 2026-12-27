@@ -3087,8 +3087,7 @@ final class FlashChats {
 
     private static void chatUpdates(String chatId, RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         ArrayList<String> ids = new ArrayList<>();
@@ -3294,8 +3293,7 @@ final class FlashChats {
     private static void editChat(String chatId, JSONObject patch, RequestDelegate cb,
                                  boolean boolResult) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         // Save from a poisoned/blank edit screen must never persist a
@@ -3513,8 +3511,7 @@ final class FlashChats {
     private static void deleteHistory(String chatId, boolean revoke,
                                       RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         // Original semantics (v50 flash_delete_history): revoke in a
@@ -3581,8 +3578,7 @@ final class FlashChats {
                                      TLRPC.TL_messages_exportChatInvite req,
                                      RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         boolean primary = req == null || (req.expire_date == 0 && req.usage_limit == 0
@@ -3622,8 +3618,7 @@ final class FlashChats {
     private static void exportedInvites(String chatId, boolean revoked,
                                         RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         FlashBridge.client().select("chat_invites",
@@ -3716,8 +3711,7 @@ final class FlashChats {
     private static void inviteImporters(String chatId, boolean requested,
                                         RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         String query = requested
@@ -3761,8 +3755,7 @@ final class FlashChats {
                                           boolean approved,
                                           RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         try {
@@ -3982,8 +3975,7 @@ final class FlashChats {
                                   Boolean tabs, Boolean sidebar,
                                   RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         try {
@@ -4011,8 +4003,7 @@ final class FlashChats {
                                       ArrayList<Integer> order,
                                       RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         // TL topic ids are root seqs (1 = General); resolve to rows.
@@ -4190,8 +4181,7 @@ final class FlashChats {
     private static void forumTopics(String chatId, ArrayList<Integer> only,
                                     String query, RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         try {
@@ -4286,8 +4276,7 @@ final class FlashChats {
                                     Boolean closed, Boolean hidden,
                                     Boolean pinned, RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         if (topicId == null && (closed != null || hidden != null
@@ -7310,8 +7299,7 @@ final class FlashChats {
                                           long stars,
                                           RequestDelegate cb) {
         if (chatId == null) {
-            buildStats(null, broadcast, new JSONArray(),
-                    new JSONArray(), cb);
+            FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
         try {
@@ -8439,6 +8427,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

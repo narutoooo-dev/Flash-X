@@ -1898,8 +1898,8 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                         // Flash X: dedupe by id, empty offset = end,
                         // so pages never repeat forever while scrolling.
                         java.util.HashSet<String> seenTx = new java.util.HashSet<>();
-                        for (TL_stars.TL_starsTransaction e : tonTransactions) if (e.id != null) seenTx.add(e.id);
-                        for (TL_stars.TL_starsTransaction tx : r.history) {
+                        for (TL_stars.StarsTransaction e : tonTransactions) if (e.id != null) seenTx.add(e.id);
+                        for (TL_stars.StarsTransaction tx : r.history) {
                             if (tx.id == null || seenTx.add(tx.id)) tonTransactions.add(tx);
                         }
                         tonTransactionsLastOffset = android.text.TextUtils.isEmpty(r.next_offset) ? null : r.next_offset;
@@ -1933,8 +1933,8 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                         // Flash X: dedupe by id, empty offset = end,
                         // so pages never repeat forever while scrolling.
                         java.util.HashSet<String> seenTx = new java.util.HashSet<>();
-                        for (TL_stars.TL_starsTransaction e : starsTransactions) if (e.id != null) seenTx.add(e.id);
-                        for (TL_stars.TL_starsTransaction tx : r.history) {
+                        for (TL_stars.StarsTransaction e : starsTransactions) if (e.id != null) seenTx.add(e.id);
+                        for (TL_stars.StarsTransaction tx : r.history) {
                             if (tx.id == null || seenTx.add(tx.id)) starsTransactions.add(tx);
                         }
                         starsLastOffset = android.text.TextUtils.isEmpty(r.next_offset) ? null : r.next_offset;
@@ -2099,5 +2099,6 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                 && x >= 0f && x < getWidth() && y >= getTabsTop() && y < getHeight();
     }
 }
+
 
 
