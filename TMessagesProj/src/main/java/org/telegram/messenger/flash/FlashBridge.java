@@ -4215,6 +4215,34 @@ public final class FlashBridge {
                         req.max_id, cb);
             } else if (FlashBusiness.handleQuickReplySend(object, cb)) {
                 // quick-reply template creation (shortcut set)
+            } else if (object instanceof TL_ephemeral.TL_sendMessage) {
+                // Original Welcome Message create: ephemeral.sendMessage
+                // with welcome=true (not messages.sendMessage). This was
+                // unhandled, so create/send never persisted and Edit
+                // always showed Off (2026-12-27).
+                TL_ephemeral.TL_sendMessage req =
+                        (TL_ephemeral.TL_sendMessage) object;
+                if (req.welcome) {
+                    welcomeSet(req.peer, req.message, cb);
+                } else {
+                    errSilent(cb, "FLASH_UNSUPPORTED");
+                }
+            } else if (object instanceof TL_ephemeral.TL_deleteWelcomeMessage) {
+                TL_ephemeral.TL_deleteWelcomeMessage req =
+                        (TL_ephemeral.TL_deleteWelcomeMessage) object;
+                welcomeSet(req.peer, "", true, cb);
+            } else if (object instanceof TL_ephemeral.TL_deleteAllWelcomeMessages) {
+                TL_ephemeral.TL_deleteAllWelcomeMessages req =
+                        (TL_ephemeral.TL_deleteAllWelcomeMessages) object;
+                welcomeSet(req.peer, "", true, cb);
+            } else if (object instanceof TL_ephemeral.TL_editMessage) {
+                TL_ephemeral.TL_editMessage req =
+                        (TL_ephemeral.TL_editMessage) object;
+                if (req.welcome) {
+                    welcomeSet(req.peer, req.message, cb);
+                } else {
+                    errSilent(cb, "FLASH_UNSUPPORTED");
+                }
             } else if (object instanceof TL_ephemeral.TL_getWelcomeMessages) {
                 TL_ephemeral.TL_getWelcomeMessages req =
                         (TL_ephemeral.TL_getWelcomeMessages) object;
@@ -10897,6 +10925,12 @@ public final class FlashBridge {
 
     private static void welcomeSet(TLRPC.InputPeer peer, String text,
                                    RequestDelegate cb) {
+        welcomeSet(peer, text, false, cb);
+    }
+
+    private static void welcomeSet(TLRPC.InputPeer peer, String text,
+                                   boolean boolResponse,
+                                   RequestDelegate cb) {
         resolveChat(peer, new ChatResolver() {
             @Override public void onChat(String chatUuid,
                                          TLRPC.Peer resolved) {
@@ -17141,6 +17175,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 
