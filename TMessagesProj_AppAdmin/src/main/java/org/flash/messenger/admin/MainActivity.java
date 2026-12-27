@@ -19,6 +19,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SRPHelper;
 import org.telegram.messenger.flash.FlashSessionStore;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -178,6 +179,12 @@ public class MainActivity extends Activity {
                 && verifyRetryStep > 0) {
             verifyAdmin();
         }
+        // Returning from the verification bot: resume detecting the
+        // completed verification at once instead of waiting for a tap.
+        if (pendingSessionId != null && refreshToken == null
+                && !loginPasswordNeeded) {
+            startLoginPolling();
+        }
         // Returning to Admin after a while: silently rotate an expired
         // or expiring access token before the next action needs it.
         if (store == null || refreshToken == null) return;
@@ -244,7 +251,7 @@ public class MainActivity extends Activity {
         adminAccountId = null;
         store.acquireProcessLock();
         try {
-            store.clear("token", "refresh");
+            store.clear("token", "refresh", "pending_session", "pending_code");
         } finally {
             store.releaseProcessLock();
         }
@@ -1330,6 +1337,11 @@ public class MainActivity extends Activity {
     // ---------- login: original phone screen + bot verification only ----------
     private String pendingSessionId;
     private String pendingCode;
+    private EditTextBoldCursor loginPasswordField;
+    private View loginPasswordWrap;
+    private boolean loginPasswordNeeded;
+    private boolean loginExchangeInFlight;
+    private int loginPollGen;
 
     private void showLogin() {
         FrameLayout frame = new FrameLayout(this);
@@ -1372,6 +1384,29 @@ public class MainActivity extends Activity {
         EditTextBoldCursor phone = field("رقم الهاتف (+20…)", false);
         phone.setInputType(InputType.TYPE_CLASS_PHONE);
         EditTextBoldCursor code = field("رمز التحقق المكوّن من 6 أرقام", true);
+        // Two-Step Verification step, hidden until the server asks for
+        // it (session_password_needed). Same original outline field;
+        // the password itself never leaves the device (SRP proof).
+        loginPasswordField = field("كلمة سر التحقق بخطوتين", false);
+        loginPasswordField.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        loginPasswordWrap = (View) loginPasswordField.getParent().getParent();
+        loginPasswordWrap.setVisibility(loginPasswordNeeded
+                ? View.VISIBLE : View.GONE);
+        // A verification started before process death / leaving Admin
+        // resumes here: the bot may already have verified it.
+        if (pendingSessionId == null && store != null) {
+            pendingSessionId = store.get("pending_session");
+            pendingCode = store.get("pending_code");
+            if (pendingSessionId != null && pendingCode != null) {
+                code.setText(pendingCode);
+            } else {
+                pendingSessionId = null;
+                pendingCode = null;
+            }
+        } else if (pendingCode != null) {
+            code.setText(pendingCode);
+        }
 
         FragmentFloatingButton floating = new FragmentFloatingButton(this, null);
         floating.setButtonVisible(true, false);
@@ -1425,7 +1460,19 @@ public class MainActivity extends Activity {
                             }
                             pendingSessionId = r.optString("session_id");
                             pendingCode = r.optString("code");
+                            loginPasswordNeeded = false;
+                            if (loginPasswordWrap != null) {
+                                loginPasswordWrap.setVisibility(View.GONE);
+                            }
+                            if (store != null) {
+                                java.util.Map<String, String> pending =
+                                        new java.util.LinkedHashMap<>();
+                                pending.put("pending_session", pendingSessionId);
+                                pending.put("pending_code", pendingCode);
+                                store.putAll(pending);
+                            }
                             code.setText(pendingCode);
+                            startLoginPolling();
                             try {
                                 startActivity(new android.content.Intent(
                                         android.content.Intent.ACTION_VIEW,
@@ -1435,8 +1482,20 @@ public class MainActivity extends Activity {
                             } catch (Exception e) {
                                 toast("افتح بوت التحقق في تيليجرام وأرسل الرمز");
                             }
-                            toast("أرسل الرمز للبوت وشارك رقمك، ثم عد واضغط السهم");
+                            toast("أرسل الرمز للبوت وشارك رقمك، ثم عد إلى هنا وسيكتمل الدخول تلقائيًا");
                         }));
+            } else if (loginPasswordNeeded) {
+                // Step 3: Two-Step Verification password (SRP proof,
+                // password never leaves the device), then exchange.
+                String password = loginPasswordField == null ? ""
+                        : loginPasswordField.getText().toString();
+                if (password.isEmpty()) {
+                    toast("أدخل كلمة سر التحقق بخطوتين");
+                    return;
+                }
+                loginInFlight[0] = true;
+                submitTwoStepPassword(password,
+                        () -> loginInFlight[0] = false);
             } else {
                 // Step 2: exchange verified session, then server checks admin.
                 if (!code.getText().toString().trim().equals(pendingCode)) {
@@ -1444,34 +1503,215 @@ public class MainActivity extends Activity {
                     return;
                 }
                 loginInFlight[0] = true;
-                request("POST", BASE + "/functions/v1/phone-login",
-                        obj("session_id", pendingSessionId, "code", pendingCode), false,
-                        (rows, error) -> {
-                            loginInFlight[0] = false;
-                            if (error != null || rows == null || rows.length() == 0) {
-                                toast("لم يكتمل التحقق في البوت بعد");
-                                return;
-                            }
-                            String access = rows.optJSONObject(0)
-                                    .optString("access_token", null);
-                            String refresh = rows.optJSONObject(0)
-                                    .optString("refresh_token", null);
-                            if (access == null || access.isEmpty()) {
-                                toast("لم يكتمل التحقق في البوت بعد");
-                                return;
-                            }
-                            // One phone+bot login, then the refresh
-                            // token keeps this session alive across
-                            // reopen/restart/update until explicit
-                            // logout or server revocation.
-                            sessionEnded = false;
-                            saveSession(access, refresh);
-                            pendingSessionId = null;
-                            verifyAdmin();
-                        });
+                exchangeAdminLogin(true,
+                        () -> loginInFlight[0] = false);
             }
         });
         setContentView(frame);
+    }
+
+
+    /**
+     * Detect bot-verification completion without a manual tap: poll
+     * the exchange every few seconds while a verification is pending.
+     * not_verified / network answers keep polling quietly; a
+     * session_password_needed answer reveals the Two-Step password
+     * field (the account has 2SV — bot verification alone must not
+     * mint a session); success saves the session and enters Admin.
+     * The old flow only exchanged on a manual tap and mapped EVERY
+     * failure, including session_password_needed, to "verification
+     * not completed in the bot yet" even after the bot had verified.
+     */
+    private void startLoginPolling() {
+        final int gen = ++loginPollGen;
+        scheduleLoginPoll(gen, 1_500);
+    }
+
+    private void scheduleLoginPoll(int gen, long delayMs) {
+        try {
+            deadlineScheduler.schedule(() -> {
+                if (gen != loginPollGen || pendingSessionId == null
+                        || loginPasswordNeeded || refreshToken != null) {
+                    return;
+                }
+                exchangeAdminLogin(false, () -> {
+                    if (gen == loginPollGen && pendingSessionId != null
+                            && !loginPasswordNeeded) {
+                        scheduleLoginPoll(gen, 3_000);
+                    }
+                });
+            }, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Throwable ignored) {}
+    }
+
+    private void exchangeAdminLogin(boolean manual, Runnable done) {
+        if (pendingSessionId == null || pendingCode == null
+                || loginExchangeInFlight) {
+            if (done != null) done.run();
+            return;
+        }
+        loginExchangeInFlight = true;
+        final String session = pendingSessionId;
+        request("POST", BASE + "/functions/v1/phone-login",
+                obj("session_id", session, "code", pendingCode), false,
+                (rows, error) -> {
+                    loginExchangeInFlight = false;
+                    if (done != null) done.run();
+                    if (!session.equals(pendingSessionId)) return;
+                    JSONObject r = rows != null && rows.length() > 0
+                            ? rows.optJSONObject(0) : null;
+                    String access = r == null ? null
+                            : r.optString("access_token", null);
+                    if (error == null && access != null
+                            && !access.isEmpty()) {
+                        loginPollGen++;
+                        sessionEnded = false;
+                        saveSession(access,
+                                r.optString("refresh_token", null));
+                        pendingSessionId = null;
+                        pendingCode = null;
+                        loginPasswordNeeded = false;
+                        if (store != null) {
+                            store.clear("pending_session", "pending_code");
+                        }
+                        verifyAdmin();
+                        return;
+                    }
+                    String e = error == null ? "" : error;
+                    if (e.contains("session_password_needed")) {
+                        // Bot verification DID complete; the account
+                        // also has Two-Step Verification. Ask for the
+                        // password instead of claiming the bot failed.
+                        loginPasswordNeeded = true;
+                        loginPollGen++;
+                        ui(() -> {
+                            if (loginPasswordWrap != null) {
+                                loginPasswordWrap.setVisibility(View.VISIBLE);
+                            }
+                            if (loginPasswordField != null) {
+                                loginPasswordField.requestFocus();
+                            }
+                            toast("اكتمل التحقق في البوت. أدخل كلمة سر "
+                                    + "التحقق بخطوتين ثم اضغط السهم");
+                        });
+                    } else if (manual) {
+                        toast(e.contains("not_verified")
+                                ? "لم يكتمل التحقق في البوت بعد. أرسل "
+                                        + "الرمز وشارك رقمك ثم حاول مرة أخرى"
+                                : "تعذّر الاتصال بالخادم، حاول مرة أخرى");
+                    }
+                    // Automatic polls stay silent on not_verified /
+                    // network and simply try again.
+                });
+    }
+
+    /** SRP proof for the pending bot-verified session, exactly like
+     *  the main app: challenge from flash_2sv_get_password_login,
+     *  proof checked by flash_2sv_check_login, then re-exchange. */
+    private void submitTwoStepPassword(String password, Runnable done) {
+        rpcAnon("flash_2sv_get_password_login",
+                obj("p_session", pendingSessionId, "p_code", pendingCode),
+                (rows, error) -> {
+                    JSONObject row = rows != null && rows.length() > 0
+                            ? rows.optJSONObject(0) : null;
+                    if (error != null || row == null
+                            || !"ok".equals(row.optString("status"))) {
+                        if (done != null) done.run();
+                        toast("تعذّر بدء التحقق بخطوتين، حاول مرة أخرى");
+                        return;
+                    }
+                    String hint = row.optString("hint", "");
+                    pool.execute(() -> {
+                        try {
+                            JSONObject algoJson =
+                                    row.optJSONObject("current_algo");
+                            TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
+                                    algo = new TLRPC
+                                    .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow();
+                            if (algoJson != null) {
+                                algo.salt1 = hexBytes(
+                                        algoJson.optString("salt1", ""));
+                                algo.salt2 = hexBytes(
+                                        algoJson.optString("salt2", ""));
+                                algo.g = algoJson.optInt("g", 3);
+                                algo.p = hexBytes(
+                                        algoJson.optString("p", ""));
+                            }
+                            byte[] x = SRPHelper.getX(password.getBytes(
+                                    StandardCharsets.UTF_8), algo);
+                            TLRPC.TL_inputCheckPasswordSRP srp =
+                                    SRPHelper.startCheck(x,
+                                            row.optLong("srp_id", 0),
+                                            hexBytes(row.optString(
+                                                    "srp_b", "")), algo);
+                            if (srp == null) throw new Exception("srp");
+                            rpcAnon("flash_2sv_check_login",
+                                    obj("p_session", pendingSessionId,
+                                            "p_code", pendingCode,
+                                            "p_srp_id", srp.srp_id,
+                                            "p_a", hexString(srp.A),
+                                            "p_m1", hexString(srp.M1)),
+                                    (rows2, error2) -> {
+                                        JSONObject row2 = rows2 != null
+                                                && rows2.length() > 0
+                                                ? rows2.optJSONObject(0)
+                                                : null;
+                                        String status = row2 == null ? ""
+                                                : row2.optString("status", "");
+                                        if (error2 == null
+                                                && "ok".equals(status)) {
+                                            loginPasswordNeeded = false;
+                                            exchangeAdminLogin(true, done);
+                                        } else {
+                                            if (done != null) done.run();
+                                            toast("session_invalid".equals(status)
+                                                    ? "انتهت جلسة التحقق، ابدأ من جديد"
+                                                    : "كلمة السر غير صحيحة"
+                                                            + (hint.isEmpty()
+                                                                    ? ""
+                                                                    : ". التلميح: "
+                                                                            + hint));
+                                            if ("session_invalid".equals(status)) {
+                                                pendingSessionId = null;
+                                                pendingCode = null;
+                                                loginPasswordNeeded = false;
+                                                if (store != null) {
+                                                    store.clear(
+                                                            "pending_session",
+                                                            "pending_code");
+                                                }
+                                                ui(this::showLogin);
+                                            }
+                                        }
+                                    });
+                        } catch (Throwable e) {
+                            if (e instanceof VirtualMachineError) {
+                                throw (VirtualMachineError) e;
+                            }
+                            org.telegram.messenger.FileLog.e(e);
+                            if (done != null) done.run();
+                            toast("تعذّر التحقق من كلمة السر، حاول مرة أخرى");
+                        }
+                    });
+                });
+    }
+
+    private static byte[] hexBytes(String hex) {
+        if (hex == null || hex.isEmpty()) return new byte[0];
+        int len = hex.length() / 2;
+        byte[] out = new byte[len];
+        for (int i = 0; i < len; i++) {
+            out[i] = (byte) Integer.parseInt(
+                    hex.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
+    }
+
+    private static String hexString(byte[] bytes) {
+        if (bytes == null) return "";
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) sb.append(String.format("%02x", b));
+        return sb.toString();
     }
 
     private void rpcAnon(String fn, JSONObject args, Cb cb) {
@@ -7739,6 +7979,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 
