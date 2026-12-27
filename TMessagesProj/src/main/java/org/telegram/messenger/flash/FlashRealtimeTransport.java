@@ -39,7 +39,8 @@ public final class FlashRealtimeTransport {
     // reload their own data on open (sticker packs are session-
     // cached with a 1 h TTL instead of realtime-invalidated).
     private static final String[] TABLES = {
-            "messages", "message_reactions", "message_receipts",
+            "messages", "flash_reaction_signals",
+            "message_receipts",
             "polls", "poll_votes", "stories", "story_audience_events", "story_albums",
             "story_album_items", "chat_members", "chats",
             "chat_permission_exceptions",
@@ -449,6 +450,7 @@ public final class FlashRealtimeTransport {
         }
     }
 }
+
 
 
 

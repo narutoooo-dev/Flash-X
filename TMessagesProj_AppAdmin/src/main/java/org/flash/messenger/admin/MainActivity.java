@@ -1589,6 +1589,7 @@ public class MainActivity extends Activity {
         iconRow("اليوزرات المميزة", R.drawable.msg_premium_badge, true, v -> showUsernames());
         iconRow("الدفع والأسعار (المالك فقط)", R.drawable.msg_payment_card, true, v -> showPayments());
         iconRow("المحفظة الداخلية (بطاقة GRAM)", R.drawable.msg_payment_card, true, v -> showWallet());
+        iconRow("إعلانات Flash (مراجعة وأسعار)", R.drawable.msg_channel, true, v -> showFlashAds());
         iconRow("الصورة العامة (Public Photo)", R.drawable.msg_contacts, true, v -> showPublicPhoto());
         iconRow("الملصقات", R.drawable.msg_premium_stickers, true, v -> showStickers());
         iconRow("إعلان رسمي", R.drawable.msg_channel, true, v -> showAnnounce());
@@ -1643,6 +1644,297 @@ public class MainActivity extends Activity {
                 detailRowInto(statsBox, "الإحصائيات", "غير متاحة الآن", false);
             }
         }));
+    }
+
+
+    // ---------- Flash Ads: review, pricing, channels, reports ----------
+    // Same original Admin design/components as every other section.
+    // Server: admin_flash_ads_* RPCs (admin_assert + audit log).
+    private JSONObject adsOverview;
+
+    private static String adsGram(long nano) {
+        return new java.math.BigDecimal(nano).movePointLeft(9)
+                .stripTrailingZeros().toPlainString() + " GRAM";
+    }
+
+    private void showFlashAds() {
+        screen("إعلانات Flash", true);
+        info("إعلاناتنا على خادمنا فقط: تظهر أسفل القنوات العامة، وتُدفع من محفظة GRAM الداخلية، ويحصل صاحب القناة على حصته من كل مشاهدة فريدة. لا استهداف لمحادثات خاصة، والمميزون لا يرون الإعلانات.");
+        header("النظرة العامة");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        root.addView(box, LayoutHelper.createLinear(
+                LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        detailRowInto(box, "جارٍ التحميل", "…", false);
+        shadow();
+        LinearLayout lists = new LinearLayout(this);
+        lists.setOrientation(LinearLayout.VERTICAL);
+        root.addView(lists, LayoutHelper.createLinear(
+                LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        rpc("admin_flash_ads_overview", new JSONObject(), (rows, error) -> ui(() -> {
+            box.removeAllViews();
+            if (rows == null || rows.length() == 0) {
+                detailRowInto(box, "الإعلانات", error == null
+                        ? "غير متاحة الآن" : friendlyError(error), false);
+                return;
+            }
+            JSONObject o = rows.optJSONObject(0);
+            if (o == null) {
+                try { o = new JSONObject(rows.optString(0)); }
+                catch (Exception e) { o = new JSONObject(); }
+            }
+            adsOverview = o;
+            JSONObject cfg = o.optJSONObject("config");
+            detailRowInto(box, "حملات بانتظار المراجعة",
+                    String.valueOf(o.optLong("pending")), true);
+            detailRowInto(box, "حملات تعمل",
+                    String.valueOf(o.optLong("approved")), true);
+            detailRowInto(box, "المشاهدات",
+                    String.valueOf(o.optLong("impressions")), true);
+            detailRowInto(box, "النقرات",
+                    String.valueOf(o.optLong("clicks")), true);
+            detailRowInto(box, "إجمالي الإنفاق",
+                    adsGram(o.optLong("spent_nano")), true);
+            detailRowInto(box, "دُفع لأصحاب القنوات",
+                    adsGram(o.optLong("owner_paid_nano")), true);
+            detailRowInto(box, "بلاغات مفتوحة",
+                    String.valueOf(o.optLong("open_reports")), false);
+            shadow();
+            header("الإعدادات والأسعار");
+            if (cfg != null) {
+                row("تفعيل الإعلانات عالميًا (تبديل)",
+                        String.valueOf(cfg.optBoolean("enabled", true)), true,
+                        v -> adsConfig("enabled",
+                                cfg.optBoolean("enabled", true) ? 0 : 1));
+                row("سعر ألف مشاهدة CPM (GRAM)",
+                        adsGram(cfg.optLong("cpm_nano")), true,
+                        v -> adsAmount("سعر ألف مشاهدة بـ GRAM",
+                                gram -> adsConfig("cpm_nano",
+                                        Math.round(gram * 1000000000L))));
+                row("حصة صاحب القناة ٪",
+                        String.valueOf(cfg.optInt("revenue_share_percent", 50)),
+                        true, v -> adsAmount("حصة صاحب القناة بالنسبة المئوية",
+                                pct -> adsConfig("revenue_share_percent",
+                                        Math.round(pct))));
+                row("الحد الأدنى لمشتركي القناة",
+                        String.valueOf(cfg.optLong("min_subscribers")), true,
+                        v -> adsAmount("الحد الأدنى لمشتركي القناة",
+                                n -> adsConfig("min_subscribers",
+                                        Math.round(n))));
+                row("حد تكرار الإعلان للمستخدم يوميًا",
+                        String.valueOf(cfg.optInt(
+                                "frequency_cap_per_user_day")), true,
+                        v -> adsAmount("حد التكرار اليومي لكل مستخدم",
+                                n -> adsConfig("frequency_cap",
+                                        Math.round(n))));
+                row("منشورات بين الإعلانات",
+                        String.valueOf(cfg.optInt("posts_between")), true,
+                        v -> adsAmount("عدد المنشورات بين الإعلانات",
+                                n -> adsConfig("posts_between",
+                                        Math.round(n))));
+                row("الحد الأدنى للميزانية (GRAM)",
+                        adsGram(cfg.optLong("min_budget_nano")), false,
+                        v -> adsAmount("الحد الأدنى للميزانية بـ GRAM",
+                                gram -> adsConfig("min_budget_nano",
+                                        Math.round(gram * 1000000000L))));
+            }
+            shadow();
+            header("الحملات (اضغط للمراجعة)");
+            JSONArray campaigns = o.optJSONArray("campaigns");
+            if (campaigns == null || campaigns.length() == 0) {
+                info("لا توجد حملات بعد.");
+            } else {
+                for (int i = 0; i < campaigns.length(); i++) {
+                    JSONObject c = campaigns.optJSONObject(i);
+                    if (c == null) continue;
+                    row(c.optString("ad_text", ""),
+                            c.optString("status", "") + " · @"
+                                    + c.optString("advertiser_username", "")
+                                    + " · " + c.optLong("impressions_count")
+                                    + " مشاهدة · "
+                                    + adsGram(c.optLong("spent_nano")),
+                            i < campaigns.length() - 1,
+                            v -> showFlashAdDetail(c));
+                }
+            }
+            shadow();
+            header("القنوات (اضغط للتفعيل/الإيقاف من الإدارة)");
+            JSONArray channels = o.optJSONArray("channels");
+            if (channels == null || channels.length() == 0) {
+                info("لا توجد قنوات عامة بعد.");
+            } else {
+                for (int i = 0; i < channels.length(); i++) {
+                    JSONObject ch = channels.optJSONObject(i);
+                    if (ch == null) continue;
+                    row(ch.optString("title", ""),
+                            ch.optLong("subscribers") + " مشترك · "
+                                    + ch.optLong("impressions") + " مشاهدة · "
+                                    + adsGram(ch.optLong("earned_nano"))
+                                    + (ch.optBoolean("admin_disabled")
+                                        ? " · موقوفة من الإدارة" : "")
+                                    + (!ch.optBoolean("ads_enabled", true)
+                                        ? " · أوقفها صاحبها" : ""),
+                            i < channels.length() - 1,
+                            v -> confirmSummary("إعلانات القناة",
+                                    new String[]{"القناة", "الإجراء"},
+                                    new String[]{ch.optString("title", ""),
+                                            ch.optBoolean("admin_disabled")
+                                                    ? "إعادة تفعيل الإعلانات"
+                                                    : "إيقاف الإعلانات من الإدارة"},
+                                    "تنفيذ", ch.optBoolean("admin_disabled")
+                                            ? false : true,
+                                    () -> rpc("admin_flash_ads_channel",
+                                            obj("p_chat", ch.optString("chat_id"),
+                                                    "p_admin_disabled",
+                                                    !ch.optBoolean("admin_disabled")),
+                                            (r2, e2) -> ui(() -> {
+                                                toast(e2 == null ? "تم التنفيذ"
+                                                        : friendlyError(e2));
+                                                if (e2 == null) showFlashAds();
+                                            }))));
+                }
+            }
+            shadow();
+            header("بلاغات الإعلانات");
+            JSONArray reports = o.optJSONArray("reports");
+            if (reports == null || reports.length() == 0) {
+                info("لا توجد بلاغات.");
+            } else {
+                for (int i = 0; i < reports.length(); i++) {
+                    JSONObject r = reports.optJSONObject(i);
+                    if (r == null) continue;
+                    row(r.optString("ad_text", "إعلان"),
+                            r.optString("status", "") + " · "
+                                    + r.optString("reason", "") + " · @"
+                                    + r.optString("reporter_username", ""),
+                            i < reports.length() - 1,
+                            v -> confirmSummary("بلاغ إعلان",
+                                    new String[]{"الإعلان", "السبب", "الإجراء"},
+                                    new String[]{r.optString("ad_text", ""),
+                                            r.optString("reason", ""),
+                                            "وضع علامة: تم الحل"},
+                                    "تم الحل", false,
+                                    () -> rpc("admin_flash_ads_report_action",
+                                            obj("p_report", r.optString("id"),
+                                                    "p_status", "resolved"),
+                                            (r2, e2) -> ui(() -> {
+                                                toast(e2 == null ? "تم التنفيذ"
+                                                        : friendlyError(e2));
+                                                if (e2 == null) showFlashAds();
+                                            }))));
+                }
+            }
+            shadow();
+            info("كل مراجعة أو تغيير سعر أو إيقاف قناة يُسجَّل في سجل التدقيق.");
+        }));
+    }
+
+    private interface AdsAmount { void run(double value); }
+
+    private void adsAmount(String title, AdsAmount action) {
+        screen(title, true);
+        EditTextBoldCursor input = field(title, false);
+        row("حفظ", null, false, v -> {
+            try {
+                double value = Double.parseDouble(
+                        input.getText().toString().trim());
+                action.run(value);
+            } catch (Exception e) {
+                toast("أدخل رقمًا صحيحًا");
+            }
+        });
+        row("رجوع إلى إعلانات Flash", null, false, v -> showFlashAds());
+    }
+
+    private void adsConfig(String key, long value) {
+        JSONObject cfg = adsOverview == null ? null
+                : adsOverview.optJSONObject("config");
+        if (cfg == null) cfg = new JSONObject();
+        boolean enabled = cfg.optBoolean("enabled", true);
+        long cpm = cfg.optLong("cpm_nano", 1000000000L);
+        int share = cfg.optInt("revenue_share_percent", 50);
+        long minSubs = cfg.optLong("min_subscribers", 100);
+        int cap = cfg.optInt("frequency_cap_per_user_day", 3);
+        int between = cfg.optInt("posts_between", 10);
+        long minBudget = cfg.optLong("min_budget_nano", 1000000000L);
+        switch (key) {
+            case "enabled": enabled = value != 0; break;
+            case "cpm_nano": cpm = Math.max(1000, value / 1000 * 1000); break;
+            case "revenue_share_percent":
+                share = (int) Math.max(0, Math.min(100, value)); break;
+            case "min_subscribers": minSubs = Math.max(0, value); break;
+            case "frequency_cap": cap = (int) Math.max(0, value); break;
+            case "posts_between": between = (int) Math.max(0, value); break;
+            case "min_budget_nano": minBudget = Math.max(1, value); break;
+        }
+        rpc("admin_flash_ads_config", obj(
+                "p_enabled", enabled, "p_cpm_nano", cpm,
+                "p_revenue_share_percent", share,
+                "p_min_subscribers", minSubs, "p_frequency_cap", cap,
+                "p_posts_between", between, "p_min_budget_nano", minBudget),
+                (rows, error) -> ui(() -> {
+                    toast(error == null ? "تم حفظ إعدادات الإعلانات"
+                            : friendlyError(error));
+                    showFlashAds();
+                }));
+    }
+
+    private void showFlashAdDetail(JSONObject c) {
+        screen("مراجعة إعلان", true);
+        header("الإعلان");
+        row("النص", c.optString("ad_text", ""), true, null);
+        row("المروَّج له", "@" + c.optString("promote_username", "")
+                + " (" + c.optString("promote_kind", "") + ")", true, null);
+        row("المعلن", "@" + c.optString("advertiser_username", ""), true, null);
+        row("الحالة", c.optString("status", ""), true, null);
+        row("الميزانية", adsGram(c.optLong("budget_nano")), true, null);
+        row("المحجوز", adsGram(c.optLong("held_nano")), true, null);
+        row("المنفق", adsGram(c.optLong("spent_nano")), true, null);
+        row("المشاهدات / النقرات", c.optLong("impressions_count")
+                + " / " + c.optLong("clicks_count"), true, null);
+        row("القنوات المستهدفة",
+                String.valueOf(c.optJSONArray("target_titles")), false, null);
+        shadow();
+        EditTextBoldCursor reason = field("سبب الرفض أو الإيقاف (عند الحاجة)", false);
+        if ("pending".equals(c.optString("status"))) {
+            row("اعتماد وتشغيل (حجز الميزانية من المعلن)", null, true,
+                    v -> confirmSummary("اعتماد إعلان",
+                            new String[]{"النص", "الميزانية", "الإجراء"},
+                            new String[]{c.optString("ad_text", ""),
+                                    adsGram(c.optLong("budget_nano")),
+                                    "حجز الميزانية وتشغيل الإعلان"},
+                            "اعتماد", false,
+                            () -> adsReview(c, true, "")));
+            row("رفض", null, false,
+                    v -> adsReview(c, false,
+                            reason.getText().toString().trim()));
+        } else if ("approved".equals(c.optString("status"))
+                || "paused".equals(c.optString("status"))) {
+            row("إيقاف وإعادة المتبقي للمعلن", null, false,
+                    v -> confirmSummary("إيقاف إعلان",
+                            new String[]{"النص", "المتبقي", "الإجراء"},
+                            new String[]{c.optString("ad_text", ""),
+                                    adsGram(c.optLong("held_nano")),
+                                    "إيقاف وإعادة المتبقي"},
+                            "إيقاف", true,
+                            () -> adsReview(c, false,
+                                    reason.getText().toString().trim())));
+        }
+        shadow();
+        row("رجوع إلى إعلانات Flash", null, false, v -> showFlashAds());
+    }
+
+    private void adsReview(JSONObject c, boolean approve, String reason) {
+        rpc("admin_flash_ads_review", obj(
+                "p_campaign", c.optString("id"), "p_approve", approve,
+                "p_reason", reason == null || reason.isEmpty() ? null : reason),
+                (rows, error) -> ui(() -> {
+                    toast(error == null
+                            ? (approve ? "تم اعتماد الإعلان وتشغيله"
+                                       : "تم تنفيذ القرار")
+                            : friendlyError(error));
+                    if (error == null) showFlashAds();
+                }));
     }
 
     // ---------- Internal wallet (Flash Gram): server ledger, not TON ----------
@@ -7248,6 +7540,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 

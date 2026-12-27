@@ -44,6 +44,10 @@ final class FlashTwoStep {
     private static final String ERR_EMAIL_SEND =
             "حُفظت كلمة المرور، لكن تعذّر إرسال رمز التأكيد إلى البريد "
             + "الإلكتروني الآن. يمكنك تأكيد البريد لاحقًا من الإعدادات.";
+    private static final String ERR_EMAIL_NOT_CONFIGURED =
+            "حُفظت كلمة المرور، لكن إرسال رموز البريد الإلكتروني غير "
+            + "مفعّل على الخادم بعد. يمكنك تأكيد البريد لاحقًا من "
+            + "الإعدادات بعد تفعيله.";
     private static final String ERR_EMAIL_CODE =
             "رمز التأكيد غير صحيح أو منتهي الصلاحية. اطلب رمزًا جديدًا "
             + "ثم حاول مرة أخرى.";
@@ -308,9 +312,16 @@ final class FlashTwoStep {
                     // answer EMAIL_UNCONFIRMED_6 so the ORIGINAL
                     // confirm screen opens. If sending fails, say so
                     // specifically (password is already saved).
-                    sendEmailCode(pendingEmail, ok -> {
-                        if (ok) {
+                    // The verifier + pending email were already saved
+                    // atomically by flash_2sv_update_settings BEFORE
+                    // this email step; a send failure never rolls the
+                    // password back and never loops the setup screen.
+                    sendEmailCode(pendingEmail, failure -> {
+                        if (failure == null) {
                             FlashBridge.err(cb, 400, "EMAIL_UNCONFIRMED_6");
+                        } else if ("not_configured".equals(failure)) {
+                            FlashBridge.err(cb, 503,
+                                    ERR_EMAIL_NOT_CONFIGURED);
                         } else {
                             FlashBridge.err(cb, 503, ERR_EMAIL_SEND);
                         }
@@ -366,9 +377,11 @@ final class FlashTwoStep {
                 FlashBridge.err(cb, 400, ERR_NO_RECOVERY);
                 return;
             }
-            sendEmailCode(email, ok -> {
-                if (ok) {
+            sendEmailCode(email, failure -> {
+                if (failure == null) {
                     FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                } else if ("not_configured".equals(failure)) {
+                    FlashBridge.err(cb, 503, ERR_EMAIL_NOT_CONFIGURED);
                 } else {
                     FlashBridge.err(cb, 503, ERR_EMAIL_SEND);
                 }
@@ -390,13 +403,25 @@ final class FlashTwoStep {
         void onDone(boolean ok);
     }
 
-    private static void sendEmailCode(String email, BoolCallback callback) {
+    /** failure == null on success; "not_configured" when the email
+     *  provider secret is missing server-side; "failed" otherwise.
+     *  The client deadline (45 s in FlashSupabaseClient.request)
+     *  guarantees this fires exactly once: no hanging spinner. */
+    private interface EmailSendCallback {
+        void onDone(String failure);
+    }
+
+    private static void sendEmailCode(String email,
+                                      EmailSendCallback callback) {
         if (email == null || email.trim().isEmpty()) {
-            callback.onDone(false);
+            callback.onDone("failed");
             return;
         }
-        emailFunction("send", email.trim(), null, callback);
+        emailFunction("send", email.trim(), null, ok ->
+                callback.onDone(ok ? null : lastEmailFailure));
     }
+
+    private static volatile String lastEmailFailure = "failed";
 
     /** Existing flash-email-verify Edge Function (code hash + expiry +
      *  attempts server-side; on verify it writes profiles.recovery_email). */
@@ -417,6 +442,9 @@ final class FlashTwoStep {
                         @Override public void onError(int c, String m) {
                             FileLog.e("FlashTwoStep email " + action
                                     + " http=" + c);
+                            lastEmailFailure = m != null && m.contains(
+                                    "FLASH_EMAIL_NOT_CONFIGURED")
+                                    ? "not_configured" : "failed";
                             callback.onDone(false);
                         }
                     });
@@ -675,6 +703,10 @@ final class FlashTwoStep {
         } else if ("srp_id_invalid".equals(status)) {
             // Original screens refetch getPassword and retry once.
             FlashBridge.err(cb, 400, "SRP_ID_INVALID");
+        } else if ("password_not_set".equals(status)
+                || "not_set".equals(status)) {
+            FlashBridge.err(cb, 400,
+                    "لا توجد كلمة مرور للتحقق بخطوتين على هذا الحساب بعد.");
         } else if (status.startsWith("flood_wait_")) {
             FlashBridge.err(cb, 420,
                     "FLOOD_WAIT_" + status.substring("flood_wait_".length()));
@@ -706,3 +738,4 @@ final class FlashTwoStep {
         return out;
     }
 }
+

@@ -2221,7 +2221,11 @@ public final class FlashBridge {
                     one.add(presenceUid);
                     loadPresence(one);
                 }
-            } else if ("message_reactions".equals(table)) {
+            } else if ("message_reactions".equals(table)
+                    || "flash_reaction_signals".equals(table)) {
+                // Signal rows carry only chat/message (channel
+                // reactor privacy): counts reload through the
+                // privacy-safe RPC, identity never arrives here.
                 JSONObject rec = record != null ? record : oldRecord;
                 if (rec == null) return;
                 String chatUuid = cleanText(rec.optString("chat_id", null));
@@ -3077,7 +3081,7 @@ public final class FlashBridge {
         return (int) id;
     }
 
-    static String uuidForLong(long id) {
+    public static String uuidForLong(long id) { // Flash Ads owner stats
         String cached = uuidByLongCache.get(id);
         if (cached != null) return cached;
         String uuid = idMapString("l" + id);
@@ -3883,7 +3887,11 @@ public final class FlashBridge {
             FileLog.e(e);
         }
         try {
-            if (FlashWallet.handle(object, cb, currentAccount())) {
+            if (FlashAds.handle(object, cb)) {
+                // Flash Ads: original sponsored-message surfaces on
+                // our server (serve/view/click/report, channel
+                // switch-off, Buy Ads never leaves the app)
+            } else if (FlashWallet.handle(object, cb, currentAccount())) {
                 // internal wallet on our server, original Wallet screens
             } else if (object instanceof TLRPC.TL_auth_sendCode) {
                 pendingPhone[currentAccount()] = ((TLRPC.TL_auth_sendCode) object).phone_number;
@@ -4188,10 +4196,6 @@ public final class FlashBridge {
                 TLRPC.TL_messages_getPollResults req =
                         (TLRPC.TL_messages_getPollResults) object;
                 pollResults(req.peer, req.msg_id, cb);
-            } else if (object instanceof TLRPC.TL_messages_getSponsoredMessages) {
-                // No sponsored messages on our server: the original
-                // empty shape, never an error banner in a channel.
-                ok(cb, new TLRPC.TL_messages_sponsoredMessagesEmpty());
             } else if (object instanceof TLRPC.TL_messages_hidePeerSettingsBar) {
                 ok(cb, new TLRPC.TL_boolTrue());
             } else if (object instanceof TLRPC.TL_updates_getChannelDifference) {
@@ -11845,90 +11849,182 @@ public final class FlashBridge {
         }
         resolveChat(input, new ChatResolver() {
             @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
-                if ("channel".equals(chatTypeOf(chatUuid))) {
-                    // Original channel semantics: counts only, the
-                    // who-reacted list is not exposed to subscribers.
-                    ok(cb, res);
-                    return;
-                }
-                client().select("message_reactions",
-                        "message_id=eq." + messageUuid
-                                + "&select=user_id,emoji,is_big,created_at"
-                                + "&order=created_at.asc",
-                        new FlashSupabaseClient.Callback<JSONArray>() {
-                            @Override public void onSuccess(JSONArray rows) {
-                                ArrayList<String> userIds =
-                                        new ArrayList<>();
-                                int cap = limit > 0 ? limit : 100;
-                                int skip = 0;
-                                try {
-                                    skip = offset == null ? 0
-                                            : Math.max(0,
-                                                    Integer.parseInt(
-                                                            offset));
-                                } catch (Exception ignored) {}
-                                int matched = 0;
-                                for (int i = 0; i < rows.length(); i++) {
-                                    JSONObject row = rows.optJSONObject(i);
+                // Server decides who may see reactors (channel
+                // owner/admin yes, subscribers counts only --
+                // original). The old direct select leaked every
+                // channel reactor row through the API.
+                int cap = limit > 0 ? limit : 100;
+                int skip = 0;
+                try {
+                    skip = offset == null ? 0
+                            : Math.max(0, Integer.parseInt(offset));
+                } catch (Exception ignored) {}
+                final int finalSkip = skip;
+                try {
+                    JSONObject args = new JSONObject()
+                            .put("p_chat", chatUuid)
+                            .put("p_message", messageUuid)
+                            .put("p_limit", cap)
+                            .put("p_offset", skip);
+                    if (filter != null) {
+                        args.put("p_emoji", storedKeyOf(filter));
+                    }
+                    client().rpc("flash_message_reactors", args,
+                            new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject result = rows.length() > 0
+                                    ? rows.optJSONObject(0) : null;
+                            JSONArray list = result == null ? null
+                                    : result.optJSONArray("reactions");
+                            res.count = result == null ? 0
+                                    : result.optInt("count", 0);
+                            ArrayList<String> userIds =
+                                    new ArrayList<>();
+                            if (list != null) {
+                                for (int i = 0; i < list.length(); i++) {
+                                    JSONObject row =
+                                            list.optJSONObject(i);
                                     if (row == null) continue;
                                     String emoji = cleanText(
                                             row.optString("emoji", null));
-                                    if (emoji == null) continue;
+                                    String userId = cleanText(
+                                            row.optString("user_id",
+                                                    null));
+                                    if (emoji == null
+                                            || userId == null) continue;
                                     TLRPC.Reaction reaction =
                                             reactionFromStored(emoji);
                                     if (reaction == null) continue;
-                                    if (filter != null && !storedKeyOf(filter)
-                                            .equals(storedReactionKey(emoji))) {
-                                        continue;
-                                    }
-                                    res.count++;
-                                    matched++;
-                                    if (matched <= skip
-                                            || res.reactions.size()
-                                                    >= cap) {
-                                        continue;
-                                    }
-                                    String userId = cleanText(
-                                            row.optString("user_id", null));
-                                    if (userId == null) continue;
                                     if (!userIds.contains(userId)) {
                                         userIds.add(userId);
                                     }
                                     TLRPC.TL_messagePeerReaction entry =
-                                            new TLRPC.TL_messagePeerReaction();
+                                            new TLRPC
+                                                    .TL_messagePeerReaction();
                                     TLRPC.TL_peerUser from =
                                             new TLRPC.TL_peerUser();
                                     from.user_id = longId(userId);
                                     entry.peer_id = from;
                                     entry.reaction = reaction;
-                                    entry.big = row.optBoolean("is_big",
-                                            false);
+                                    entry.big = row.optBoolean(
+                                            "is_big", false);
+                                    if (entry.big) entry.flags |= 1;
                                     entry.date = (int) epochSeconds(
                                             row.optString("created_at",
                                                     null));
                                     res.reactions.add(entry);
                                 }
-                                if (skip + res.reactions.size()
-                                        < res.count) {
-                                    res.next_offset = String.valueOf(
-                                            skip + res.reactions.size());
-                                    res.flags |= 1;
-                                }
-                                loadProfiles(userIds, users -> {
-                                    res.users.addAll(users);
-                                    ok(cb, res);
-                                });
                             }
-                            @Override public void onError(int code,
-                                    String msg) {
+                            if (finalSkip + res.reactions.size()
+                                    < res.count) {
+                                res.next_offset = String.valueOf(
+                                        finalSkip
+                                                + res.reactions.size());
+                                res.flags |= 1;
+                            }
+                            loadProfiles(userIds, users -> {
+                                res.users.addAll(users);
+                                ok(cb, res);
+                            });
+                        }
+                        @Override public void onError(int code,
+                                String msg) {
+                            // Pre-privacy server: keep the old
+                            // client-side channel gate, never list
+                            // channel reactors from raw rows.
+                            if (rpcMissing(code, msg)
+                                    && !"channel".equals(
+                                            chatTypeOf(chatUuid))) {
+                                legacyMessageReactionsList(chatUuid,
+                                        messageUuid, filter, limit,
+                                        offset, res, cb);
+                            } else {
                                 ok(cb, res);
                             }
-                        });
+                        }
+                    });
+                } catch (Exception e) {
+                    ok(cb, res);
+                }
             }
             @Override public void onError() {
                 ok(cb, res);
             }
         });
+    }
+
+    /** Pre-202612270011 who-list (DM/group only, caller gates). */
+    private static void legacyMessageReactionsList(String chatUuid,
+            String messageUuid, TLRPC.Reaction filter, int limit,
+            String offset, TLRPC.TL_messages_messageReactionsList res,
+            RequestDelegate cb) {
+        client().select("message_reactions",
+                "message_id=eq." + messageUuid
+                        + "&select=user_id,emoji,is_big,created_at"
+                        + "&order=created_at.asc",
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        ArrayList<String> userIds = new ArrayList<>();
+                        int cap = limit > 0 ? limit : 100;
+                        int skip = 0;
+                        try {
+                            skip = offset == null ? 0
+                                    : Math.max(0,
+                                            Integer.parseInt(offset));
+                        } catch (Exception ignored) {}
+                        int matched = 0;
+                        for (int i = 0; i < rows.length(); i++) {
+                            JSONObject row = rows.optJSONObject(i);
+                            if (row == null) continue;
+                            String emoji = cleanText(
+                                    row.optString("emoji", null));
+                            if (emoji == null) continue;
+                            TLRPC.Reaction reaction =
+                                    reactionFromStored(emoji);
+                            if (reaction == null) continue;
+                            if (filter != null && !storedKeyOf(filter)
+                                    .equals(storedReactionKey(emoji))) {
+                                continue;
+                            }
+                            res.count++;
+                            matched++;
+                            if (matched <= skip
+                                    || res.reactions.size() >= cap) {
+                                continue;
+                            }
+                            String userId = cleanText(
+                                    row.optString("user_id", null));
+                            if (userId == null) continue;
+                            if (!userIds.contains(userId)) {
+                                userIds.add(userId);
+                            }
+                            TLRPC.TL_messagePeerReaction entry =
+                                    new TLRPC.TL_messagePeerReaction();
+                            TLRPC.TL_peerUser from =
+                                    new TLRPC.TL_peerUser();
+                            from.user_id = longId(userId);
+                            entry.peer_id = from;
+                            entry.reaction = reaction;
+                            entry.big = row.optBoolean("is_big", false);
+                            if (entry.big) entry.flags |= 1;
+                            entry.date = (int) epochSeconds(
+                                    row.optString("created_at", null));
+                            res.reactions.add(entry);
+                        }
+                        if (skip + res.reactions.size() < res.count) {
+                            res.next_offset = String.valueOf(
+                                    skip + res.reactions.size());
+                            res.flags |= 1;
+                        }
+                        loadProfiles(userIds, users -> {
+                            res.users.addAll(users);
+                            ok(cb, res);
+                        });
+                    }
+                    @Override public void onError(int code, String msg) {
+                        ok(cb, res);
+                    }
+                });
     }
 
     /** Original getMessagesReactions refresh for visible messages. */
@@ -12511,7 +12607,12 @@ public final class FlashBridge {
                 res.results.add(count);
             }
             String userId = cleanText(row.optString("user_id", null));
-            boolean mine = me != null && me.equals(userId);
+            // Privacy-safe aggregate rows (channel subscriber) carry
+            // count/chosen/mine instead of one row per reactor.
+            boolean mine = row.has("mine")
+                    ? row.optBoolean("mine", false)
+                    : me != null && me.equals(userId);
+            if (row.optBoolean("chosen", false)) mine = true;
             if ("paid".equals(emoji)) {
                 int stars = (int) Math.max(1,
                         row.optLong("stars_amount", 1));
@@ -12535,7 +12636,7 @@ public final class FlashBridge {
                 }
                 continue;
             }
-            count.count += 1;
+            count.count += Math.max(1, row.optInt("count", 1));
             if (mine && !count.chosen) {
                 count.chosen = true;
                 count.flags |= 1; // chosen_order present
@@ -12579,22 +12680,72 @@ public final class FlashBridge {
         return res;
     }
 
+    /** RPC jsonb-array answers arrive wrapped as rows[0] array. */
+    static JSONArray unwrapJsonArray(JSONArray rows) {
+        if (rows != null && rows.length() == 1
+                && rows.optJSONArray(0) != null) {
+            return rows.optJSONArray(0);
+        }
+        return rows == null ? new JSONArray() : rows;
+    }
+
     static void loadReactions(String chatUuid, String messageUuid,
                                       ReactionsCallback callback) {
-        client().select("message_reactions",
-                "message_id=eq." + messageUuid
-                        + "&select=emoji,user_id,stars_amount,is_big,"
-                        + "created_at&order=created_at.asc",
-                new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray rows) {
-                        callback.onReactions(
-                                aggregateReactions(rows, chatUuid));
-                    }
-                    @Override public void onError(int code, String msg) {
-                        callback.onReactions(
-                                new TLRPC.TL_messageReactions());
-                    }
-                });
+        ArrayList<String> ids = new ArrayList<>();
+        ids.add(messageUuid);
+        loadReactionRows(chatUuid, ids, rows ->
+                callback.onReactions(
+                        aggregateReactions(rows, chatUuid)));
+    }
+
+    /** Privacy-safe reaction rows from the server (aggregate counts
+     *  for channel subscribers, raw rows where the original shows
+     *  reactors). Falls back to the old select only when the RPC is
+     *  not deployed yet. */
+    static void loadReactionRows(String chatUuid,
+            ArrayList<String> messageUuids,
+            java.util.function.Consumer<JSONArray> callback) {
+        try {
+            JSONArray array = new JSONArray();
+            for (String id : messageUuids) array.put(id);
+            client().rpc("flash_reactions_for_messages",
+                    new JSONObject().put("p_chat", chatUuid)
+                            .put("p_messages", array),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            callback.accept(unwrapJsonArray(rows));
+                        }
+                        @Override public void onError(int code,
+                                String msg) {
+                            if (!rpcMissing(code, msg)) {
+                                callback.accept(new JSONArray());
+                                return;
+                            }
+                            client().select("message_reactions",
+                                    "message_id=in.("
+                                            + String.join(",",
+                                                    messageUuids)
+                                            + ")&select=message_id,emoji,"
+                                            + "user_id,stars_amount,"
+                                            + "is_big,created_at"
+                                            + "&order=created_at.asc",
+                                    new FlashSupabaseClient
+                                            .Callback<JSONArray>() {
+                                        @Override public void onSuccess(
+                                                JSONArray rows) {
+                                            callback.accept(rows);
+                                        }
+                                        @Override public void onError(
+                                                int c, String m) {
+                                            callback.accept(
+                                                    new JSONArray());
+                                        }
+                                    });
+                        }
+                    });
+        } catch (Exception e) {
+            callback.accept(new JSONArray());
+        }
     }
 
     private static void deleteMessages(ArrayList<Integer> ids,
@@ -12757,19 +12908,10 @@ public final class FlashBridge {
             done.run();
             return;
         }
-        client().select("message_reactions",
-                "message_id=in.(" + String.join(",", ids) + ")"
-                        + "&select=message_id,emoji,user_id,stars_amount,"
-                        + "is_big,created_at&order=created_at.asc",
-                new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray rows) {
-                        attachReactionsRows(rows, res, chatUuid);
-                        done.run();
-                    }
-                    @Override public void onError(int code, String msg) {
-                        done.run();
-                    }
-                });
+        loadReactionRows(chatUuid, ids, rows -> {
+            attachReactionsRows(rows, res, chatUuid);
+            done.run();
+        });
     }
 
     /** Reactions already embedded in the history payload. */
@@ -16646,6 +16788,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

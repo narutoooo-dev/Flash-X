@@ -62,6 +62,11 @@ public class ReactionsEffectOverlay {
     private final int currentAccount;
     private ReactionsEffectOverlay nextReactionOverlay;
     boolean animateIn;
+    // Standard reaction with no animation document: static emoji
+    // + original particle effect. No lottie ever runs, so the
+    // wasPlaying/lottie completion conditions below can never
+    // fire and the overlay would stick on screen forever.
+    boolean standardFallback;
     float animateInProgress;
     float animateOutProgress;
 
@@ -449,7 +454,7 @@ public class ReactionsEffectOverlay {
 
                 super.dispatchDraw(canvas);
 
-                if ((animationType == SHORT_ANIMATION || emojiImageView.wasPlaying) && animateInProgress != 1f) {
+                if ((animationType == SHORT_ANIMATION || emojiImageView.wasPlaying || standardFallback) && animateInProgress != 1f) {
                     if (fromHolder) {
                         animateInProgress += 16f / 350f;
                     } else {
@@ -460,7 +465,13 @@ public class ReactionsEffectOverlay {
                     }
                 }
 
-                if (animationType == ONLY_MOVE_ANIMATION || (wasScrolled && animationType == LONG_ANIMATION) || (animationType != SHORT_ANIMATION && (emojiImageView.wasPlaying && emojiImageView.getImageReceiver().getLottieAnimation() != null && !emojiImageView.getImageReceiver().getLottieAnimation().isRunning()) || (visibleReaction.documentId != 0 && System.currentTimeMillis() - startTime > 2000)) ||
+                // Particle effect runs ~1.0s (short) / ~1.6s
+                // (long/super); complete on time for the fallback.
+                boolean standardDone = standardFallback
+                        && System.currentTimeMillis() - startTime
+                                > (animationType == SHORT_ANIMATION
+                                        ? 1100 : 1700);
+                if (standardDone || animationType == ONLY_MOVE_ANIMATION || (wasScrolled && animationType == LONG_ANIMATION) || (animationType != SHORT_ANIMATION && (emojiImageView.wasPlaying && emojiImageView.getImageReceiver().getLottieAnimation() != null && !emojiImageView.getImageReceiver().getLottieAnimation().isRunning()) || (visibleReaction.documentId != 0 && System.currentTimeMillis() - startTime > 2000)) ||
                         (animationType == SHORT_ANIMATION && (effectImageView.wasPlaying && (effectImageView.getImageReceiver().getLottieAnimation() != null && !effectImageView.getImageReceiver().getLottieAnimation().isRunning())) || (visibleReaction.documentId != 0 && System.currentTimeMillis() - startTime > 2000))) {
                     if (ReactionsEffectOverlay.this.animateOutProgress != 1f) {
                         if (animationType == SHORT_ANIMATION) {
@@ -628,6 +639,7 @@ public class ReactionsEffectOverlay {
                 // particle effect, so heart/fire/etc. get the big
                 // animated effect instead of a static bitmap. Without
                 // this the tap looked dead next to original Telegram.
+                standardFallback = true;
                 emojiImageView.getImageReceiver().setImageBitmap(
                         org.telegram.messenger.Emoji.getEmojiDrawable(visibleReaction.emojicon));
                 emojiStaticImageView.getImageReceiver().setImageBitmap(
@@ -1006,4 +1018,5 @@ public class ReactionsEffectOverlay {
         float globalTranslationY;
     }
 }
+
 

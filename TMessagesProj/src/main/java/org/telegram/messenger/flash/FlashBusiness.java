@@ -1891,16 +1891,12 @@ final class FlashBusiness {
             FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
             return true;
         }
-        if (request instanceof TL_account.getPasswordSettings) {
-            FlashBridge.ok(cb, new TL_account.passwordSettings());
-            return true;
-        }
-        if (request instanceof TL_account.updatePasswordSettings) {
-            // No 2FA password on our server yet: honest friendly
-            // refusal, never fake success, never Unknown.
-            FlashBridge.err(cb, 403, "PASSWORD_NOT_SET");
-            return true;
-        }
+        // account.getPasswordSettings / updatePasswordSettings are
+        // owned by FlashTwoStep (real SRP, migration 202612270010)
+        // and dispatched before this handler in FlashExtra. The old
+        // stub here answered raw PASSWORD_NOT_SET and shadowed it,
+        // so no 2SV password could ever be saved (2026-12-27).
+        // Do not re-add password branches here.
         if (request instanceof TLRPC.TL_auth_resendCode
                 || request instanceof TLRPC.TL_auth_cancelCode
                 || request instanceof TLRPC.TL_auth_acceptLoginToken) {
@@ -2445,6 +2441,7 @@ final class FlashBusiness {
         return lang;
     }
 }
+
 
 
 

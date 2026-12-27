@@ -38,7 +38,7 @@ public class SponsoredMessageInfoView extends FrameLayout {
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
 
         LinkSpanDrawable.LinksTextView description1 = new LinkSpanDrawable.LinksTextView(context, resourcesProvider);
-        description1.setText(AndroidUtilities.replaceLinks(LocaleController.getString("SponsoredMessageInfo2Description1"), resourcesProvider));
+        description1.setText(LocaleController.isRTL ? "إعلانات Flash Ads تعمل على خادمنا فقط، وتظهر أسفل القنوات العامة. لا تُستهدف أي محادثة خاصة أو جهة اتصال، والاستهداف بالقناة فقط." : "Flash Ads run on our server only and appear at the bottom of public channels. Private chats and contacts are never targeted; targeting is by channel only.");
         ThemeBind.linkTextColor(description1, Theme.key_chat_messageLinkIn, resourcesProvider);
         ThemeBind.textColor(description1, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         description1.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
@@ -87,12 +87,12 @@ public class SponsoredMessageInfoView extends FrameLayout {
             @Override
             public void onClick(View view) {
                 if (close != null) close.run();
-                Browser.openUrl(context, LocaleController.getString(R.string.SponsoredMessageAlertLearnMoreUrl));
+                /* Flash Ads: no external learn-more site; this sheet is the explanation. */
             }
         });
 
         button.setPadding(AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12), 0);
-        button.setText(LocaleController.getString(R.string.SponsoredMessageAlertLearnMoreUrl));
+        button.setText(LocaleController.isRTL ? "فهمت" : "Got it");
         ThemeBind.textColor(button, Theme.key_featuredStickers_addButton, resourcesProvider);
         ThemeBind.selectorBackground(button, Theme.AdaptiveRipple.filledRect(Theme.getColor(Theme.key_dialogBackground, resourcesProvider), 4), ThemeBind.of(Theme.key_dialogBackground), ThemeBind.adaptiveRipple(Theme.key_dialogBackground), resourcesProvider);
         button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
@@ -128,3 +128,4 @@ public class SponsoredMessageInfoView extends FrameLayout {
 
     }
 }
+

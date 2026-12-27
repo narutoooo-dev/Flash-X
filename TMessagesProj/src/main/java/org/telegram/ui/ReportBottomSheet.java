@@ -1019,7 +1019,7 @@ public class ReportBottomSheet extends BottomSheet {
                                                         LocaleController.getString(R.string.AdReported),
                                                         -1,
                                                         AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                                        () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                                        () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                                         resourceProvider
                                                     )
                                                 )
@@ -1055,7 +1055,7 @@ public class ReportBottomSheet extends BottomSheet {
                                     LocaleController.getString(R.string.AdReported),
                                     -1,
                                     AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                    () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                    () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                     resourceProvider
                                 )
                             )
@@ -1081,7 +1081,7 @@ public class ReportBottomSheet extends BottomSheet {
                                 LocaleController.getString(R.string.AdReported),
                                 -1,
                                 AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                 resourceProvider
                             )
                         )
@@ -1134,7 +1134,7 @@ public class ReportBottomSheet extends BottomSheet {
                                                     LocaleController.getString(R.string.AdReported),
                                                     -1,
                                                     AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                                    () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                                    () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                                     resourceProvider
                                                 )
                                             )
@@ -1178,7 +1178,7 @@ public class ReportBottomSheet extends BottomSheet {
                                     LocaleController.getString(R.string.AdReported),
                                     -1,
                                     AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                    () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                    () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                     resourceProvider
                                 )
                             )
@@ -1211,7 +1211,7 @@ public class ReportBottomSheet extends BottomSheet {
                                 LocaleController.getString(R.string.AdReported),
                                 -1,
                                 AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                 resourceProvider
                             )
                         )
@@ -1253,7 +1253,7 @@ public class ReportBottomSheet extends BottomSheet {
                                                     LocaleController.getString(R.string.AdReported),
                                                     -1,
                                                     AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                                    () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                                    () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                                     resourceProvider
                                                 )
                                             )
@@ -1287,7 +1287,7 @@ public class ReportBottomSheet extends BottomSheet {
                                     LocaleController.getString(R.string.AdReported),
                                     -1,
                                     AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                    () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                    () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                     resourceProvider
                                 )
                             )
@@ -1311,7 +1311,7 @@ public class ReportBottomSheet extends BottomSheet {
                                 LocaleController.getString(R.string.AdReported),
                                 -1,
                                 AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                                () -> Browser.openUrl(context, "https://promote.telegram.org/guidelines"),
+                                () -> Bulletin.hideVisible() /* Flash Ads: guidelines live in-app, no external site */,
                                 resourceProvider
                             )
                         )
@@ -1323,3 +1323,4 @@ public class ReportBottomSheet extends BottomSheet {
     }
 
 }
+

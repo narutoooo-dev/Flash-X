@@ -222,6 +222,18 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
         refreshPreviousWallets();
     }
 
+    /** Internal Flash X ledger wallet (flash:<uuid> address): the
+     *  balance lives on Naruto's server, there is NO secret phrase,
+     *  NO TON engine and nothing to back up locally. Every original
+     *  phrase/backup gate must pass or refuse specifically for it;
+     *  falling into exportSecretPhrase answered FLASH_UNSUPPORTED
+     *  and Wallet Send showed the generic "An error occurred."
+     *  (2026-12-27 device video). */
+    public boolean isInternalWallet() {
+        return org.telegram.messenger.flash.FlashWallet
+                .isInternalAddress(getAddress());
+    }
+
     public boolean isReady() {
         if (org.telegram.messenger.flash.FlashWallet.isInternalAddress(getAddress())) {
             return state instanceof TL_wallet.TL_walletState;
@@ -1218,6 +1230,10 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
     }
 
     public void emulateDisableBackup(Utilities.Callback2<Long, String> whenDone) {
+        if (isInternalWallet()) {
+            whenDone.run(null, "WALLET_INTERNAL_NO_PHRASE");
+            return;
+        }
         log("emulate disable backup: when ready");
         whenReadyGasless(() -> {
             log("emulate disable backup: ready");
@@ -1390,6 +1406,10 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
         });
     }
     public void disableBackupWithoutUpdatingPhrase(Utilities.Callback<String> whenDone) {
+        if (isInternalWallet()) {
+            whenDone.run("WALLET_INTERNAL_NO_PHRASE");
+            return;
+        }
         log("disableBackupWithoutUpdatingPhrase");
         makeSureSecretPhraseBackedUpLocally(true, false, (error) -> {
             if (error != null) {
@@ -1463,6 +1483,10 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
     }
 
     public void enableBackup(Utilities.Callback<String> whenDone) {
+        if (isInternalWallet()) {
+            whenDone.run("WALLET_INTERNAL_NO_PHRASE");
+            return;
+        }
         log("enable backup: when ready...");
         whenReady(() -> {
             log("enable backup: ready! getting secret phrase...");
@@ -2426,6 +2450,10 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
      * Without it nothing is delivered then, as before: only for callers that take that error without showing it.
      */
     private void getSecretPhrase(boolean sheet, boolean progress, boolean reportCancel, Utilities.Callback2<SecretPhrase /* secretPhrase */, String /* error */> received) {
+        if (isInternalWallet()) {
+            received.run(null, "WALLET_INTERNAL_NO_PHRASE");
+            return;
+        }
         log("getSecretPhrase: whenReady...");
         whenReady(() -> {
             log("getSecretPhrase: ready!");
@@ -2619,6 +2647,12 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
     }
 
     public void makeSureSecretPhraseBackedUpLocally(boolean sheet, boolean progress, Utilities.Callback<String /* error */> whenDone) {
+        if (isInternalWallet()) {
+            // Server-custodied ledger: nothing to back up, Send opens
+            // the original recipient screen immediately.
+            whenDone.run(null);
+            return;
+        }
         whenReady(() -> {
             final TL_wallet.TL_walletState state = (TL_wallet.TL_walletState) this.state;
             if (storage != null && TextUtils.equals(storage.getAddress(), state.address) && storage.containsSecretPhrase(state.public_key)) {
@@ -2650,6 +2684,12 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
     }
 
     public void createNewWallet(Utilities.Callback<String> whenDone) {
+        if (isInternalWallet()) {
+            // Delete/replace must never fake a new wallet or drop the
+            // server ledger balance.
+            whenDone.run("WALLET_INTERNAL_NO_PHRASE");
+            return;
+        }
         PasswordRequest.open(currentAccount, password -> {
             final TL_wallet.replaceWallet req = new TL_wallet.replaceWallet();
             req.wallet = new TL_wallet.inputWalletNew();
@@ -2671,6 +2711,10 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
     }
 
     public void importWallet(boolean sheet, boolean progress, SecretPhrase phrase, Utilities.Callback<String> whenDone) {
+        if (isInternalWallet()) {
+            whenDone.run("WALLET_INTERNAL_NO_PHRASE");
+            return;
+        }
         try {
             if (!WalletEngine2.isTgWalletSecretPhrase(phrase)) {
                 whenDone.run("WRONG_CONTRACT");
@@ -4353,5 +4397,6 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
     }
 
 }
+
 
 

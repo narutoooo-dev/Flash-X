@@ -1,5 +1,6 @@
 package org.telegram.messenger.flash;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.NativeByteBuffer;
@@ -28,6 +29,104 @@ public final class FlashFiles {
     // accounts must never assemble into each other's upload.
     private static final Map<String, TreeMap<Integer, byte[]>> PARTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> TOTALS = new ConcurrentHashMap<>();
+
+    // Healed real dimensions for old photos stored with width/height
+    // 0 or 1x1 (all 12 photo rows on the server, 2026-12-27). The
+    // square placeholder measured the wrong aspect forever; the
+    // first view now decodes the image header (bounded range),
+    // caches the truth locally, and reports it to the server
+    // (flash_heal_media_dims, first heal wins) so every account and
+    // device renders the correct aspect from then on.
+    private static final Map<String, int[]> HEALED_DIMS =
+            new ConcurrentHashMap<>();
+    private static final java.util.Set<String> HEAL_ATTEMPTED =
+            ConcurrentHashMap.newKeySet();
+    private static volatile boolean healedDimsLoaded;
+
+    private static android.content.SharedPreferences healedDimsPrefs() {
+        try {
+            return org.telegram.messenger.ApplicationLoader
+                    .applicationContext.getSharedPreferences(
+                            "flash_photo_dims",
+                            android.content.Context.MODE_PRIVATE);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static int[] healedDims(String bucket, String path) {
+        if (!healedDimsLoaded) {
+            healedDimsLoaded = true;
+            try {
+                android.content.SharedPreferences prefs =
+                        healedDimsPrefs();
+                if (prefs != null) {
+                    for (Map.Entry<String, ?> entry
+                            : prefs.getAll().entrySet()) {
+                        String value = String.valueOf(entry.getValue());
+                        int x = value.indexOf('x');
+                        if (x <= 0) continue;
+                        HEALED_DIMS.put(entry.getKey(), new int[]{
+                                Integer.parseInt(
+                                        value.substring(0, x)),
+                                Integer.parseInt(
+                                        value.substring(x + 1))});
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return HEALED_DIMS.get(bucket + "/" + path);
+    }
+
+    private static void scheduleHealDims(String bucket, String path) {
+        String key = bucket + "/" + path;
+        if (!HEAL_ATTEMPTED.add(key)) return;
+        executeBound(() -> {
+            try {
+                // Header only: JPEG SOF / PNG IHDR / WebP VP8x all
+                // sit in the first kilobytes; 64 KB is generous and
+                // never downloads the whole photo for layout.
+                byte[] bytes = FlashBridge.client().rawBytes("GET",
+                        FlashServerConfig.STORAGE_URL
+                                + "/object/authenticated/" + bucket
+                                + "/" + path,
+                        null, null, true, "bytes=0-65535");
+                if (bytes == null || bytes.length == 0) return;
+                android.graphics.BitmapFactory.Options bounds =
+                        new android.graphics.BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(
+                        bytes, 0, bytes.length, bounds);
+                if (bounds.outWidth <= 1 || bounds.outHeight <= 1) {
+                    return;
+                }
+                HEALED_DIMS.put(key, new int[]{bounds.outWidth,
+                        bounds.outHeight});
+                try {
+                    android.content.SharedPreferences prefs =
+                            healedDimsPrefs();
+                    if (prefs != null) {
+                        prefs.edit().putString(key, bounds.outWidth
+                                + "x" + bounds.outHeight).apply();
+                    }
+                } catch (Exception ignored) {}
+                FlashBridge.client().rpc("flash_heal_media_dims",
+                        new JSONObject().put("p_bucket", bucket)
+                                .put("p_path", path)
+                                .put("p_width", bounds.outWidth)
+                                .put("p_height", bounds.outHeight),
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(
+                                    JSONArray rows) {}
+                            @Override public void onError(int code,
+                                    String msg) {}
+                        });
+            } catch (Exception ignored) {
+                // Best effort: square placeholder stays this view,
+                // next process retries (attempt set is in-memory).
+            }
+        });
+    }
 
     private static String partKey(long fileId) {
         return FlashBridge.currentAccount() + ":" + fileId;
@@ -288,6 +387,17 @@ public final class FlashFiles {
         // measured a huge square/tall-narrow bubble and album layout
         // used a bogus aspect ratio. Unknown dims are a square
         // placeholder until the real bitmap loads, never 1px.
+        if (width <= 1 && height <= 1
+                && ("media".equals(bucket)
+                        || "stories".equals(bucket))) {
+            int[] healed = healedDims(bucket, path);
+            if (healed != null) {
+                width = healed[0];
+                height = healed[1];
+            } else {
+                scheduleHealDims(bucket, path);
+            }
+        }
         if (width <= 1 && height <= 1) {
             width = 720;
             height = 720;
@@ -1010,6 +1120,7 @@ public final class FlashFiles {
         });
     }
 }
+
 
 
 

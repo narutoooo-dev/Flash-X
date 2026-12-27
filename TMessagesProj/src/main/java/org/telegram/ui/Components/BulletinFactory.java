@@ -270,6 +270,55 @@ public final class BulletinFactory {
                     ar = "تعديل القصص متوقف حاليًا من الإدارة.";
                     en = "Story editing is currently disabled by the administration.";
                     break;
+                case "ADS_INSUFFICIENT_GRAM":
+                    ar = "رصيد GRAM غير كافٍ لميزانية هذا الإعلان. اشحن محفظتك الداخلية أو قلّل الميزانية.";
+                    en = "Not enough GRAM for this ad budget. Top up your internal wallet or lower the budget.";
+                    break;
+                case "ADS_TEXT_INVALID":
+                    ar = "نص الإعلان غير صالح. اكتب نصًا لا يتجاوز 160 حرفًا.";
+                    en = "The ad text is invalid. Keep it within 160 characters.";
+                    break;
+                case "ADS_TEXT_LINK":
+                    ar = "لا يُسمح بروابط خارجية في نص الإعلان. الرابط المروَّج له اسم مستخدم داخل Flash X فقط.";
+                    en = "External links are not allowed in ad text. The promoted link is a Flash X username only.";
+                    break;
+                case "ADS_USERNAME_NOT_FOUND":
+                    ar = "لم يُعثر على اسم المستخدم المروَّج له داخل Flash X. تحقق منه وحاول مرة أخرى.";
+                    en = "The promoted username was not found on Flash X. Check it and try again.";
+                    break;
+                case "ADS_TARGET_INELIGIBLE":
+                    ar = "إحدى القنوات المختارة غير مؤهلة للإعلانات حاليًا (خاصة أو دون الحد الأدنى للمشتركين أو أوقفت الإعلانات).";
+                    en = "One selected channel is not eligible for ads right now (private, below the subscriber minimum, or ads switched off).";
+                    break;
+                case "ADS_TARGETS_INVALID":
+                    ar = "اختر قناة عامة واحدة على الأقل لاستهدافها.";
+                    en = "Choose at least one public channel to target.";
+                    break;
+                case "ADS_BUDGET_TOO_SMALL":
+                    ar = "الميزانية أقل من الحد الأدنى المسموح به للإعلان.";
+                    en = "The budget is below the minimum allowed for an ad.";
+                    break;
+                case "ADS_VIEWS_INVALID":
+                    ar = "الحد الأقصى للمشاهدات غير صالح.";
+                    en = "The maximum views value is invalid.";
+                    break;
+                case "ADS_DURATION_INVALID":
+                    ar = "مدة الإعلان غير صالحة.";
+                    en = "The ad duration is invalid.";
+                    break;
+                case "ADS_DISABLED":
+                    ar = "إعلانات Flash متوقفة حاليًا من الإدارة.";
+                    en = "Flash Ads are currently switched off by the administration.";
+                    break;
+                case "ADS_IN_APP_ONLY":
+                    ar = "إنشاء الإعلانات يتم داخل التطبيق فقط.";
+                    en = "Ads are created inside the app only.";
+                    break;
+                case "ADS_REPORT_FAILED":
+                case "FLASH_ADS_FAILED":
+                    ar = "تعذر تنفيذ إجراء الإعلان. حاول مرة أخرى.";
+                    en = "The ad action failed. Please try again.";
+                    break;
                 case "INSUFFICIENT_BALANCE":
                     ar = "الرصيد غير كافٍ لإتمام التحويل مع الرسوم.";
                     en = "Insufficient balance for this transfer including the fee.";
@@ -306,6 +355,31 @@ public final class BulletinFactory {
                 case "FLASH_SEND_TIMEOUT":
                     ar = "انتهت مهلة الإرسال. تحقق من الاتصال وحاول مرة أخرى.";
                     en = "Sending timed out. Check your connection and try again.";
+                    break;
+                case "WALLET_INTERNAL_NO_PHRASE":
+                    ar = "هذه محفظة داخلية على خادم Flash X، فلا توجد عبارة سرية أو نسخة احتياطية لها. رصيدك محفوظ في حسابك.";
+                    en = "This is an internal Flash X wallet, so it has no secret phrase or backup. Your balance stays in your account.";
+                    break;
+                case "WALLET_INTERNAL_ADD_FUNDS":
+                    ar = "إضافة الرصيد هنا تكون بالاستلام من مستخدم Flash X آخر عبر رمز QR أو العنوان أو اسم المستخدم.";
+                    en = "Add funds here by receiving from another Flash X user via QR code, address or username.";
+                    break;
+                case "WALLET_INTERNAL_ONLY":
+                case "WALLET_TRANSFER_FAILED":
+                    ar = "تعذر إتمام التحويل الآن. تحقق من الاتصال وحاول مرة أخرى.";
+                    en = "The transfer could not be completed now. Check your connection and try again.";
+                    break;
+                case "NOT_AUTHENTICATED":
+                    ar = "انتهت جلسة تسجيل الدخول. ابدأ تسجيل الدخول من جديد.";
+                    en = "Your session has ended. Sign in again.";
+                    break;
+                case "NOT_CHAT_MEMBER":
+                    ar = "لا يمكنك إتمام هذا التحويل في هذه المحادثة.";
+                    en = "You cannot complete this transfer in this chat.";
+                    break;
+                case "PASSWORD_NOT_SET":
+                    ar = "لا توجد كلمة مرور للتحقق بخطوتين على هذا الحساب بعد.";
+                    en = "No two-step verification password is set on this account yet.";
                     break;
                 case "WALLET_RECIPIENT_UNKNOWN":
                 case "BAD_RECIPIENT":
@@ -1936,6 +2010,7 @@ public final class BulletinFactory {
         public Runnable onAction;
     }
 }
+
 
 
 

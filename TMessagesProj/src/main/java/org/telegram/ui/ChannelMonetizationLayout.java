@@ -93,6 +93,8 @@ import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundPro
 import org.telegram.ui.Stars.BotStarsActivity;
 import org.telegram.ui.Stars.BotStarsController;
 import org.telegram.ui.Stars.StarsIntroActivity;
+import org.telegram.messenger.flash.FlashAds;
+import org.telegram.messenger.flash.FlashBridge;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 import org.telegram.ui.bots.AffiliateProgramFragment;
 import org.telegram.ui.bots.ChannelAffiliateProgramsFragment;
@@ -231,15 +233,15 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
             fragment.showDialog(makeLearnSheet(context, false, resourcesProvider));
         }, resourcesProvider), true);
         balanceInfo = AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(MessagesController.getInstance(currentAccount).config.channelRevenueWithdrawalEnabled.get() ? R.string.MonetizationBalanceInfo : R.string.MonetizationBalanceInfoNotAvailable), -1, REPLACING_TAG_TYPE_LINK_NBSP, () -> {
-            Browser.openUrl(getContext(), getString(R.string.MonetizationBalanceInfoLink));
+            fragment.showDialog(makeLearnSheet(getContext(), false, resourcesProvider));
         }), true);
         final int proceedsInfoText = starsRevenueAvailable && tonRevenueAvailable ? R.string.MonetizationProceedsStarsTONInfo : starsRevenueAvailable ? R.string.MonetizationProceedsStarsInfo : R.string.MonetizationProceedsTONInfo;
         final int proceedsInfoLink = starsRevenueAvailable && tonRevenueAvailable ? R.string.MonetizationProceedsStarsTONInfoLink : starsRevenueAvailable ? R.string.MonetizationProceedsStarsInfoLink : R.string.MonetizationProceedsTONInfoLink;
         proceedsInfo = AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(proceedsInfoText), -1, REPLACING_TAG_TYPE_LINK_NBSP, () -> {
-            Browser.openUrl(getContext(), getString(proceedsInfoLink));
+            fragment.showDialog(makeLearnSheet(getContext(), false, resourcesProvider));
         }, resourcesProvider), true);
         starsBalanceInfo = AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(ChatObject.isChannelAndNotMegaGroup(chat) ? R.string.MonetizationStarsInfo : R.string.MonetizationStarsInfoGroup), () -> {
-            Browser.openUrl(getContext(), getString(R.string.MonetizationStarsInfoLink));
+            fragment.showDialog(makeLearnSheet(getContext(), false, resourcesProvider));
         }), true);
 
         setCommonInsetsManagedExternally(true);
@@ -471,18 +473,10 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         starsAdsButton.setText(getString(R.string.MonetizationStarsAds), false);
         starsAdsButton.setOnClickListener(v -> {
             if (!v.isEnabled() || starsAdsButton.isLoading()) return;
-
-            starsAdsButton.setLoading(true);
-            TLRPC.TL_payments_getStarsRevenueAdsAccountUrl req = new TLRPC.TL_payments_getStarsRevenueAdsAccountUrl();
-            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (res instanceof TLRPC.TL_payments_starsRevenueAdsAccountUrl) {
-                    Browser.openUrl(context, ((TLRPC.TL_payments_starsRevenueAdsAccountUrl) res).url);
-                }
-                AndroidUtilities.runOnUIThread(() -> {
-                    starsAdsButton.setLoading(false);
-                }, 1000);
-            }));
+            // Flash Ads: the original Buy Ads button opens our own
+            // in-app advertiser flow (original components only).
+            // It must never open any external ads site.
+            fragment.presentFragment(new FlashAdsActivity());
         });
 
         starsBalanceButtonsLayout.addView(starsBalanceButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 1, Gravity.FILL));
@@ -761,7 +755,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
             starsBalanceButton.setEnabled(starsBalanceEditTextValue > 0);
         }
         if (starsAdsButton != null) {
-            starsAdsButton.setEnabled(amount.amount > 0);
+            starsAdsButton.setEnabled(true); // Flash Ads is paid from the GRAM wallet, not Stars
         }
         starsBalanceBlockedUntil = blockedUntil;
 
@@ -837,6 +831,22 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         }));
 
         loadStarsStats(false);
+        // Flash Ads owner state (opt-in/out + earnings) from our
+        // server; the original switch-off row below reflects it.
+        String flashChatUuid = FlashBridge.uuidForLong(-dialogId);
+        if (flashChatUuid != null) {
+            FlashAds.channelStats(currentAccount, flashChatUuid,
+                    (result, error) -> AndroidUtilities.runOnUIThread(() -> {
+                        if (result != null) {
+                            flashAdsStats = result;
+                            initialSwitchOffValue = switchOffValue =
+                                    !result.optBoolean("ads_enabled", true);
+                            if (listView != null && listView.adapter != null) {
+                                listView.adapter.update(true);
+                            }
+                        }
+                    }));
+        }
 
         if (tonRevenueAvailable) {
             TLRPC.TL_payments_getStarsRevenueStats req = new TLRPC.TL_payments_getStarsRevenueStats();
@@ -957,6 +967,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
     }
 
     private boolean switchOffValue = false;
+    private org.json.JSONObject flashAdsStats;
     private boolean initialSwitchOffValue = false;
 
     private StatisticActivity.ChartViewData impressionsChart;
@@ -1008,9 +1019,6 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                 items.add(UItem.asCustom(balanceLayout));
                 items.add(UItem.asShadow(-5, balanceInfo));
 
-                final int switchOffLevel = MessagesController.getInstance(currentAccount).config.channelRestrictSponsoredLevelMin.get();
-                items.add(UItem.asCheck(CHECK_SWITCHOFF, PeerColorActivity.withLevelLock(getString(R.string.MonetizationSwitchOff), currentBoostLevel < switchOffLevel ? switchOffLevel : 0)).setChecked(currentBoostLevel >= switchOffLevel && switchOffValue));
-                items.add(UItem.asShadow(-8, getString(R.string.MonetizationSwitchOffInfo)));
             }
 
             if (starsRevenueAvailable) {
@@ -1018,6 +1026,34 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                 items.add(UItem.asCustom(STARS_BALANCE, starsBalanceLayout));
                 items.add(UItem.asShadow(-6, starsBalanceInfo));
             }
+        }
+        if (ChatObject.isChannelAndNotMegaGroup(MessagesController.getInstance(currentAccount).getChat(-dialogId))) {
+            // Flash Ads owner section, original Monetization rows:
+            // earnings are credited to the GRAM wallet per unique
+            // server-counted view; switch-off is the owner's choice
+            // (no boost-level lock on our server).
+            boolean ar = org.telegram.messenger.LocaleController.isRTL;
+            items.add(UItem.asBlackHeader(ar ? "إعلانات Flash" : "Flash Ads"));
+            if (flashAdsStats != null) {
+                items.add(UItem.asButton(0,
+                        ar ? "مشاهدات الإعلانات" : "Ad views",
+                        String.valueOf(flashAdsStats.optLong("impressions", 0))));
+                items.add(UItem.asButton(0,
+                        ar ? "نقرات الإعلانات" : "Ad clicks",
+                        String.valueOf(flashAdsStats.optLong("clicks", 0))));
+                items.add(UItem.asButton(0,
+                        ar ? "أرباح الإعلانات" : "Ad earnings",
+                        new java.math.BigDecimal(
+                                flashAdsStats.optLong("earned_nano", 0))
+                                .movePointLeft(9).stripTrailingZeros()
+                                .toPlainString() + " GRAM"));
+            }
+            items.add(UItem.asCheck(CHECK_SWITCHOFF,
+                    getString(R.string.MonetizationSwitchOff))
+                    .setChecked(switchOffValue));
+            items.add(UItem.asShadow(-8, ar
+                    ? "عند الإيقاف لن تظهر إعلانات Flash في هذه القناة، ولن تكسب القناة من المشاهدات."
+                    : "When switched off, Flash Ads will not appear in this channel and the channel will not earn from views."));
         }
         if (ChatObject.isChannelAndNotMegaGroup(MessagesController.getInstance(currentAccount).getChat(-dialogId)) && MessagesController.getInstance(currentAccount).config.starrefConnectAllowed.get()) {
             items.add(AffiliateProgramFragment.ColorfulTextCell.Factory.as(BUTTON_AFFILIATE, Theme.getColor(Theme.key_color_green, resourcesProvider), R.drawable.filled_earn_stars, applyNewSpan(getString(R.string.ChannelAffiliateProgramRowTitle)), getString(R.string.ChannelAffiliateProgramRowText)));
@@ -1033,17 +1069,6 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
 
     private void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == CHECK_SWITCHOFF) {
-            if (currentBoostLevel < MessagesController.getInstance(currentAccount).config.channelRestrictSponsoredLevelMin.get()) {
-                if (boostsStatus == null) return;
-                LimitReachedBottomSheet sheet = new LimitReachedBottomSheet(fragment, getContext(), LimitReachedBottomSheet.TYPE_BOOSTS_FOR_ADS, currentAccount, resourcesProvider);
-                sheet.setDialogId(dialogId);
-                sheet.setBoostsStats(boostsStatus, true);
-                MessagesController.getInstance(currentAccount).getBoostsController().userCanBoostChannel(dialogId, boostsStatus, canApplyBoost -> {
-                    sheet.setCanApplyBoost(canApplyBoost);
-                    fragment.showDialog(sheet);
-                });
-                return;
-            }
             switchOffValue = !switchOffValue;
             AndroidUtilities.cancelRunOnUIThread(sendCpmUpdateRunnable);
             AndroidUtilities.runOnUIThread(sendCpmUpdateRunnable, 1000);
@@ -1667,7 +1692,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         ThemeBind.linkTextColor(textView, Theme.key_chat_messageLinkIn, resourcesProvider);
-        textView.setText(AndroidUtilities.withLearnMore(AndroidUtilities.replaceTags(getString(bots ? R.string.BotMonetizationInfoTONText : R.string.MonetizationInfoTONText)), () -> Browser.openUrl(context, getString(bots ? R.string.BotMonetizationInfoTONLink : R.string.MonetizationInfoTONLink))));
+        textView.setText(AndroidUtilities.withLearnMore(AndroidUtilities.replaceTags(getString(bots ? R.string.BotMonetizationInfoTONText : R.string.MonetizationInfoTONText)), () -> sheet.dismiss() /* Flash Ads: explanation stays in-app */));
         layout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 28, 9, 28, 0));
 
         ButtonWithCounterView button = new ButtonWithCounterView(context, resourcesProvider).setRound();
@@ -2139,3 +2164,4 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                 && x >= 0f && x < getWidth() && y >= getTabsTop() && y < getHeight();
     }
 }
+

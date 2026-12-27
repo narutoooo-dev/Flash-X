@@ -412,6 +412,21 @@ public final class FlashWallet {
             FlashBridge.err(cb, 400, "WALLET_INTERNAL_ONLY");
             return true;
         }
+        if (object instanceof TL_wallet.exportSecretPhrase
+                || object instanceof TL_wallet.fetchEncryptedSecretPhrasePart
+                || object instanceof TL_wallet.getBackupHolderDcs
+                || object instanceof TL_wallet.enableBackup
+                || object instanceof TL_wallet.disableBackup
+                || object instanceof TL_wallet.getProofChallenge) {
+            // Internal ledger wallet has no secret phrase/backup to
+            // export or rotate. Refuse specifically (mapped to Fusha
+            // in BulletinFactory) instead of falling through to
+            // FLASH_UNSUPPORTED and the generic error pill. This was
+            // the Wallet Send dead-end: the original Send button
+            // first demanded a local phrase backup.
+            FlashBridge.err(cb, 400, "WALLET_INTERNAL_NO_PHRASE");
+            return true;
+        }
         return false;
     }
 
@@ -423,6 +438,10 @@ public final class FlashWallet {
         for (int i = 0; i < list.length(); i++) {
             JSONObject row = list.optJSONObject(i);
             if (row == null) continue;
+            // The fee is its own ledger row server-side AND the fee
+            // field of the transfer_out row; showing both double-
+            // counts it in the original history list.
+            if ("fee".equals(row.optString("kind"))) continue;
             TL_wallet.walletTransaction t =
                     new TL_wallet.walletTransaction();
             long delta = row.optLong("delta", 0);
@@ -765,11 +784,13 @@ public final class FlashWallet {
         String[] known = {"insufficient_balance", "daily_limit_exceeded",
                 "wallet_frozen", "recipient_wallet_frozen", "premium_only",
                 "wallet_disabled", "amount_too_small", "account_restricted",
-                "bad_recipient", "recipient_not_found", "not_authenticated"};
+                "bad_recipient", "recipient_not_found", "not_authenticated",
+                "not_chat_member"};
         for (String k : known) {
             if (msg.contains(k)) return k.toUpperCase();
         }
         return "WALLET_TRANSFER_FAILED";
     }
 }
+
 

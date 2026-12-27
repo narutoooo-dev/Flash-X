@@ -30,6 +30,14 @@ final class FlashExtra {
     private FlashExtra() {}
 
     static boolean handle(int account, TLObject request, RequestDelegate cb) {
+        // Two-Step Verification FIRST: it owns exactly the six
+        // account password TL types. A stale FlashBusiness stub used
+        // to shadow updatePasswordSettings/getPasswordSettings (it
+        // ran earlier in this chain) and answered raw
+        // PASSWORD_NOT_SET, so the SRP verifier never reached the
+        // server (2026-12-27 device video; two_step_passwords was
+        // empty). Nothing may intercept these types again.
+        if (FlashTwoStep.handle(request, cb)) return true;
         // Reports first: every original report entry point must file a
         // real server report (FlashReports), never a fake success from
         // a later handler (reportReaction used to be swallowed).
@@ -46,13 +54,6 @@ final class FlashExtra {
         if (FlashThemes.handle(request, cb)) return true;
         if (FlashChats.handle(account, request, cb)) return true;
         if (FlashEconomy.handle(account, request, cb)) return true;
-        // Two-Step Verification (SRP): getPassword / settings / update /
-        // recovery-email confirm+resend+cancel behind original screens.
-        // Must precede the generic account branches below; the old
-        // getPassword stub (has_password=false, no new_algo) made the
-        // setup screen fail with raw PASSWORD_HASH_INVALID.
-        if (FlashTwoStep.handle(request, cb)) return true;
-
         if (request instanceof TLRPC.TL_users_getFullUser) {
             getFullUser((TLRPC.TL_users_getFullUser) request, cb);
             return true;
@@ -3887,6 +3888,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

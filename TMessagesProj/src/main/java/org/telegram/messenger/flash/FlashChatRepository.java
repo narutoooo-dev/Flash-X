@@ -40,8 +40,10 @@ public final class FlashChatRepository {
         String base = "chat_id=eq." + chatId + "&deleted_at=is.null"
                 + "&or=(scheduled_at.is.null,scheduled_at.lte."
                 + java.time.Instant.now().toString() + ")";
-        String select = "&select=*,message_reactions(user_id,emoji),"
-                + "message_attachments(*)";
+        // No embedded reactor rows: channel reactor privacy
+        // (202612270011) serves counts via flash_reactions_json;
+        // attachReactions is authoritative for chips.
+        String select = "&select=*,message_attachments(*)";
         String bySeq = base
                 + (beforeSeq > 0 ? "&seq=lt." + beforeSeq : "")
                 + "&order=seq.desc&limit=" + limit + select;
@@ -311,6 +313,7 @@ public final class FlashChatRepository {
         catch (Exception e) { return s; }
     }
 }
+
 
 
 

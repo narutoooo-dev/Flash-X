@@ -2170,6 +2170,16 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
 
     public static void openOnramp(int currentAccount, long amount, Utilities.Callback<String> whenDone) {
         final GramWallet wallet = GramWallet.getInstance(currentAccount);
+        if (wallet.isInternalWallet()) {
+            // Internal GRAM is a server ledger, not TON: there is no
+            // external cash/crypto onramp to open. Add Funds stays
+            // the original QR/address sheet (receive from another
+            // Flash X user); say so specifically instead of calling
+            // toncenter and banner-ing the generic error. The caller
+            // shows the bulletin; do not double-show here.
+            whenDone.run("WALLET_INTERNAL_ADD_FUNDS");
+            return;
+        }
         wallet.whenReady(() -> {
             final ConnectionsManager connectionsManager = ConnectionsManager.getInstance(currentAccount);
             connectionsManager.sendRequestTyped(new TL_toncenter.getOnrampProviders(), AndroidUtilities::runOnUIThread, (res, err) -> {
@@ -5019,3 +5029,4 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         }
     }
 }
+

@@ -1731,6 +1731,15 @@ final class FlashChats {
             full.can_set_location = changeInfo
                     && chat.optJSONObject("location") != null;
             full.can_delete_channel = isOwner;
+            // Flash Ads: channel admins get the original Statistics
+            // + Monetization tabs (Buy Ads, owner earnings, switch-
+            // off). Without these flags the original tab never
+            // appeared on our server.
+            if ("channel".equals(serverType) && changeInfo) {
+                full.can_view_stats = true;
+                full.can_view_revenue = true;
+                full.can_view_stars_revenue = true;
+            }
             full.hidden_prehistory =
                     chat.optBoolean("history_hidden", false);
             full.antispam = chat.optBoolean("antispam", false);
@@ -8156,6 +8165,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

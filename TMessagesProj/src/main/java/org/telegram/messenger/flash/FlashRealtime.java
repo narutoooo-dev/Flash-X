@@ -7,7 +7,7 @@ import org.json.JSONObject;
  * Supabase Realtime (Phoenix protocol) payload builders + event parsing.
  *
  * Server side is LIVE: v3 added messages, chat_members, chats,
- * message_reactions, poll_votes, stories, message_receipts, user_presence,
+ * flash_reaction_signals, poll_votes, stories, message_receipts,
  * pinned_messages, profiles to the supabase_realtime publication, with
  * replica identity full on messages/reactions/receipts/members.
  *
@@ -20,7 +20,7 @@ import org.json.JSONObject;
  */
 public final class FlashRealtime {
     public interface Listener {
-        /** table: messages/message_reactions/...; event: INSERT/UPDATE/DELETE */
+        /** table: messages/flash_reaction_signals/...; event: INSERT/UPDATE/DELETE */
         void onPostgresChange(String table, String event, JSONObject record, JSONObject oldRecord);
         void onBroadcast(String topic, String event, JSONObject payload);
         void onPresence(String topic, JSONObject payload);
@@ -41,7 +41,8 @@ public final class FlashRealtime {
         client.ensureFreshSession();
         JSONArray changes = new JSONArray()
                 .put(change("messages", "chat_id=eq." + chatId))
-                .put(change("message_reactions", "chat_id=eq." + chatId))
+                .put(change("flash_reaction_signals",
+                        "chat_id=eq." + chatId))
                 .put(change("message_receipts", "chat_id=eq." + chatId))
                 .put(change("poll_votes", null));
         JSONObject config = new JSONObject()
@@ -61,9 +62,11 @@ public final class FlashRealtime {
                 // Reactions in chats whose per-chat topic was never
                 // joined (chat list only, second device, reopened
                 // app) never arrived, so chips/counts stayed stale
-                // until re-entering the chat. RLS (can_read_chat)
-                // scopes this to my chats, same as messages above.
-                .put(change("message_reactions", null))
+                // until re-entering the chat. Signal rows carry only
+                // chat/message (channel reactor privacy, migration
+                // 202612270011 must land before/with this build);
+                // RLS scopes them to my chats, same as messages.
+                .put(change("flash_reaction_signals", null))
                 .put(change("chat_members", "user_id=eq." + client.getUserId()))
                 .put(change("stories", null))
                 .put(change("user_presence", null));
@@ -137,4 +140,5 @@ public final class FlashRealtime {
                 .toString();
     }
 }
+
 
