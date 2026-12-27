@@ -124,6 +124,12 @@ public class FlashAdsActivity extends UniversalFragment {
         edit.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(12),
                 AndroidUtilities.dp(16), AndroidUtilities.dp(12));
         container.attachEditText(edit);
+        // The edit must actually live inside the outline container
+        // (attachEditText only wires focus/label animation): without
+        // this the container collapsed to a clipped hint line and
+        // every field overlapped the next (2026-12-27 video).
+        container.addView(edit, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT, 58, Gravity.TOP));
         LinearLayout wrap = new LinearLayout(context);
         wrap.setOrientation(LinearLayout.VERTICAL);
         ThemeBind.backgroundColor(wrap, Theme.key_windowBackgroundWhite,
@@ -422,3 +428,4 @@ public class FlashAdsActivity extends UniversalFragment {
                 }));
     }
 }
+
