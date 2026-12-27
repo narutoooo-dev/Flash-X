@@ -792,9 +792,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             bubbleRadiusInfoRow = rowCount++;
 
             liquidGlassHeaderRow = rowCount++;
-            liquidGlassPreviewRow = rowCount++;
             liquidGlassRow = rowCount++;
             liquidGlassIntensityRow = rowCount++;
+            liquidGlassPreviewRow = rowCount++;
             liquidGlassInfoRow = rowCount++;
 
             chatListHeaderRow = rowCount++;
@@ -2969,39 +2969,103 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         }
     }
 
-    private class LiquidGlassPreviewCell extends FrameLayout {
-        private final TextView pill;
-        private final View gradient;
+    private class LiquidGlassPreviewCell extends LinearLayout {
+        private final TextView mode;
+        private final LinearLayout dots;
+        private final TextView header;
+        private final TextView incoming;
+        private final TextView outgoing;
+        private final TextView composer;
+        private final TextView nav;
+        private final int[] colors = {0xFF7C4DFF, 0xFF2F80ED, 0xFF14B8A6, 0xFF22C55E, 0xFFF97316, 0xFFEC4899, 0xFF4B5563};
         LiquidGlassPreviewCell(Context context) {
             super(context);
-            gradient = new View(context);
-            gradient.setBackground(new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                    new int[]{0xFF5B8CFF, 0xFF9B5BFF, 0xFFFF7AC6}));
-            addView(gradient, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 92, Gravity.TOP, 16, 8, 16, 8));
-            pill = new TextView(context);
-            pill.setText(getString(R.string.LiquidGlassPreview));
-            pill.setTextSize(15);
-            pill.setGravity(Gravity.CENTER);
-            pill.setPadding(dp(18), dp(10), dp(18), dp(10));
-            addView(pill, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+            setOrientation(VERTICAL);
+            setPadding(dp(16), dp(8), dp(16), dp(12));
+            dots = new LinearLayout(context);
+            dots.setOrientation(HORIZONTAL);
+            dots.setGravity(Gravity.CENTER_VERTICAL);
+            for (int color : colors) {
+                TextView dot = new TextView(context);
+                dot.setGravity(Gravity.CENTER);
+                dot.setTextColor(0xFFFFFFFF);
+                dot.setTextSize(16);
+                dot.setOnClickListener(v -> {
+                    FlashLiquidGlass.setAccentColor(currentAccount, color);
+                    updatePreview();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
+                lp.setMarginEnd(dp(10));
+                dots.addView(dot, lp);
+            }
+            addView(dots, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+            mode = new TextView(context);
+            mode.setTextSize(13);
+            mode.setPadding(dp(10), dp(5), dp(10), dp(5));
+            addView(mode, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 8));
+            LinearLayout card = new LinearLayout(context);
+            card.setOrientation(VERTICAL);
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            header = new TextView(context);
+            header.setText("Flash X\nonline");
+            header.setTextSize(16);
+            card.addView(header);
+            incoming = bubble(context, "Hey! Did you see the new update?");
+            LinearLayout.LayoutParams inLp = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 12, 64, 0);
+            card.addView(incoming, inLp);
+            outgoing = bubble(context, "Yes, it looks amazing");
+            LinearLayout.LayoutParams outLp = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 64, 10, 0, 0);
+            outLp.gravity = Gravity.END;
+            card.addView(outgoing, outLp);
+            composer = new TextView(context);
+            composer.setText("+     Message                         ☺  🎙  ➤");
+            composer.setTextSize(15);
+            composer.setPadding(dp(14), dp(10), dp(14), dp(10));
+            card.addView(composer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 0));
+            nav = new TextView(context);
+            nav.setText("News          Chats          Settings          Profile");
+            nav.setGravity(Gravity.CENTER);
+            nav.setTextSize(13);
+            card.addView(nav, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+            addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            this.card = card;
             updatePreview();
+        }
+        private final LinearLayout card;
+        private TextView bubble(Context context, String text) {
+            TextView view = new TextView(context);
+            view.setText(text);
+            view.setTextSize(15);
+            view.setPadding(dp(12), dp(9), dp(12), dp(9));
+            return view;
         }
         void updatePreview() {
             boolean enabled = FlashLiquidGlass.isEnabled(currentAccount);
             float intensity = FlashLiquidGlass.intensity(currentAccount);
+            int accent = FlashLiquidGlass.accentColor(currentAccount);
+            boolean dark = Theme.isCurrentThemeDark();
+            mode.setText(!enabled ? "Original" : dark ? "Full • Dark" : "Light");
+            mode.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            mode.setBackground(Theme.createRoundRectDrawable(dp(12), Theme.getColor(Theme.key_windowBackgroundGray)));
             int base = Theme.getColor(Theme.key_windowBackgroundWhite);
-            int alpha = enabled ? Math.round(235 - 150 * intensity) : 255;
-            int color = (alpha << 24) | (base & 0x00FFFFFF);
-            pill.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            pill.setBackground(Theme.createRoundRectDrawable(dp(22), color));
-            pill.setAlpha(enabled ? 0.72f + 0.28f * intensity : 1f);
-            gradient.setAlpha(enabled ? 0.55f + 0.45f * intensity : 0.35f);
+            int alpha = enabled ? Math.round(245 - 125 * intensity) : 255;
+            int glass = (alpha << 24) | (base & 0x00FFFFFF);
+            card.setBackground(Theme.createRoundRectDrawable(dp(20), glass));
+            header.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            incoming.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            incoming.setBackground(Theme.createRoundRectDrawable(dp(16), Theme.getColor(Theme.key_windowBackgroundGray)));
+            outgoing.setTextColor(0xFFFFFFFF);
+            outgoing.setBackground(Theme.createRoundRectDrawable(dp(16), accent));
+            composer.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            composer.setBackground(Theme.createRoundRectDrawable(dp(22), glass));
+            nav.setTextColor(accent);
+            for (int i = 0; i < dots.getChildCount(); i++) {
+                TextView dot = (TextView) dots.getChildAt(i);
+                dot.setText(colors[i] == accent ? "✓" : "");
+                dot.setBackground(Theme.createCircleDrawable(dp(19), colors[i]));
+                dot.setAlpha(enabled ? 1f : 0.45f);
+            }
             invalidate();
-        }
-        @Override protected void onMeasure(int w, int h) {
-            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(dp(108), MeasureSpec.EXACTLY));
         }
     }
 

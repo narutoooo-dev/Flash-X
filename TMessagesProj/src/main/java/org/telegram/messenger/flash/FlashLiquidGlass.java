@@ -55,6 +55,14 @@ public final class FlashLiquidGlass {
         if (enabled) LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, true);
         GlassEngine.getCurrentGlassSettings();
     }
+    public static int accentColor(int account) {
+        SharedPreferences p = prefs();
+        return p == null ? 0xFF7C4DFF : p.getInt(key(account, "accent"), 0xFF7C4DFF);
+    }
+    public static void setAccentColor(int account, int color) {
+        SharedPreferences p = prefs();
+        if (p != null) p.edit().putInt(key(account, "accent"), color).apply();
+    }
     public static void applySelected() {
         apply(UserConfig.selectedAccount);
     }
