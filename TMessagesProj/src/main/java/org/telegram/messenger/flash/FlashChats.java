@@ -5108,6 +5108,19 @@ final class FlashChats {
                                                                         (int) original.optLong(
                                                                                 "seq",
                                                                                 0));
+                                                        // Original forward
+                                                        // header signature:
+                                                        // only when the
+                                                        // source channel
+                                                        // signs messages.
+                                                        if ("channel".equals(fromType)
+                                                                && FlashBridge.signaturesEnabled(fromChat)
+                                                                && sender != null) {
+                                                            String author = FlashBridge.signatureAuthorName(sender);
+                                                            if (author != null) {
+                                                                forward.put("post_author", author);
+                                                            }
+                                                        }
                                                     } else if (sender != null) {
                                                         forward.put("from_user",
                                                                 sender);

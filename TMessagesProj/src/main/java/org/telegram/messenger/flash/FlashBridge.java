@@ -1120,6 +1120,7 @@ public final class FlashBridge {
     private static final Set<String> memberChatsLoaded[] = perAccountSets();
     private static final Map<String, String> nameByUser[] = perAccountMaps();
     private static final Map<String, Boolean> signaturesByChat[] = perAccountMaps();
+    private static final Map<String, Boolean> signatureProfilesByChat[] = perAccountMaps();
     // Disable Sharing (v55): effective restriction per chat uuid, fed by
     // every chats row the client sees (dialogs chat_json, toChat,
     // realtime, toggle RPC). toMessage stamps the original
@@ -1258,6 +1259,31 @@ public final class FlashBridge {
             }
         } catch (Exception ignored) {}
         return null;
+    }
+
+    /** Show-author-profiles truth, same sources as signaturesOf. */
+    private static Boolean signatureProfilesOf(String chatUuid) {
+        if (chatUuid == null) return null;
+        Boolean value = signatureProfilesByChat[currentAccount()].get(chatUuid);
+        if (value != null) return value;
+        try {
+            TLRPC.Chat cached = cachedChat(longId(chatUuid));
+            if (cached != null) {
+                value = cached.signature_profiles;
+                signatureProfilesByChat[currentAccount()].put(chatUuid, value);
+                return value;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** Public for forward-header construction in FlashChats. */
+    static boolean signaturesEnabled(String chatUuid) {
+        return Boolean.TRUE.equals(signaturesOf(chatUuid));
+    }
+
+    static String signatureAuthorName(String senderUuid) {
+        return authorNameOf(senderUuid);
     }
 
     /** Author display name for a channel signature: name cache,
@@ -6073,6 +6099,10 @@ public final class FlashBridge {
                 signaturesByChat[currentAccount()].put(chatId,
                         chat.optBoolean("signatures", false));
             }
+            if (chat.has("signature_profiles")) {
+                signatureProfilesByChat[currentAccount()].put(chatId,
+                        chat.optBoolean("signature_profiles", false));
+            }
         }
         // Server count wins: community dialog members are truncated to
         // self+admins, so members.size() understated the real count.
@@ -6209,8 +6239,14 @@ public final class FlashBridge {
         result.has_link = chat.optBoolean("is_public", false)
                 || (result.username != null && !result.username.isEmpty());
         result.has_geo = chat.optJSONObject("location") != null;
-        result.signature_profiles =
-                chat.optBoolean("signature_profiles", false);
+        // Absent key = unknown (partial row): keep the known truth.
+        // Defaulting to false poisoned the cached TL_channel, so the
+        // Administrators screen showed Sign Messages OFF while the
+        // server had it ON, and its save diff then sent nothing when
+        // he toggled OFF (2026-12-27).
+        result.signature_profiles = chat.has("signature_profiles")
+                ? chat.optBoolean("signature_profiles", false)
+                : Boolean.TRUE.equals(signatureProfilesOf(chatId));
         // Direct Messages (monoforum): original PostSuggestions /
         // ChatEdit screens read these off the Chat object; never
         // setting them showed Off/0 and no inbox thread.
@@ -6253,8 +6289,9 @@ public final class FlashBridge {
             result.default_banned_rights = result.banned_rights;
         }
         if (result instanceof TLRPC.TL_channel) {
-            ((TLRPC.TL_channel) result).signatures =
-                    chat.optBoolean("signatures", false);
+            ((TLRPC.TL_channel) result).signatures = chat.has("signatures")
+                    ? chat.optBoolean("signatures", false)
+                    : Boolean.TRUE.equals(signaturesOf(chatId));
             JSONObject perms = chat.optJSONObject("permissions");
             ((TLRPC.TL_channel) result).gigagroup = perms != null
                     && perms.optBoolean("gigagroup", false);
@@ -6385,6 +6422,12 @@ public final class FlashBridge {
             }
             if (!chat.has("noforwards")) {
                 result.noforwards = cached.noforwards;
+            }
+            if (!chat.has("signatures")) {
+                result.signatures = cached.signatures;
+            }
+            if (!chat.has("signature_profiles")) {
+                result.signature_profiles = cached.signature_profiles;
             }
             if (!chat.has("slow_mode_seconds")) {
                 result.slowmode_enabled = cached.slowmode_enabled;
@@ -6892,12 +6935,24 @@ public final class FlashBridge {
             message.from_id = peer;
             if (Boolean.TRUE.equals(signaturesOf(chatUuid))
                     && sender != null) {
-                // Signatures enabled in channel settings: footer is
-                // the author name, exactly as the original channel
-                // post surface renders post_author. Disabled (or
-                // unknown): no author anywhere, channel name only.
+                // Sign Messages ON: footer is the author name, exactly
+                // as the original channel post surface renders
+                // post_author. OFF (or unknown): no author anywhere,
+                // channel name only. Derived from current server
+                // settings on every build, so old posts reconcile
+                // both ways on history reload.
                 String author = authorNameOf(sender);
                 if (author != null) message.post_author = author;
+                if (Boolean.TRUE.equals(signatureProfilesOf(chatUuid))) {
+                    // Show Authors ON (original): the post is FROM
+                    // the author user, so the original cell draws
+                    // the author avatar + name header and tapping it
+                    // opens the author profile. Keeping from_id=peer
+                    // showed the channel avatar/name instead.
+                    TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                    from.user_id = longId(sender);
+                    message.from_id = from;
+                }
             }
         } else if (anonymousAdmin) {
             // Original anonymous admin: message is from the group
@@ -8047,6 +8102,12 @@ public final class FlashBridge {
             }
             String postAuthor = cleanText(
                     forward.optString("post_author", null));
+            // Source channel Sign Messages OFF: no admin name in the
+            // forward header either (old stored forwards heal too).
+            if (postAuthor != null && fromChat != null
+                    && Boolean.FALSE.equals(signaturesOf(fromChat))) {
+                postAuthor = null;
+            }
             if (postAuthor != null) {
                 header.post_author = postAuthor;
                 header.flags |= 1 << 3;
