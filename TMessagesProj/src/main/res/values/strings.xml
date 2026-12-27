@@ -8066,6 +8066,10 @@
     <string name="CollectibleUsernameAvailableTitle">**%s** is a collectible username</string>
     <string name="CollectibleUsernameBought">This username was bought on %1$s for **%2$s**</string>
     <string name="CollectibleUsernameAvailable">This username is available for purchase for **%1$s**</string>
+    <string name="CollectibleUsernameBid">Place a bid</string>
+    <string name="CollectibleUsernameBidHint">Your bid in Stars (minimum %1$s)</string>
+    <string name="CollectibleUsernameBidSuccess">Your bid is now the highest. It is held and refunded instantly if you are outbid.</string>
+    <string name="CollectibleUsernameBidTooLow">Bid is too low or the auction has ended.</string>
     <string name="CollectibleUsernameAuction">This username is currently on auction. Current bid: **%1$s**</string>
     <string name="CollectibleUsernameReserved">This username is reserved and is not available for purchase.</string>
     <string name="CollectibleUsernameOwned">This username is not available for purchase.</string>

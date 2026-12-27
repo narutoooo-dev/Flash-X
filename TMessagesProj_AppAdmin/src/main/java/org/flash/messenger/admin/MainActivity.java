@@ -4660,10 +4660,34 @@ public class MainActivity extends Activity {
 
     private void showAnnounce() {
         screen("إعلان رسمي", true);
+        info("يظهر كبنر صغير أسفل شريط البحث في قائمة المحادثات. اختر الهدف من القائمة، وعند الضغط يفتح الشاشة الأصلية المقصودة مباشرة.");
         EditTextBoldCursor title = field("العنوان", false);
         EditTextBoldCursor body = field("نص الإعلان", false);
         body.setMaxLines(6);
-        header("معاينة حية — كما يصل الإعلان للمستخدمين");
+        EditTextBoldCursor targetName = field("يوزرنيم الهدف (للقناة/المستخدم/البوت/المجموعة/المزاد)", false);
+        EditTextBoldCursor targetUrl = field("رابط خارجي https (عند اختيار رابط)", false);
+        EditTextBoldCursor endsHours = field("ينتهي بعد كم ساعة؟ (0 = بلا انتهاء)", false);
+        endsHours.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditTextBoldCursor maxViews = field("أقصى ظهور للمستخدم يوميًا (0 = بلا حد)", false);
+        maxViews.setInputType(InputType.TYPE_CLASS_NUMBER);
+        final String[] kinds = {"none", "auction", "reserved",
+                "premium_username", "premium", "stars", "gifts",
+                "marketplace", "wallet", "ads", "channel", "user",
+                "bot", "group", "settings", "url"};
+        final String[] kindLabels = {"بدون هدف", "مزاد يوزرنيم",
+                "يوزرنيم محجوز", "يوزرنيم مميز للشراء", "بريميوم",
+                "النجوم", "الهدايا", "سوق الهدايا واليوزرات",
+                "محفظة GRAM", "شراء إعلانات Flash", "قناة",
+                "مستخدم", "بوت", "مجموعة", "الإعدادات", "رابط خارجي"};
+        final int[] kindIndex = {0};
+        final String[] audiences = {"all", "free", "premium"};
+        final String[] audienceLabels = {"كل المستخدمين",
+                "المجانيون فقط", "المميزون فقط"};
+        final int[] audienceIndex = {0};
+        final boolean[] enabled = {true};
+        final boolean[] dismissible = {true};
+        final String[] editingId = {null};
+        header("معاينة حية — كما يظهر أسفل البحث");
         LinearLayout previewBox = new LinearLayout(this);
         previewBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(previewBox, LayoutHelper.createLinear(
@@ -4684,20 +4708,101 @@ public class MainActivity extends Activity {
         body.addTextChangedListener(watcher);
         refresh.run();
         shadow();
-        row("نشر الإعلان", null, false, v -> {
+        announceForm(title, body, targetName, targetUrl, endsHours,
+                maxViews, kinds, kindLabels, kindIndex, audiences,
+                audienceLabels, audienceIndex, enabled, dismissible,
+                editingId);
+    }
+
+    private void announceForm(EditTextBoldCursor title,
+            EditTextBoldCursor body, EditTextBoldCursor targetName,
+            EditTextBoldCursor targetUrl, EditTextBoldCursor endsHours,
+            EditTextBoldCursor maxViews, String[] kinds,
+            String[] kindLabels, int[] kindIndex, String[] audiences,
+            String[] audienceLabels, int[] audienceIndex,
+            boolean[] enabled, boolean[] dismissible, String[] editingId) {
+        header("الهدف والجمهور");
+        row("اختيار الهدف من القائمة", null, false, v ->
+                sheet("هدف الإعلان", kindLabels, (d, w) -> {
+                    kindIndex[0] = w;
+                    toast("الهدف: " + kindLabels[w]);
+                }));
+        row("اختيار الجمهور", null, false, v ->
+                sheet("جمهور الإعلان", audienceLabels, (d, w) -> {
+                    audienceIndex[0] = w;
+                    toast("الجمهور: " + audienceLabels[w]);
+                }));
+        row("تفعيل/إيقاف هذا الإعلان", null, false, v -> {
+            enabled[0] = !enabled[0];
+            toast(enabled[0] ? "سيكون مفعّلًا" : "سيكون موقوفًا");
+        });
+        row("السماح للمستخدم بإغلاقه", null, false, v -> {
+            dismissible[0] = !dismissible[0];
+            toast(dismissible[0] ? "يمكن إغلاقه" : "لا يمكن إغلاقه");
+        });
+        shadow();
+        row("نشر / حفظ الإعلان", null, false, v -> {
             if (title.getText().toString().trim().isEmpty()
                     || body.getText().toString().trim().isEmpty()) {
                 toast("اكتب عنوان الإعلان ونصه أولًا"); return;
             }
+            long ends = 0, views = 0;
+            try { ends = Long.parseLong(endsHours.getText().toString().trim()); } catch (Exception ignored) {}
+            try { views = Long.parseLong(maxViews.getText().toString().trim()); } catch (Exception ignored) {}
+            final long endsF = ends, viewsF = views;
             confirmPreview("نشر إعلان رسمي",
                 null, announcePreview(title.getText().toString().trim(),
                         body.getText().toString().trim()),
-                "نشر الإعلان لكل المستخدمين", false,
-                () -> rpcDone("admin_announce",
-                        obj("p_title", title.getText().toString().trim(),
-                                "p_body", body.getText().toString().trim())));
+                "نشر الإعلان — الهدف: " + kindLabels[kindIndex[0]],
+                false,
+                () -> rpcDone("admin_announcement_save", obj(
+                        "p_id", editingId[0],
+                        "p_title", title.getText().toString().trim(),
+                        "p_body", body.getText().toString().trim(),
+                        "p_target_kind", kinds[kindIndex[0]],
+                        "p_target_username", targetName.getText().toString().trim(),
+                        "p_target_url", targetUrl.getText().toString().trim(),
+                        "p_audience", audiences[audienceIndex[0]],
+                        "p_enabled", enabled[0],
+                        "p_dismissible", dismissible[0],
+                        "p_starts_in_hours", 0,
+                        "p_ends_in_hours", endsF,
+                        "p_max_views_per_day", viewsF)));
         });
         shadow();
+        header("الإعلانات الحالية — المشاهدات والنقرات");
+        select("announcements",
+                "select=id,title,body,target_kind,target_username,enabled,audience,views_count,clicks_count,created_at&order=created_at.desc&limit=30",
+                (rows, error) -> ui(() -> {
+                    if (rows != null) for (int i = 0; i < rows.length(); i++) {
+                        JSONObject a = rows.optJSONObject(i);
+                        if (a == null) continue;
+                        row(a.optString("title"),
+                                (a.optBoolean("enabled", true) ? "مفعّل" : "موقوف")
+                                        + " | " + a.optString("target_kind")
+                                        + " | مشاهدات " + a.optLong("views_count")
+                                        + " | نقرات " + a.optLong("clicks_count"),
+                                i < rows.length() - 1,
+                                v -> sheet(a.optString("title"),
+                                        new String[]{"تعديل هذا الإعلان",
+                                                a.optBoolean("enabled", true)
+                                                        ? "إيقاف" : "تفعيل"},
+                                        (d, w) -> {
+                                            if (w == 0) {
+                                                editingId[0] = a.optString("id");
+                                                title.setText(a.optString("title"));
+                                                body.setText(a.optString("body"));
+                                                targetName.setText(a.optString("target_username", ""));
+                                                toast("عدّل ثم اضغط نشر / حفظ");
+                                            } else {
+                                                rpcDone("admin_announcement_set_enabled",
+                                                        obj("p_id", a.optString("id"),
+                                                                "p_enabled", !a.optBoolean("enabled", true)));
+                                            }
+                                        }));
+                    }
+                    shadow();
+                }));
     }
 
     // ---------- feature picker: ready-made selectable list ----------
@@ -7540,6 +7645,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 

@@ -152,10 +152,51 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         return true;
     }
 
+    private static android.graphics.drawable.Drawable selectedAppIcon(
+            Context context) {
+        try {
+            android.content.pm.PackageManager pm =
+                    context.getPackageManager();
+            android.content.Intent launch =
+                    pm.getLaunchIntentForPackage(context.getPackageName());
+            android.graphics.drawable.Drawable icon = launch != null
+                    && launch.getComponent() != null
+                    ? pm.getActivityIcon(launch.getComponent())
+                    : pm.getApplicationIcon(context.getPackageName());
+            int size = dp(84);
+            android.graphics.Bitmap bitmap = android.graphics.Bitmap
+                    .createBitmap(size, size,
+                            android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas =
+                    new android.graphics.Canvas(bitmap);
+            icon.setBounds(0, 0, size, size);
+            icon.draw(canvas);
+            android.graphics.Bitmap masked = android.graphics.Bitmap
+                    .createBitmap(size, size,
+                            android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas maskCanvas =
+                    new android.graphics.Canvas(masked);
+            android.graphics.Paint paint = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            paint.setShader(new android.graphics.BitmapShader(bitmap,
+                    android.graphics.Shader.TileMode.CLAMP,
+                    android.graphics.Shader.TileMode.CLAMP));
+            maskCanvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
+            return new android.graphics.drawable.BitmapDrawable(
+                    context.getResources(), masked);
+        } catch (Exception e) {
+            return context.getResources()
+                    .getDrawable(R.mipmap.ic_launcher).mutate();
+        }
+    }
+
     @Override
     public View createView(Context context) {
-        logoDrawable = context.getResources().getDrawable(R.drawable.telegram_logo).mutate();
-        logoDrawable.setBounds(0, dp(8.666f), dp(115), dp(35));
+        // Login/welcome logo = the app icon variant the user
+        // selected (standard/Premium), circular-masked so no
+        // ugly square corners on light or dark backgrounds.
+        logoDrawable = selectedAppIcon(context);
+        logoDrawable.setBounds(0, 0, dp(84), dp(84));
         SpannableStringBuilder ssb = new SpannableStringBuilder(LocaleController.getString(R.string.Page1Title));
         ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         titles[0] = ssb;
@@ -964,7 +1005,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
     private void updateColors(boolean fromTheme) {
         startMessagingButtonBackground.setColors(new int[]{getThemedColor(Theme.key_featuredStickers_addButton), getThemedColor(Theme.key_featuredStickers_addButton2)});
-        logoDrawable.setColorFilter(Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f), PorterDuff.Mode.MULTIPLY);
+        logoDrawable.clearColorFilter();
         fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         switchLanguageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
         startMessagingButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
@@ -1021,7 +1062,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             final int logoColor = Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f);
             if (logoDrawable != null && logoColor != lastLogoColor) {
                 lastLogoColor = logoColor;
-                logoDrawable.setColorFilter(logoColor, PorterDuff.Mode.MULTIPLY);
+                logoDrawable.clearColorFilter();
             }
             fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             if (switchLanguageTextView != null) {
@@ -1090,3 +1131,4 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         return ColorUtils.calculateLuminance(color) > 0.7f;
     }
 }
+

@@ -280,7 +280,57 @@ public class FragmentUsernameBottomSheet {
         layout.addView(descriptionView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 19));
 
         ButtonWithCounterView button = new ButtonWithCounterView(context, resourcesProvider).setRound();
-        if (purchasable) {
+        if (auction != null && !mine) {
+            // Owner-run auction: bid with Stars in this same
+            // original sheet. The bid is held on the server and
+            // refunded instantly if outbid; it appears in Admin
+            // مزادات اليوزرات with the current highest bid.
+            final long minNext = Math.max(
+                    auction.optLong("min_bid_stars", 1),
+                    auction.optLong("current_bid_stars", 0) > 0
+                            ? auction.optLong("current_bid_stars", 0) + 1
+                            : 0);
+            button.setText(getString(R.string.CollectibleUsernameBid), false);
+            button.setOnClickListener(v -> {
+                EditText bidInput = new EditText(context);
+                bidInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+                bidInput.setHint(LocaleController.formatString(
+                        R.string.CollectibleUsernameBidHint,
+                        String.valueOf(minNext)));
+                AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
+                builder.setTitle("@" + name);
+                builder.setView(bidInput);
+                builder.setPositiveButton(getString(R.string.CollectibleUsernameBid), (dialog, which) -> {
+                    long amount;
+                    try {
+                        amount = Long.parseLong(
+                                bidInput.getText().toString().trim());
+                    } catch (Exception e) {
+                        amount = 0;
+                    }
+                    if (amount < minNext) {
+                        BulletinFactory.of(sheet.getContainer(), resourcesProvider)
+                                .createErrorBulletin(getString(R.string.CollectibleUsernameBidTooLow))
+                                .show();
+                        return;
+                    }
+                    FlashBridge.placeUsernameBid(name, amount,
+                            error -> AndroidUtilities.runOnUIThread(() -> {
+                                BulletinFactory.of(sheet.getContainer(), resourcesProvider)
+                                        .createSimpleBulletin(R.drawable.msg_premium_badge,
+                                                getString(error == null
+                                                        ? R.string.CollectibleUsernameBidSuccess
+                                                        : error.contains("insufficient")
+                                                                ? R.string.CollectibleUsernameInsufficient
+                                                                : R.string.CollectibleUsernameBidTooLow))
+                                        .show();
+                                if (error == null) sheet.dismiss();
+                            }));
+                });
+                builder.setNegativeButton(getString(R.string.Cancel), null);
+                builder.show();
+            });
+        } else if (purchasable) {
             // Available on our server: buy with Stars in this same
             // original sheet (server deducts atomically; confirmation
             // shows the real price first).
@@ -400,5 +450,6 @@ public class FragmentUsernameBottomSheet {
     }
 
 }
+
 
 

@@ -257,6 +257,10 @@
     <string name="CollectibleUsernameAvailableTitle">**%s** اسم مستخدم قابل للجمع</string>
     <string name="CollectibleUsernameBought">تم شراء اسم المستخدم هذا في %1$s مقابل **%2$s**</string>
     <string name="CollectibleUsernameAvailable">اسم المستخدم هذا متاح للشراء مقابل **%1$s**</string>
+    <string name="CollectibleUsernameBid">قدّم عرضًا</string>
+    <string name="CollectibleUsernameBidHint">عرضك بالنجوم (الحد الأدنى %1$s)</string>
+    <string name="CollectibleUsernameBidSuccess">أصبح عرضك الأعلى الآن. يُحجز المبلغ ويُعاد فورًا إذا تجاوزك عرض آخر.</string>
+    <string name="CollectibleUsernameBidTooLow">العرض أقل من الحد الأدنى أو انتهى المزاد.</string>
     <string name="CollectibleUsernameAuction">اسم المستخدم هذا مطروح حاليًا في مزاد. أعلى عرض: **%1$s**</string>
     <string name="CollectibleUsernameReserved">اسم المستخدم هذا محجوز وغير متاح للشراء.</string>
     <string name="CollectibleUsernameOwned">اسم المستخدم هذا غير متاح للشراء.</string>

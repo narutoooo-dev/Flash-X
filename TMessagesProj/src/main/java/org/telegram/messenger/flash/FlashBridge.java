@@ -463,6 +463,41 @@ public final class FlashBridge {
         }
     }
 
+    /** Place a Stars bid on an owner-run username auction. The
+     *  server holds the bid, refunds the outbid bidder instantly,
+     *  and the bid lands in username_bids + the auction row the
+     *  Admin مزادات اليوزرات section lists. Callback: null on
+     *  success, else the server error text. */
+    public static void placeUsernameBid(String username, long amount,
+            java.util.function.Consumer<String> done) {
+        String name = username == null ? ""
+                : username.trim().toLowerCase(java.util.Locale.ROOT)
+                        .replace("@", "");
+        try {
+            client().rpc("flash_place_username_bid",
+                    new JSONObject().put("p_username", name)
+                            .put("p_amount", amount)
+                            .put("p_idempotency_key",
+                                    "uname-bid:" + java.util.UUID
+                                            .randomUUID()),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            collectibleInfoCache[currentAccount()]
+                                    .remove(name);
+                            loadDialogs(null);
+                            if (done != null) done.accept(null);
+                        }
+                        @Override public void onError(int c, String m) {
+                            if (done != null) {
+                                done.accept(m == null ? "" : m);
+                            }
+                        }
+                    });
+        } catch (Exception e) {
+            if (done != null) done.accept(String.valueOf(e.getMessage()));
+        }
+    }
+
     // ---------- Internal marketplace (fixed price, Stars only) ----------
     // Server settles atomically (buyer debit, seller net, owner
     // commission snapshot). Callbacks: null on success, else the
@@ -2722,7 +2757,10 @@ public final class FlashBridge {
                 pushUpdates(updates);
             } else if ("call_signals".equals(table)) {
                 FlashEconomy.realtimeCall(record);
-            } else if ("announcements".equals(table) && record != null) {
+            } else if ("announcements".equals(table)) {
+                // Admin announcement changed: refresh the banner
+                // under Search Chats live, no restart.
+                fetchAnnouncementBanner();
                 loadDialogs(null);
             } else if (table != null && table.startsWith("community_")) {
                 // Link/unlink/request/ban/collapsed changed on another
@@ -3728,9 +3766,169 @@ public final class FlashBridge {
      * truthful HTTP evidence. Cached dialogs render immediately; this
      * only replaces them when the server answer lands.
      */
+    // ---------- Official announcement banner ----------
+    // Dormant before: announcements table + Admin send existed,
+    // the client never displayed them. Now the newest active
+    // Admin announcement renders as a small original-component
+    // banner at the top of the chat list (under Search Chats).
+    private static final JSONObject[] announcementBanner =
+            new JSONObject[16];
+    private static final String[] announcementViewedId = new String[16];
+
+    public static JSONObject announcementBanner() {
+        return announcementBanner[currentAccount()];
+    }
+
+    public static void fetchAnnouncementBanner() {
+        try {
+            client().rpc("flash_announcement_banner", new JSONObject(),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject banner = null;
+                            try {
+                                Object v = rows.length() > 0
+                                        ? rows.opt(0) : null;
+                                if (v instanceof JSONObject) {
+                                    banner = (JSONObject) v;
+                                } else if (v instanceof String) {
+                                    banner = new JSONObject((String) v);
+                                }
+                            } catch (Exception ignored) {}
+                            announcementBanner[currentAccount()] = banner;
+                            if (banner != null) {
+                                String id = banner.optString("id", "");
+                                if (!id.equals(announcementViewedId[
+                                        currentAccount()])) {
+                                    announcementViewedId[currentAccount()] = id;
+                                    announcementEvent(id, "view");
+                                }
+                            }
+                            AndroidUtilitiesRun(() ->
+                                    org.telegram.messenger.NotificationCenter
+                                            .getInstance(currentAccount())
+                                            .postNotificationName(
+                                                    org.telegram.messenger
+                                                            .NotificationCenter
+                                                            .dialogsNeedReload));
+                        }
+                        @Override public void onError(int c, String m) {}
+                    });
+        } catch (Exception ignored) {}
+    }
+
+    public static void announcementEvent(String id, String kind) {
+        try {
+            client().rpc("flash_announcement_event",
+                    new JSONObject().put("p_id", id).put("p_kind", kind),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {}
+                        @Override public void onError(int c, String m) {}
+                    });
+        } catch (Exception ignored) {}
+    }
+
+    public static void dismissAnnouncement(JSONObject banner) {
+        if (banner == null) return;
+        announcementEvent(banner.optString("id", ""), "dismiss");
+        announcementBanner[currentAccount()] = null;
+        AndroidUtilitiesRun(() ->
+                org.telegram.messenger.NotificationCenter
+                        .getInstance(currentAccount())
+                        .postNotificationName(
+                                org.telegram.messenger.NotificationCenter
+                                        .dialogsNeedReload));
+    }
+
+    /** Tap: record click, open the exact original screen. */
+    public static void openAnnouncementTarget(
+            org.telegram.ui.ActionBar.BaseFragment fragment,
+            JSONObject banner) {
+        if (fragment == null || banner == null) return;
+        announcementEvent(banner.optString("id", ""), "click");
+        String kind = banner.optString("target_kind", "none");
+        String username = banner.optString("target_username", "");
+        try {
+            switch (kind) {
+                case "channel":
+                case "user":
+                case "bot":
+                case "group":
+                    if (!username.isEmpty()) {
+                        org.telegram.messenger.MessagesController
+                                .getInstance(currentAccount())
+                                .openByUserName(username, fragment, 0);
+                    }
+                    break;
+                case "url": {
+                    String url = banner.optString("target_url", "");
+                    if (url.startsWith("https://")) {
+                        org.telegram.messenger.browser.Browser
+                                .openUrl(fragment.getContext(), url);
+                    }
+                    break;
+                }
+                case "auction":
+                case "reserved":
+                case "premium_username":
+                    if (!username.isEmpty()) {
+                        fetchCollectibleUsernameInfo(username, info -> {
+                            if (info != null) {
+                                AndroidUtilitiesRun(() ->
+                                        org.telegram.ui
+                                                .FragmentUsernameBottomSheet
+                                                .open(fragment.getContext(),
+                                                        org.telegram.ui
+                                                                .FragmentUsernameBottomSheet
+                                                                .TYPE_USERNAME,
+                                                        username, null,
+                                                        collectibleInfoObject(
+                                                                info, username),
+                                                        fragment
+                                                                .getResourceProvider()));
+                            }
+                        });
+                    }
+                    break;
+                case "premium":
+                    fragment.presentFragment(
+                            new org.telegram.ui.PremiumPreviewFragment(
+                                    "announcement"));
+                    break;
+                case "stars":
+                case "gifts":
+                    fragment.presentFragment(
+                            new org.telegram.ui.Stars.StarsIntroActivity());
+                    break;
+                case "marketplace":
+                    fragment.presentFragment(
+                            new org.telegram.ui.Gifts.ResaleGiftsFragment(
+                                    0, null, 0,
+                                    fragment.getResourceProvider()));
+                    break;
+                case "wallet":
+                    fragment.presentFragment(
+                            new org.telegram.ui.Wallet.WalletActivity());
+                    break;
+                case "ads":
+                    fragment.presentFragment(
+                            new org.telegram.ui.FlashAdsActivity());
+                    break;
+                case "settings":
+                    fragment.presentFragment(
+                            new org.telegram.ui.SettingsActivity());
+                    break;
+                default:
+                    break;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     public static void startupSync() {
         try {
             if (!hasSession()) return;
+            fetchAnnouncementBanner();
             long now = System.currentTimeMillis();
             // Dedupe only same-second bursts (onCreate + onResume +
             // first TL request). The old 60 s throttle meant a

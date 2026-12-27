@@ -1,0 +1,83 @@
+-- Announcement deep-link targets: auction/reserved/premium
+-- usernames and in-app sections, picked in Admin (no typed keys).
+create or replace function public.admin_announcement_save(
+  p_id uuid, p_title text, p_body text, p_target_kind text,
+  p_target_username text, p_target_url text, p_audience text,
+  p_enabled boolean, p_dismissible boolean,
+  p_starts_in_hours int, p_ends_in_hours int,
+  p_max_views_per_day int)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare v_id uuid; v_kind text := coalesce(p_target_kind, 'none');
+  v_user text := lower(trim(both ' @' from coalesce(p_target_username, '')));
+begin
+  perform public.admin_assert();
+  if char_length(trim(coalesce(p_title, ''))) < 1
+     or char_length(trim(coalesce(p_body, ''))) < 1 then
+    raise exception 'empty_announcement';
+  end if;
+  if v_kind not in ('none','channel','user','bot','group','url',
+      'auction','reserved','premium_username','premium','stars',
+      'gifts','marketplace','wallet','ads','settings') then
+    raise exception 'bad_announcement_target';
+  end if;
+  if v_kind in ('channel','user','bot','group','auction',
+                'reserved','premium_username') then
+    if v_user !~ '^[a-z][a-z0-9_]{2,31}$'
+       or not exists (select 1 from public.profiles
+                       where lower(username) = v_user)
+          and not exists (select 1 from public.chats
+                           where lower(username) = v_user)
+          and not exists (select 1 from public.bots
+                           where lower(username) = v_user)
+          and not exists (select 1 from public.premium_usernames
+                           where username = v_user) then
+      raise exception 'announcement_target_not_found';
+    end if;
+  end if;
+  if v_kind = 'url' and coalesce(p_target_url, '') !~ '^https://' then
+    raise exception 'bad_announcement_url';
+  end if;
+  if coalesce(p_audience, 'all') not in ('all','free','premium') then
+    raise exception 'bad_announcement_audience';
+  end if;
+  if p_id is null then
+    insert into public.announcements(title, body, created_by,
+      target_kind, target_username, target_url, audience, enabled,
+      dismissible, starts_at, ends_at, max_views_per_day)
+    values (trim(p_title), trim(p_body), auth.uid(), v_kind,
+      nullif(v_user, ''), nullif(trim(coalesce(p_target_url,'')), ''),
+      coalesce(p_audience, 'all'), coalesce(p_enabled, true),
+      coalesce(p_dismissible, true),
+      case when coalesce(p_starts_in_hours,0) > 0
+           then now() + make_interval(hours => p_starts_in_hours) end,
+      case when coalesce(p_ends_in_hours,0) > 0
+           then now() + make_interval(hours => p_ends_in_hours) end,
+      greatest(coalesce(p_max_views_per_day, 0), 0))
+    returning id into v_id;
+  else
+    update public.announcements set
+      title = trim(p_title), body = trim(p_body),
+      target_kind = v_kind, target_username = nullif(v_user, ''),
+      target_url = nullif(trim(coalesce(p_target_url,'')), ''),
+      audience = coalesce(p_audience, 'all'),
+      enabled = coalesce(p_enabled, true),
+      dismissible = coalesce(p_dismissible, true),
+      starts_at = case when coalesce(p_starts_in_hours,0) > 0
+           then now() + make_interval(hours => p_starts_in_hours)
+           else starts_at end,
+      ends_at = case when coalesce(p_ends_in_hours,0) > 0
+           then now() + make_interval(hours => p_ends_in_hours)
+           else ends_at end,
+      max_views_per_day = greatest(coalesce(p_max_views_per_day, 0), 0),
+      updated_at = now()
+     where id = p_id returning id into v_id;
+    if v_id is null then raise exception 'announcement_not_found'; end if;
+  end if;
+  perform public.admin_audit('announcement_save', 'announcement',
+    v_id::text, jsonb_build_object('title', p_title));
+  return jsonb_build_object('id', v_id);
+end $function$;
