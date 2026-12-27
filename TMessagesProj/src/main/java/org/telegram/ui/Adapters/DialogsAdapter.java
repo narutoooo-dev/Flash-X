@@ -793,7 +793,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             case VIEW_TYPE_HEADER_2:
                 HeaderCell cell = new HeaderCell(mContext, Theme.key_graySectionText, 16, 0, false);
                 cell.setHeight(32);
-                view = cell;
+                view = announcementCell;
                 view.setClickable(false);
                 break;
             case VIEW_TYPE_GRAY_SECTION:
@@ -880,9 +880,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 view = new DialogsHintCell(mContext);
                 break;
             case VIEW_TYPE_FLASH_ANNOUNCEMENT: {
-                FlashAnnouncementCell cell =
+                FlashAnnouncementCell announcementCell =
                         new FlashAnnouncementCell(mContext);
-                cell.setDelegate(new FlashAnnouncementCell.Delegate() {
+                announcementCell.setDelegate(new FlashAnnouncementCell.Delegate() {
                     @Override public void onAnnouncementClick(
                             org.json.JSONObject banner) {
                         org.telegram.messenger.flash.FlashBridge
@@ -895,7 +895,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                                 .dismissAnnouncement(banner);
                     }
                 });
-                view = cell;
+                view = announcementCell;
                 break;
             }
             case VIEW_TYPE_STORIES: {

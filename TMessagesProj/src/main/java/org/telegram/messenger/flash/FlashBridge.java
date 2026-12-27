@@ -2326,6 +2326,11 @@ public final class FlashBridge {
                 String messageUuid = cleanText(
                         rec.optString("message_id", null));
                 if (chatUuid == null || messageUuid == null) return;
+                Long echoAt = paidReactionEchoAt.get(messageUuid);
+                if (echoAt != null
+                        && System.currentTimeMillis() - echoAt < 10_000) {
+                    return;
+                }
                 // Was: peerCache miss or an unmapped message uuid
                 // silently dropped the event (or pushed a hash id
                 // that matches no bubble), so the other account's
@@ -12016,6 +12021,17 @@ public final class FlashBridge {
                         callback.onPeer(null);
                     }
                 });
+    }
+
+    private static final java.util.Map<String, Long>
+            paidReactionEchoAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void markPaidReactionEcho(String messageUuid) {
+        if (messageUuid != null) {
+            paidReactionEchoAt.put(messageUuid,
+                    System.currentTimeMillis());
+        }
     }
 
     static void reactionUpdate(String chatUuid,
