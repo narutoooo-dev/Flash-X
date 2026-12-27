@@ -238,6 +238,30 @@ public final class BulletinFactory {
                     ar = "لا يمكنك إرسال هذه الهدية إلى نفسك.";
                     en = "You can't send this gift to yourself.";
                     break;
+                case "STARGIFT_COLLECTION_TITLE_INVALID":
+                    ar = "اسم المجموعة غير صالح. اختر اسمًا قصيرًا وحاول مرة أخرى.";
+                    en = "This collection name is not valid. Choose a short name and try again.";
+                    break;
+                case "STARGIFT_COLLECTION_LIMIT":
+                    ar = "وصلت إلى حد مجموعات الهدايا.";
+                    en = "You've reached the gift collections limit.";
+                    break;
+                case "STARGIFT_COLLECTION_GIFTS_LIMIT":
+                    ar = "وصلت هذه المجموعة إلى حد الهدايا.";
+                    en = "This collection has reached its gifts limit.";
+                    break;
+                case "STARGIFT_COLLECTION_GIFT_NOT_OWNED":
+                    ar = "لا يمكنك إضافة هدية لا تملكها إلى المجموعة.";
+                    en = "You can't add a gift you don't own to the collection.";
+                    break;
+                case "STARGIFT_COLLECTION_NOT_FOUND":
+                    ar = "لم تعد هذه المجموعة موجودة.";
+                    en = "This collection no longer exists.";
+                    break;
+                case "STARGIFT_COLLECTION_FORBIDDEN":
+                    ar = "لا يمكنك إدارة مجموعات الهدايا هنا.";
+                    en = "You can't manage gift collections here.";
+                    break;
                 case "STARGIFT_PIN_LIMIT":
                     ar = "وصلت إلى حد الهدايا المثبتة.";
                     en = "You've reached the pinned gifts limit.";
@@ -1912,6 +1936,7 @@ public final class BulletinFactory {
         public Runnable onAction;
     }
 }
+
 
 
 

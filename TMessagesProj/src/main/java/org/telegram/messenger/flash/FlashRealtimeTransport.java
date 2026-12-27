@@ -45,7 +45,9 @@ public final class FlashRealtimeTransport {
             "chat_permission_exceptions",
             "profiles", "user_presence", "announcements",
             "feature_flags", "app_limits", "app_config",
-            "gift_ownership", "stars_balances", "stars_ledger", "call_signals",
+            "gift_ownership", "gift_collections",
+            "gift_collection_items",
+            "stars_balances", "stars_ledger", "call_signals",
             "chat_folders", "blocks", "contacts", "pinned_messages",
             "user_settings", "forum_topics",
             "message_deletions", "freezes", "premium_usernames",
@@ -80,7 +82,7 @@ public final class FlashRealtimeTransport {
     private volatile boolean running;
     private volatile boolean everConnected;
     private int ref;
-    private int backoffSeconds = 1;
+    private int backoffMs = 300;
     private volatile boolean connecting;
     private volatile java.util.concurrent.ScheduledFuture<?> reconnectFuture;
 
@@ -103,7 +105,7 @@ public final class FlashRealtimeTransport {
                         t.reconnectFuture;
                 if (pending != null) pending.cancel(false);
                 t.reconnectScheduled.set(false);
-                t.backoffSeconds = 1;
+                t.backoffMs = 300;
                 t.connect();
             }
             return;
@@ -131,6 +133,15 @@ public final class FlashRealtimeTransport {
         } catch (Exception ignored) {}
         instance.scheduler.shutdownNow();
         FlashConnection.onRealtimeClosed(slot);
+    }
+
+    /** Socket currently open for this account (delta resync uses
+     *  it to skip a full dialogs reload when realtime is live). */
+    public static boolean isOpen(int account) {
+        FlashRealtimeTransport t =
+                instances[FlashSupabaseClient.clampAccount(account)];
+        return t != null && t.running && t.socket != null
+                && t.socket.isOpen();
     }
 
     public static void joinChat(String chatId) {
@@ -203,7 +214,7 @@ public final class FlashRealtimeTransport {
                         // the process right after reopen/reconnect.
                         try {
                             FlashConnection.onRealtimeOpen(client.account);
-                            backoffSeconds = 1;
+                            backoffMs = 300;
                             sendJoinInbox();
                             for (String chatId : joinedChats) sendJoinChat(chatId);
                             if (everConnected) {
@@ -256,18 +267,19 @@ public final class FlashRealtimeTransport {
         if (!running || !reconnectScheduled.compareAndSet(false, true)) {
             return;
         }
-        // Cap 15 s + jitter: a 30 s silent gap read as "internet
-        // off" after a network blip; foreground start() already
-        // reconnects immediately, this bounds the background case.
-        int delay = backoffSeconds
+        // First retry after ~300 ms (a blip should not read as
+        // "internet off" for 1-2 s), then 1/2/4/8 s + jitter.
+        // Foreground start() already reconnects immediately;
+        // this bounds the background case.
+        int delay = backoffMs
                 + java.util.concurrent.ThreadLocalRandom.current()
-                        .nextInt(2);
-        backoffSeconds = Math.min(backoffSeconds * 2, 8);
+                        .nextInt(300);
+        backoffMs = Math.min(Math.max(backoffMs * 2, 1000), 8000);
         try {
             reconnectFuture = scheduler.schedule(() -> {
                 reconnectScheduled.set(false);
                 connect();
-            }, delay, TimeUnit.SECONDS);
+            }, delay, TimeUnit.MILLISECONDS);
         } catch (Exception ignored) {
             reconnectScheduled.set(false);
         }
@@ -437,6 +449,7 @@ public final class FlashRealtimeTransport {
         }
     }
 }
+
 
 
 

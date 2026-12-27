@@ -2134,6 +2134,11 @@ final class FlashChats {
                 full.flags2 |= 1 << 13;
             }
             full.paid_reactions_available = paid;
+            // flags2 FLAG_16 is what TL_channelFull serializes; without
+            // it the paid star vanished after a cache reload even
+            // though the server setting was on.
+            if (paid) full.flags2 |= 1 << 16;
+            else full.flags2 &= ~(1 << 16);
         } else {
             full.flags |= 1 << 18; // available_reactions
             if (limit > 0) {
@@ -8151,6 +8156,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

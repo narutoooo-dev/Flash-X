@@ -308,6 +308,7 @@ public class StarsController {
     }
 
     private boolean optionsLoading, optionsLoaded;
+    private long optionsLastAttempt;
     private ArrayList<TL_stars.TL_starsTopupOption> options;
     public ArrayList<TL_stars.TL_starsTopupOption> getOptionsCached() {
         return options;
@@ -317,6 +318,11 @@ public class StarsController {
         if (optionsLoading || optionsLoaded) {
             return options;
         }
+        if (options != null
+                && System.currentTimeMillis() - optionsLastAttempt < 30000) {
+            return options;
+        }
+        optionsLastAttempt = System.currentTimeMillis();
         optionsLoading = true;
         ConnectionsManager.getInstance(currentAccount).sendRequest(new TL_stars.TL_payments_getStarsTopupOptions(), (res, err) -> AndroidUtilities.runOnUIThread(() -> {
             ArrayList<TL_stars.TL_starsTopupOption> loadedOptions = new ArrayList<>();
@@ -332,7 +338,7 @@ public class StarsController {
                         }
                     }
                 }
-                optionsLoaded = true;
+                optionsLoaded = !loadedOptions.isEmpty();
             }
             options = loadedOptions;
             optionsLoading = false;
@@ -395,14 +401,28 @@ public class StarsController {
     }
 
     private boolean giftOptionsLoading, giftOptionsLoaded;
+    private long giftOptionsLastAttempt;
     private ArrayList<TL_stars.TL_starsGiftOption> giftOptions;
     public ArrayList<TL_stars.TL_starsGiftOption> getGiftOptionsCached() {
         return giftOptions;
+    }
+    public boolean isGiftOptionsLoaded() {
+        return giftOptionsLoaded;
+    }
+    public boolean isGiftOptionsLoading() {
+        return giftOptionsLoading;
     }
     public ArrayList<TL_stars.TL_starsGiftOption> getGiftOptions() {
         if (giftOptionsLoading || giftOptionsLoaded) {
             return giftOptions;
         }
+        // Empty/failed load: retry on a later open, not in a repaint
+        // loop (fillItems calls this on every adapter update).
+        if (giftOptions != null
+                && System.currentTimeMillis() - giftOptionsLastAttempt < 30000) {
+            return giftOptions;
+        }
+        giftOptionsLastAttempt = System.currentTimeMillis();
         giftOptionsLoading = true;
         TL_stars.TL_payments_getStarsGiftOptions req = new TL_stars.TL_payments_getStarsGiftOptions();
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
@@ -419,7 +439,10 @@ public class StarsController {
                         }
                     }
                 }
-                giftOptionsLoaded = true;
+                // Only latch "loaded" with real packages: an empty or
+                // failed answer used to stick forever, so the Gift
+                // Stars sheet skeleton never recovered on reopen.
+                giftOptionsLoaded = !loadedOptions.isEmpty();
             }
             giftOptions = loadedOptions;
             giftOptionsLoading = false;
@@ -2646,7 +2669,14 @@ public class StarsController {
         }));
     }
 
-    public void buyStarGift(TL_stars.StarGift gift, boolean anonymous, boolean upgraded, long dialogId, TLRPC.TL_textWithEntities text, Utilities.Callback2<Boolean, String> whenDone) {
+    public void buyStarGift(TL_stars.StarGift gift, boolean anonymous, boolean upgraded, long dialogIdParam, TLRPC.TL_textWithEntities text, Utilities.Callback2<Boolean, String> whenDone) {
+        // Gift to self is Saved Messages: dialog 0 must land on the
+        // own user id, never on a stranger-looking chat (Block User
+        // banner over Saved Messages, 2026-12-27 video).
+        final long dialogId = dialogIdParam == 0
+                ? UserConfig.getInstance(currentAccount)
+                        .getClientUserId()
+                : dialogIdParam;
         final Context context = LaunchActivity.instance != null ? LaunchActivity.instance : ApplicationLoader.applicationContext;
         final Theme.ResourcesProvider resourcesProvider = getResourceProvider();
 
@@ -2770,6 +2800,13 @@ public class StarsController {
                 }
                 final CharSequence overrideToastSubtitle = _overrideToastSubtitle;
 
+                // whenDone above dismisses the send sheet (and its
+                // parent catalog sheet). Navigating + bulletin +
+                // fireworks in the same frame stacked them over the
+                // still-animating sheets and the gift card
+                // (layered cards/confetti mess). Let the sheets
+                // finish closing first, then land once.
+                AndroidUtilities.runOnUIThread(() -> {
                 if (dialogId < 0) {
                     TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
                     if (chatFull != null) {
@@ -2821,6 +2858,7 @@ public class StarsController {
                 if (LaunchActivity.instance != null && LaunchActivity.instance.getFireworksOverlay() != null) {
                     LaunchActivity.instance.getFireworksOverlay().start(true);
                 }
+                }, 380);
             }));
         }));
     }
@@ -3025,6 +3063,16 @@ public class StarsController {
             giftCollections.put(dialogId, list = new GiftsCollections(currentAccount, dialogId));
         }
         return list;
+    }
+
+    /** Reload every loaded profile gift tab (collection realtime). */
+    public void invalidateAllProfileGifts() {
+        for (int i = 0; i < giftCollections.size(); ++i) {
+            giftCollections.valueAt(i).invalidate(false);
+        }
+        for (int i = 0; i < giftLists.size(); ++i) {
+            giftLists.valueAt(i).invalidate(false);
+        }
     }
 
     public void invalidateProfileGifts(long dialogId) {
@@ -3244,6 +3292,14 @@ public class StarsController {
                     loading = false;
 
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftCollectionsLoaded, dialogId, GiftsCollections.this);
+                } else {
+                    // A failed load must not wedge loading=true
+                    // forever (tabs never repaint, create looks
+                    // dead); settle empty and let invalidate retry.
+                    loaded = true;
+                    loading = false;
+                    refilterCollections();
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftCollectionsLoaded, dialogId, GiftsCollections.this);
                 }
             }));
         }
@@ -3333,6 +3389,25 @@ public class StarsController {
             return -1;
         }
 
+        // Collection writes are optimistic in the original UI; a
+        // server refusal must say why (specific bulletin, never the
+        // generic error) and reload the real state instead of
+        // leaving a phantom tab/gift until re-entry.
+        private void collectionWriteFailed(TLRPC.TL_error err) {
+            if (err != null) {
+                BaseFragment lastFragment =
+                        LaunchActivity.getSafeLastFragment();
+                if (lastFragment != null) {
+                    BulletinFactory.of(lastFragment).showForError(err);
+                }
+            }
+            invalidate(true);
+            if (all != null) all.invalidate(true);
+            for (GiftsList list : gifts.values()) {
+                list.invalidate(true);
+            }
+        }
+
         public void removeCollection(int id) {
             final int index = indexOf(id);
             if (index == -1) return;
@@ -3343,7 +3418,11 @@ public class StarsController {
             final TL_stars.deleteStarGiftCollection req = new TL_stars.deleteStarGiftCollection();
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
             req.collection_id = collection.collection_id;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (err != null) {
+                    collectionWriteFailed(err);
+                }
+            }));
         }
 
         public void updateIcon(int id) {
@@ -3367,7 +3446,19 @@ public class StarsController {
             req.collection_id = id;
             req.flags |= 1;
             req.title = newName;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (err != null) {
+                    collectionWriteFailed(err);
+                } else if (res instanceof TL_stars.TL_starGiftCollection) {
+                    final TL_stars.TL_starGiftCollection loaded = (TL_stars.TL_starGiftCollection) res;
+                    final int index = indexOf(loaded.collection_id);
+                    if (index >= 0) {
+                        collections.set(index, loaded);
+                        refilterCollections();
+                        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftCollectionsLoaded, dialogId, GiftsCollections.this);
+                    }
+                }
+            }));
         }
 
         public void addGift(int id, TL_stars.SavedStarGift gift, boolean insert) {
@@ -3405,11 +3496,15 @@ public class StarsController {
                 }
             }
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (res instanceof TL_stars.TL_starGiftCollection) {
+                if (err != null) {
+                    collectionWriteFailed(err);
+                } else if (res instanceof TL_stars.TL_starGiftCollection) {
                     final TL_stars.TL_starGiftCollection loaded = (TL_stars.TL_starGiftCollection) res;
                     int index = indexOf(loaded.collection_id);
                     if (index >= 0) {
                         collections.set(index, loaded);
+                        refilterCollections();
+                        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftCollectionsLoaded, dialogId, GiftsCollections.this);
                     }
                 }
             }));
@@ -3463,11 +3558,15 @@ public class StarsController {
             }
             final int count = req.delete_stargift.size();
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (res instanceof TL_stars.TL_starGiftCollection) {
+                if (err != null) {
+                    collectionWriteFailed(err);
+                } else if (res instanceof TL_stars.TL_starGiftCollection) {
                     final TL_stars.TL_starGiftCollection loaded = (TL_stars.TL_starGiftCollection) res;
                     int index = indexOf(loaded.collection_id);
                     if (index >= 0) {
                         collections.set(index, loaded);
+                        refilterCollections();
+                        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftCollectionsLoaded, dialogId, GiftsCollections.this);
                     }
                 }
             }));
@@ -3498,7 +3597,11 @@ public class StarsController {
             for (final TL_stars.TL_starGiftCollection collection : collections) {
                 req.order.add(collection.collection_id);
             }
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (err != null) {
+                    collectionWriteFailed(err);
+                }
+            }));
             refilterCollections();
         }
     }
@@ -4616,3 +4719,4 @@ public class StarsController {
         return balance.asNano() >= amount.asNano();
     }
 }
+

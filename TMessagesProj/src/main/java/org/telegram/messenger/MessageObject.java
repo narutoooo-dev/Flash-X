@@ -8151,9 +8151,21 @@ public class MessageObject {
     // only set in searching with tags
     public boolean isPrimaryGroupMessage;
     public boolean hasValidGroupId() {
+        // Before/After is ONE bubble (two photos, one row): never an
+        // album member, even if a stale local grouped_id survives from
+        // the two-photo selection that created it. Grouping it made
+        // album tiles / empty ghost bubbles around the pair.
+        if (messageOwner != null && messageOwner.params != null
+                && "1".equals(messageOwner.params.get("before_after"))) {
+            return false;
+        }
         return getGroupId() != 0 && (photoThumbs != null && !photoThumbs.isEmpty() || type == TYPE_VIDEO || type == TYPE_PHOTO || isMusic() || isDocument());
     }
     public boolean hasValidGroupIdFast() {
+        if (messageOwner != null && messageOwner.params != null
+                && "1".equals(messageOwner.params.get("before_after"))) {
+            return false;
+        }
         return getGroupId() != 0 && (photoThumbs != null && !photoThumbs.isEmpty() || type == TYPE_VIDEO || type == TYPE_PHOTO || type == TYPE_MUSIC || type == TYPE_FILE);
     }
 
@@ -14000,3 +14012,4 @@ public class MessageObject {
         return total;
     }
 }
+

@@ -43,6 +43,7 @@ public final class FlashWallet {
     private static final long[] feeMinNano = new long[4];
     private static final long[] minTransferNano = new long[4];
     private static final long[] lastRefreshAt = new long[4];
+    private static final boolean[] refreshInFlight = new boolean[4];
     // Manual-retry idempotency: after a deadline/transport failure the
     // transfer may already have landed server-side. The same
     // recipient+amount+comment retry reuses the SAME idempotency key
@@ -218,6 +219,18 @@ public final class FlashWallet {
     /** wallet_me refresh (retryable + deadline in the client). */
     public static void refresh(int account, Runnable done) {
         int s = slot(account);
+        // Coalesce: startup + network-restored + realtime wallet
+        // events each fired wallet_me (20k+ calls server-side).
+        // Background refreshes (done == null) reuse a <20 s old
+        // answer and never stack; explicit callers always run.
+        synchronized (FlashWallet.class) {
+            if (done == null && (refreshInFlight[s]
+                    || System.currentTimeMillis() - lastRefreshAt[s]
+                            < 20_000)) {
+                return;
+            }
+            refreshInFlight[s] = true;
+        }
         try {
             FlashSupabaseClient.withAccount(s, () ->
                     FlashBridge.clientFor(s).rpc("wallet_me",
@@ -237,6 +250,7 @@ public final class FlashWallet {
                                                     rows.optString(0));
                                         } catch (Exception ignored) {}
                                     }
+                                    refreshInFlight[s] = false;
                                     rememberMe(s, me);
                                     FileLog.d("FlashWallet wallet_me ok"
                                             + " account=" + s
@@ -248,6 +262,7 @@ public final class FlashWallet {
                                 }
                                 @Override public void onError(int code,
                                                               String msg) {
+                                    refreshInFlight[s] = false;
                                     FileLog.e("FlashWallet wallet_me"
                                             + " failed account=" + s
                                             + " http=" + code);
@@ -757,3 +772,4 @@ public final class FlashWallet {
         return "WALLET_TRANSFER_FAILED";
     }
 }
+

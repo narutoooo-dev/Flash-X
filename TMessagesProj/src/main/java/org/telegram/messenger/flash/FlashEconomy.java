@@ -76,38 +76,47 @@ public final class FlashEconomy {
                 // Admin Stars prices always show in the original
                 // screen; checkout itself is gated by the provider
                 // (Vodafone Cash wallet set in Admin / Kashier).
-                {
-                    for (int i = 0; i < plans.length(); i++) {
-                        JSONObject plan = plans.optJSONObject(i);
-                        if (plan == null) continue;
-                        TL_stars.TL_starsTopupOption option =
-                                new TL_stars.TL_starsTopupOption();
-                        option.stars = plan.optLong("stars_amount", 0);
-                        option.currency = plan.optString("currency", "EGP");
-                        option.amount = plan.optLong("amount_minor", 0);
-                        options.objects.add(option);
-                    }
+                for (int i = 0; i < plans.length(); i++) {
+                    JSONObject plan = plans.optJSONObject(i);
+                    if (plan == null) continue;
+                    long stars = plan.optLong("stars_amount", 0);
+                    long amount = plan.optLong("amount_minor", 0);
+                    if (stars <= 0 || amount <= 0) continue;
+                    TL_stars.TL_starsTopupOption option =
+                            new TL_stars.TL_starsTopupOption();
+                    option.stars = stars;
+                    option.currency = plan.optString("currency", "EGP");
+                    option.amount = amount;
+                    option.extended = options.objects.size() >= 3;
+                    options.objects.add(option);
                 }
                 FlashBridge.ok(cb, options);
             });
             return true;
         }
         if (request instanceof TL_stars.TL_payments_getStarsGiftOptions) {
+            // Packages/prices come from Admin config (payment_plans)
+            // and load whether or not a checkout provider is enabled;
+            // checkout itself stays gated in paymentForm below. This
+            // used to return an empty vector unless `configured`, so
+            // the original Gift Stars sheet skeleton never loaded.
             paymentPlans("stars", (configured, provider, plans) -> {
                 org.telegram.tgnet.Vector<TL_stars.TL_starsGiftOption> options =
                         new org.telegram.tgnet.Vector<>(
                                 TL_stars.TL_starsGiftOption::TLdeserialize);
-                if (configured) {
-                    for (int i = 0; i < plans.length(); i++) {
-                        JSONObject plan = plans.optJSONObject(i);
-                        if (plan == null) continue;
-                        TL_stars.TL_starsGiftOption option =
-                                new TL_stars.TL_starsGiftOption();
-                        option.stars = plan.optLong("stars_amount", 0);
-                        option.currency = plan.optString("currency", "EGP");
-                        option.amount = plan.optLong("amount_minor", 0);
-                        options.objects.add(option);
-                    }
+                for (int i = 0; i < plans.length(); i++) {
+                    JSONObject plan = plans.optJSONObject(i);
+                    if (plan == null) continue;
+                    long stars = plan.optLong("stars_amount", 0);
+                    long amount = plan.optLong("amount_minor", 0);
+                    if (stars <= 0 || amount <= 0) continue;
+                    TL_stars.TL_starsGiftOption option =
+                            new TL_stars.TL_starsGiftOption();
+                    option.stars = stars;
+                    option.currency = plan.optString("currency", "EGP");
+                    option.amount = amount;
+                    option.extended = options.objects.size() >= 3;
+                    options.objects.add(option);
                 }
                 FlashBridge.ok(cb, options);
             });
@@ -153,7 +162,7 @@ public final class FlashEconomy {
         if (request instanceof TLRPC.TL_payments_sendPaymentForm) {
             // Card data never goes through our server and a purchase is
             // never faked: activation is webhook-only after hosted checkout.
-            FlashBridge.err(cb, 403, "PAYMENT_NOT_CONFIGURED");
+            FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
             return true;
         }
         if (request instanceof TL_stars.getStarGifts) {
@@ -232,15 +241,27 @@ public final class FlashEconomy {
             return true;
         }
         if (request instanceof TL_stars.getStarGiftCollections) {
-            // No gift collections on our server yet: honest empty list.
-            FlashBridge.ok(cb, new TL_stars.TL_starGiftCollections());
+            giftCollections((TL_stars.getStarGiftCollections) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.createStarGiftCollection
-                || request instanceof TL_stars.updateStarGiftCollection
-                || request instanceof TL_stars.deleteStarGiftCollection
-                || request instanceof TL_stars.reorderStarGiftCollections) {
-            FlashBridge.err(cb, 403, "GIFT_COLLECTIONS_UNAVAILABLE");
+        if (request instanceof TL_stars.createStarGiftCollection) {
+            createGiftCollection(
+                    (TL_stars.createStarGiftCollection) request, cb);
+            return true;
+        }
+        if (request instanceof TL_stars.updateStarGiftCollection) {
+            updateGiftCollection(
+                    (TL_stars.updateStarGiftCollection) request, cb);
+            return true;
+        }
+        if (request instanceof TL_stars.deleteStarGiftCollection) {
+            deleteGiftCollection(
+                    (TL_stars.deleteStarGiftCollection) request, cb);
+            return true;
+        }
+        if (request instanceof TL_stars.reorderStarGiftCollections) {
+            reorderGiftCollections(
+                    (TL_stars.reorderStarGiftCollections) request, cb);
             return true;
         }
         if (request instanceof TL_stars.getCraftStarGifts) {
@@ -1160,6 +1181,98 @@ public final class FlashEconomy {
 
     private static void savedStarGifts(TL_stars.getSavedStarGifts req,
                                        RequestDelegate cb) {
+        // Collection memberships first (one indexed RPC): they fill
+        // SavedStarGift.collection_id (original menu checkmarks) and,
+        // for a collection tab (flags 64 + collection_id), the exact
+        // ordered ownership ids of that tab. Failure is non-fatal
+        // for the all-gifts tab; a collection tab then honestly
+        // shows empty instead of every gift.
+        String[] peer0 = giftPeer(req == null ? null : req.peer);
+        boolean collectionTab = req != null && (req.flags & 64) != 0
+                && req.collection_id != 0;
+        try {
+            JSONObject args = collectionPeerArgs(peer0);
+            FlashBridge.client().rpc(
+                    "flash_gift_collection_memberships", args,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            java.util.HashMap<String,
+                                    ArrayList<Integer>> memberships =
+                                    new java.util.HashMap<>();
+                            for (int i = 0; i < rows.length(); i++) {
+                                JSONObject row = rows.optJSONObject(i);
+                                if (row == null) continue;
+                                String own = row.optString(
+                                        "ownership_id", "");
+                                if (own.isEmpty()) continue;
+                                ArrayList<Integer> ids = memberships.get(own);
+                                if (ids == null) {
+                                    ids = new ArrayList<>();
+                                    memberships.put(own, ids);
+                                }
+                                ids.add(row.optInt("collection_id", 0));
+                            }
+                            if (!collectionTab) {
+                                savedStarGiftsInner(req, cb,
+                                        memberships, null);
+                                return;
+                            }
+                            try {
+                                JSONObject itemArgs =
+                                        collectionPeerArgs(peer0);
+                                itemArgs.put("p_collection_id",
+                                        req.collection_id);
+                                FlashBridge.client().rpc(
+                                        "flash_gift_collection_items",
+                                        itemArgs,
+                                        new FlashSupabaseClient
+                                                .Callback<JSONArray>() {
+                                            @Override public void
+                                            onSuccess(JSONArray ids) {
+                                                ArrayList<String> order =
+                                                        new ArrayList<>();
+                                                for (int i = 0;
+                                                     i < ids.length();
+                                                     i++) {
+                                                    String id = ids
+                                                            .optString(i, "");
+                                                    if (!id.isEmpty()) {
+                                                        order.add(id);
+                                                    }
+                                                }
+                                                savedStarGiftsInner(req, cb,
+                                                        memberships, order);
+                                            }
+                                            @Override public void
+                                            onError(int code, String msg) {
+                                                FlashBridge.err(cb, 400,
+                                                        giftError(msg));
+                                            }
+                                        });
+                            } catch (Exception e) {
+                                FlashBridge.err(cb, 400,
+                                        "STARGIFT_COLLECTION_NOT_FOUND");
+                            }
+                        }
+                        @Override public void onError(int code, String msg) {
+                            if (collectionTab) {
+                                FlashBridge.err(cb, 400, giftError(msg));
+                            } else {
+                                savedStarGiftsInner(req, cb,
+                                        new java.util.HashMap<>(), null);
+                            }
+                        }
+                    });
+        } catch (Exception e) {
+            savedStarGiftsInner(req, cb, new java.util.HashMap<>(),
+                    collectionTab ? new ArrayList<>() : null);
+        }
+    }
+
+    private static void savedStarGiftsInner(
+            TL_stars.getSavedStarGifts req, RequestDelegate cb,
+            java.util.HashMap<String, ArrayList<Integer>> memberships,
+            ArrayList<String> collectionOrder) {
         String me = FlashBridge.client().getUserId();
         String[] peer = giftPeer(req == null ? null : req.peer);
         boolean chatPeer = peer[1] != null;
@@ -1224,7 +1337,23 @@ public final class FlashEconomy {
                             JSONObject row = rows.optJSONObject(i);
                             if (row == null
                                     || savedGiftExcluded(req, row)) continue;
-                            res.gifts.add(toSavedGift(row));
+                            String ownershipId = row.optString("id", "");
+                            if (collectionOrder != null
+                                    && !collectionOrder
+                                            .contains(ownershipId)) {
+                                continue;
+                            }
+                            TL_stars.TL_savedStarGift savedGift =
+                                    toSavedGift(row);
+                            ArrayList<Integer> collectionIds =
+                                    memberships.get(ownershipId);
+                            if (collectionIds != null
+                                    && !collectionIds.isEmpty()) {
+                                savedGift.collection_id
+                                        .addAll(collectionIds);
+                                savedGift.flags |= 1 << 15;
+                            }
+                            res.gifts.add(savedGift);
                             String from = row.optString(
                                     "acquired_from", "");
                             if (!from.isEmpty() && !"null".equals(from)
@@ -1233,7 +1362,16 @@ public final class FlashEconomy {
                                 userIds.add(from);
                             }
                         }
-                        if (req != null && req.sort_by_value) {
+                        if (collectionOrder != null) {
+                            java.util.Collections.sort(res.gifts,
+                                    (a, b) -> Integer.compare(
+                                            collectionOrder.indexOf(
+                                                    FlashBridge.uuidForLong(
+                                                            a.saved_id)),
+                                            collectionOrder.indexOf(
+                                                    FlashBridge.uuidForLong(
+                                                            b.saved_id))));
+                        } else if (req != null && req.sort_by_value) {
                             java.util.Collections.sort(res.gifts,
                                     (a, b) -> Long.compare(
                                             giftValue(b), giftValue(a)));
@@ -2126,7 +2264,221 @@ public final class FlashEconomy {
                 || m.contains("craft_duplicate")) {
             return "STARGIFT_CRAFT_UNAVAILABLE";
         }
+        if (m.contains("collection_title_invalid")) {
+            return "STARGIFT_COLLECTION_TITLE_INVALID";
+        }
+        if (m.contains("collection_gifts_limit")) {
+            return "STARGIFT_COLLECTION_GIFTS_LIMIT";
+        }
+        if (m.contains("collection_limit")) {
+            return "STARGIFT_COLLECTION_LIMIT";
+        }
+        if (m.contains("collection_gift_not_owned")) {
+            return "STARGIFT_COLLECTION_GIFT_NOT_OWNED";
+        }
+        if (m.contains("collection_not_found")) {
+            return "STARGIFT_COLLECTION_NOT_FOUND";
+        }
+        if (m.contains("collection_forbidden")) {
+            return "STARGIFT_COLLECTION_FORBIDDEN";
+        }
         return "GIFT_ACTION_FAILED";
+    }
+
+    // ---------- Gift collections (original profile tabs) ----------
+    // Server: gift_collections/gift_collection_items + flash_gift_*
+    // RPCs (migration 202612270002), Admin limits in app_limits
+    // (gift_collections_count / gift_collection_gifts_count /
+    // gift_collection_title_chars). This was a stub returning an
+    // empty list and 403 GIFT_COLLECTIONS_UNAVAILABLE, which the
+    // original Create screen showed as generic "An error occurred."
+    // and no collection was ever created (2026-12-27 video).
+
+    private static JSONObject collectionPeerArgs(String[] peer)
+            throws Exception {
+        JSONObject args = new JSONObject();
+        args.put("p_owner", peer[1] != null ? JSONObject.NULL : peer[0]);
+        args.put("p_owner_chat",
+                peer[1] != null ? peer[1] : JSONObject.NULL);
+        return args;
+    }
+
+    private static TL_stars.TL_starGiftCollection toCollection(
+            JSONObject row) {
+        TL_stars.TL_starGiftCollection collection =
+                new TL_stars.TL_starGiftCollection();
+        collection.collection_id = row.optInt("collection_id", 0);
+        collection.title = row.optString("title", "");
+        collection.gifts_count = row.optInt("gifts_count", 0);
+        JSONObject icon = row.optJSONObject("icon");
+        if (icon != null) {
+            collection.icon = giftDocument(icon);
+            collection.flags |= 1;
+        }
+        // Hash moves whenever title/count/order/icon move, so the
+        // original not-modified check never serves a stale tab.
+        long hash = collection.collection_id;
+        hash = hash * 31 + collection.title.hashCode();
+        hash = hash * 31 + collection.gifts_count;
+        hash = hash * 31 + row.optInt("sort_order", 0);
+        hash = hash * 31 + (icon == null ? 0
+                : icon.optString("slug", "").hashCode());
+        collection.hash = hash;
+        return collection;
+    }
+
+    private static void giftCollections(
+            TL_stars.getStarGiftCollections req, RequestDelegate cb) {
+        try {
+            String[] peer = giftPeer(req.peer);
+            FlashBridge.client().rpc("flash_gift_collections",
+                    collectionPeerArgs(peer),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            TL_stars.TL_starGiftCollections res =
+                                    new TL_stars.TL_starGiftCollections();
+                            for (int i = 0; i < rows.length(); i++) {
+                                JSONObject row = rows.optJSONObject(i);
+                                if (row != null) {
+                                    res.collections.add(
+                                            toCollection(row));
+                                }
+                            }
+                            FlashBridge.ok(cb, res);
+                        }
+                        @Override public void onError(int code, String msg) {
+                            FlashBridge.err(cb, 400, giftError(msg));
+                        }
+                    });
+        } catch (Exception e) {
+            FlashBridge.err(cb, 400, "STARGIFT_COLLECTION_NOT_FOUND");
+        }
+    }
+
+    private static JSONArray uuidArray(ArrayList<String> uuids) {
+        JSONArray array = new JSONArray();
+        for (String uuid : uuids) array.put(uuid);
+        return array;
+    }
+
+    private static void collectionRpc(String fn, JSONObject args,
+                                      RequestDelegate cb) {
+        FlashBridge.client().rpc(fn, args,
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        // jsonb object RPC: wrapped as [object] by
+                        // the client; unwrap() would return the
+                        // nested icon object instead.
+                        JSONObject row = rows.length() > 0
+                                ? rows.optJSONObject(0) : null;
+                        if (row == null) {
+                            FlashBridge.err(cb, 400,
+                                    "STARGIFT_COLLECTION_NOT_FOUND");
+                            return;
+                        }
+                        FlashBridge.ok(cb, toCollection(row));
+                    }
+                    @Override public void onError(int code, String msg) {
+                        FlashBridge.err(cb, 400, giftError(msg));
+                    }
+                });
+    }
+
+    private static void createGiftCollection(
+            TL_stars.createStarGiftCollection req, RequestDelegate cb) {
+        String[] peer = giftPeer(req.peer);
+        ArrayList<String> ownerships = new ArrayList<>();
+        resolveOwnerships(req.stargift, 0, ownerships, () -> {
+            try {
+                JSONObject args = collectionPeerArgs(peer);
+                args.remove("p_owner");
+                args.put("p_title", req.title == null ? "" : req.title);
+                args.put("p_ownerships", uuidArray(ownerships));
+                collectionRpc("flash_gift_collection_create", args, cb);
+            } catch (Exception e) {
+                FlashBridge.err(cb, 400,
+                        "STARGIFT_COLLECTION_TITLE_INVALID");
+            }
+        });
+    }
+
+    private static void updateGiftCollection(
+            TL_stars.updateStarGiftCollection req, RequestDelegate cb) {
+        String[] peer = giftPeer(req.peer);
+        ArrayList<String> add = new ArrayList<>();
+        ArrayList<String> delete = new ArrayList<>();
+        ArrayList<String> order = new ArrayList<>();
+        // flags: 1 title, 2 delete_stargift, 4 add_stargift,
+        // 8 order (original TL updateStarGiftCollection).
+        resolveOwnerships((req.flags & 4) != 0 ? req.add_stargift : null,
+                0, add, () -> resolveOwnerships(
+                (req.flags & 2) != 0 ? req.delete_stargift : null,
+                0, delete, () -> resolveOwnerships(
+                (req.flags & 8) != 0 ? req.order : null,
+                0, order, () -> {
+                    try {
+                        JSONObject args = collectionPeerArgs(peer);
+                        args.remove("p_owner");
+                        args.put("p_collection_id", req.collection_id);
+                        args.put("p_title", (req.flags & 1) != 0
+                                ? (req.title == null ? "" : req.title)
+                                : JSONObject.NULL);
+                        args.put("p_add", uuidArray(add));
+                        args.put("p_delete", uuidArray(delete));
+                        args.put("p_order", uuidArray(order));
+                        collectionRpc("flash_gift_collection_update",
+                                args, cb);
+                    } catch (Exception e) {
+                        FlashBridge.err(cb, 400,
+                                "STARGIFT_COLLECTION_NOT_FOUND");
+                    }
+                })));
+    }
+
+    private static void deleteGiftCollection(
+            TL_stars.deleteStarGiftCollection req, RequestDelegate cb) {
+        try {
+            String[] peer = giftPeer(req.peer);
+            JSONObject args = collectionPeerArgs(peer);
+            args.remove("p_owner");
+            args.put("p_collection_id", req.collection_id);
+            FlashBridge.client().rpc("flash_gift_collection_delete", args,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        }
+                        @Override public void onError(int code, String msg) {
+                            FlashBridge.err(cb, 400, giftError(msg));
+                        }
+                    });
+        } catch (Exception e) {
+            FlashBridge.err(cb, 400, "STARGIFT_COLLECTION_NOT_FOUND");
+        }
+    }
+
+    private static void reorderGiftCollections(
+            TL_stars.reorderStarGiftCollections req, RequestDelegate cb) {
+        try {
+            String[] peer = giftPeer(req.peer);
+            JSONObject args = collectionPeerArgs(peer);
+            args.remove("p_owner");
+            JSONArray order = new JSONArray();
+            for (Integer id : req.order) {
+                if (id != null) order.put(id.intValue());
+            }
+            args.put("p_order", order);
+            FlashBridge.client().rpc("flash_gift_collections_reorder",
+                    args, new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        }
+                        @Override public void onError(int code, String msg) {
+                            FlashBridge.err(cb, 400, giftError(msg));
+                        }
+                    });
+        } catch (Exception e) {
+            FlashBridge.err(cb, 400, "STARGIFT_COLLECTION_NOT_FOUND");
+        }
     }
 
 
@@ -2406,7 +2758,7 @@ public final class FlashEconomy {
                     .stargift;
             upgrade = false;
         } else {
-            FlashBridge.err(cb, 403, "PAYMENT_NOT_CONFIGURED");
+            FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
             return;
         }
         resolveOwnership(input, own -> {
@@ -2656,7 +3008,7 @@ public final class FlashEconomy {
             } else {
                 // Stars top-up / premium gift-code invoices are real-money
                 // purchases: never faked, webhook activation only (v22).
-                FlashBridge.err(cb, 403, "PAYMENT_NOT_CONFIGURED");
+                FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
             }
         } catch (Exception e) {
             FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -2746,7 +3098,7 @@ public final class FlashEconomy {
                 && ((TLRPC.TL_inputInvoiceStars) req.invoice).purpose
                         instanceof TLRPC.TL_inputStorePaymentStarsGiveaway) {
             // Stars-prize giveaways deferred (Premium only in v1).
-            FlashBridge.err(cb, 403, "PAYMENT_NOT_CONFIGURED");
+            FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
             return;
         }
         if (req.invoice instanceof TLRPC.TL_inputInvoiceStarGift) {
@@ -2804,7 +3156,7 @@ public final class FlashEconomy {
             }
         }
         if (kind == null) {
-            FlashBridge.err(cb, 403, "PAYMENT_NOT_CONFIGURED");
+            FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
             return;
         }
         final String planKind = kind;
@@ -2813,7 +3165,7 @@ public final class FlashEconomy {
         final String wantRecipient = recipient;
         paymentPlans(planKind, (configured, provider, plans) -> {
             if (!configured || provider == null) {
-                FlashBridge.err(cb, 403, "PAYMENT_NOT_CONFIGURED");
+                FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
                 return;
             }
             JSONObject plan = null;
@@ -2832,7 +3184,7 @@ public final class FlashEconomy {
                 break;
             }
             if (plan == null) {
-                FlashBridge.err(cb, 400, "PAYMENT_PLAN_UNAVAILABLE");
+                FlashBridge.err(cb, 400, "هذه الباقة لم تعد متاحة. أعد فتح الشاشة واختر باقة أخرى.");
                 return;
             }
             startCheckout(plan, provider, wantRecipient, cb);
@@ -2865,7 +3217,7 @@ public final class FlashEconomy {
                                 String instructions = result.optString(
                                         "manual_instructions", "");
                                 FlashBridge.err(cb, 403, instructions.isEmpty()
-                                        ? "PAYMENT_MANUAL_PENDING"
+                                        ? "طلبك قيد المراجعة. سيُفعَّل بعد اعتماد الإدارة للتحويل."
                                         : instructions);
                                 return;
                             }
@@ -2888,12 +3240,12 @@ public final class FlashEconomy {
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, code == 503 ? 403 : 500,
-                                    code == 503 ? "PAYMENT_NOT_CONFIGURED"
-                                            : "PAYMENT_CHECKOUT_FAILED");
+                                    code == 503 ? "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم."
+                                            : "تعذّر بدء عملية الدفع الآن. تحقّق من الاتصال ثم حاول مرة أخرى.");
                         }
                     });
         } catch (Exception e) {
-            FlashBridge.err(cb, 500, "PAYMENT_CHECKOUT_FAILED");
+            FlashBridge.err(cb, 500, "تعذّر بدء عملية الدفع الآن. تحقّق من الاتصال ثم حاول مرة أخرى.");
         }
     }
 
@@ -2922,14 +3274,14 @@ public final class FlashEconomy {
                             JSONObject order = unwrap(rows);
                             if (order == null) {
                                 FlashBridge.err(cb, 500,
-                                        "PAYMENT_CHECKOUT_FAILED");
+                                        "تعذّر بدء عملية الدفع الآن. تحقّق من الاتصال ثم حاول مرة أخرى.");
                                 return;
                             }
                             String wallet = order.optString(
                                     "wallet_number", "");
                             if (wallet.isEmpty()) {
                                 FlashBridge.err(cb, 403,
-                                        "PAYMENT_NOT_CONFIGURED");
+                                        "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
                                 return;
                             }
                             String amount = String.format(
@@ -2988,12 +3340,12 @@ public final class FlashEconomy {
                                             "wallet_not_set") ? 403 : 500,
                                     msg != null && msg.contains(
                                             "wallet_not_set")
-                                            ? "PAYMENT_NOT_CONFIGURED"
-                                            : "PAYMENT_CHECKOUT_FAILED");
+                                            ? "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم."
+                                            : "تعذّر بدء عملية الدفع الآن. تحقّق من الاتصال ثم حاول مرة أخرى.");
                         }
                     });
         } catch (Exception e) {
-            FlashBridge.err(cb, 500, "PAYMENT_CHECKOUT_FAILED");
+            FlashBridge.err(cb, 500, "تعذّر بدء عملية الدفع الآن. تحقّق من الاتصال ثم حاول مرة أخرى.");
         }
     }
 
@@ -4089,3 +4441,4 @@ public final class FlashEconomy {
     }
 
 }
+

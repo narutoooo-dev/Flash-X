@@ -4844,7 +4844,24 @@ public class LocaleController {
             return rebrandAppName(value);
         }
 
-        return rebrandAppName(localizationInternal.getByResName(fallback));
+        value = localizationInternal.getByResName(fallback);
+        if (value != null) {
+            return rebrandAppName(value);
+        }
+
+        // Flash X strings that live in res/values*/flash_*.xml (e.g.
+        // BeforeAfterAttach/Before/After) are real Android resources
+        // but are not part of the generated localization assets, which
+        // only carry strings.xml. Without this fallback they rendered
+        // as LOC_ERR:null in the attach menu and on the bubble labels.
+        // The app locale is applied to the resources configuration in
+        // applyLanguage, so this honours EN/AR like every other string.
+        if (context != null && stringRes != 0) {
+            try {
+                return rebrandAppName(context.getString(stringRes));
+            } catch (Exception ignored) {}
+        }
+        return null;
     }
 
 
@@ -4890,4 +4907,5 @@ public class LocaleController {
         }
     }
 }
+
 

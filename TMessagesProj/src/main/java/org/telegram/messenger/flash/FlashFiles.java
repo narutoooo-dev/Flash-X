@@ -280,8 +280,22 @@ public final class FlashFiles {
         String path = media.optString("path");
         String mime = media.optString("mime", "image/jpeg");
         long size = media.optLong("size_bytes", 0);
-        int width = Math.max(1, media.optInt("width", 720));
-        int height = Math.max(1, media.optInt("height", 720));
+        int width = media.optInt("width", 0);
+        int height = media.optInt("height", 0);
+        // Uploaded photos stored width/height 0 (no document
+        // attributes on TL_inputMediaUploadedPhoto). Clamping each
+        // side to 1 made a 1x1 photo size: the original cell then
+        // measured a huge square/tall-narrow bubble and album layout
+        // used a bogus aspect ratio. Unknown dims are a square
+        // placeholder until the real bitmap loads, never 1px.
+        if (width <= 1 && height <= 1) {
+            width = 720;
+            height = 720;
+        } else if (width <= 1) {
+            width = height;
+        } else if (height <= 1) {
+            height = width;
+        }
         TLRPC.TL_photo photo = new TLRPC.TL_photo();
         photo.id = stableId(bucket + "/" + path);
         photo.access_hash = photo.id;

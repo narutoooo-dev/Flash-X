@@ -1130,6 +1130,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private String beforeAfterKey;
     private float beforeAfterFraction = 0.5f;
     private boolean beforeAfterDragging;
+    private ValueAnimator beforeAfterSpringAnimator;
     private final Paint beforeAfterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint beforeAfterTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private ColorMatrixColorFilter fancyBlurFilter;
@@ -3351,6 +3352,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private void setupBeforeAfter(MessageObject messageObject) {
+        if (beforeAfterSpringAnimator != null) {
+            beforeAfterSpringAnimator.cancel();
+            beforeAfterSpringAnimator = null;
+        }
         beforeAfterActive = false;
         beforeAfterDragging = false;
         beforeAfterFraction = 0.5f;
@@ -3359,8 +3364,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 || messageObject.messageOwner.params == null
                 || !"1".equals(messageObject.messageOwner.params
                         .get("before_after"))) {
+            // Recycled cell: drop the previous pair's image entirely
+            // so it can never bleed over this bubble (wallpaper/ghost
+            // photo behind empty bubbles in channels).
+            beforeAfterImage.setImageBitmap((android.graphics.Bitmap) null);
+            beforeAfterImage.setVisible(false, false);
             return;
         }
+        beforeAfterImage.setCurrentAccount(currentAccount);
         String after = messageObject.messageOwner.params
                 .get("before_after_after");
         String localPath = messageObject.messageOwner.params
@@ -3373,6 +3384,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         .FlashFiles.photo(json);
                 if (photo == null || photo.sizes.isEmpty()) return;
                 TLRPC.PhotoSize size = photo.sizes.get(0);
+                for (TLRPC.PhotoSize candidate : photo.sizes) {
+                    if (candidate != null && candidate.w > size.w) {
+                        size = candidate;
+                    }
+                }
                 beforeAfterImage.setImage(
                         ImageLocation.getForPhoto(size, photo),
                         AndroidUtilities.getPhotoSize() + "_"
@@ -3400,6 +3416,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 && currentMessageObject != null
                 && currentMessageObject.type == MessageObject.TYPE_PHOTO
                 && photoImage.getVisible()
+                && photoImage.getImageWidth() > dp(40)
+                && photoImage.getImageHeight() > dp(40)
                 && !(currentMessageObject.hasMediaSpoilers()
                         && !currentMessageObject.isMediaSpoilersRevealed);
     }
@@ -3416,9 +3434,16 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         beforeAfterImage.setRoundRadius(photoImage.getRoundRadius());
         beforeAfterImage.setVisible(photoImage.getVisible(), false);
         canvas.save();
+        // Hard clip to the original photo bubble rect: the after
+        // photo, divider and labels can never paint outside it
+        // (full-screen photo / wallpaper bleed), whatever the
+        // image receiver's own coords do during recycling.
+        canvas.clipRect(x, y, x + w, y + h);
         canvas.clipRect(divider, y, x + w, y + h);
         beforeAfterImage.draw(canvas);
         canvas.restore();
+        canvas.save();
+        canvas.clipRect(x, y, x + w, y + h);
         // Divider + handle
         beforeAfterPaint.setStyle(Paint.Style.FILL);
         beforeAfterPaint.setColor(0xFFFFFFFF);
@@ -3432,16 +3457,22 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         beforeAfterTextPaint.setTextAlign(Paint.Align.CENTER);
         canvas.drawText("\u2039 \u203a", divider,
                 y + h / 2f + dp(5), beforeAfterTextPaint);
-        // Labels: before (left) / after (right), Fusha, inside bubble
-        beforeAfterTextPaint.setTextSize(dp(12));
-        drawBeforeAfterLabel(canvas, getString(R.string.BeforeAfterBefore),
-                x + dp(8), y + dp(8), true);
-        drawBeforeAfterLabel(canvas, getString(R.string.BeforeAfterAfter),
-                x + w - dp(8), y + dp(8), false);
+        // Labels: before (left) / after (right), Fusha, inside bubble.
+        // On a narrow bubble the two pills would collide/overflow:
+        // skip them, the divider handle still reads as a slider.
+        if (w >= dp(150)) {
+            beforeAfterTextPaint.setTextSize(dp(12));
+            drawBeforeAfterLabel(canvas, getString(R.string.BeforeAfterBefore),
+                    x + dp(8), y + dp(8), true);
+            drawBeforeAfterLabel(canvas, getString(R.string.BeforeAfterAfter),
+                    x + w - dp(8), y + dp(8), false);
+        }
+        canvas.restore();
     }
 
     private void drawBeforeAfterLabel(Canvas canvas, String text,
             float edgeX, float top, boolean left) {
+        if (text == null || text.startsWith("LOC_ERR")) return;
         float textW = beforeAfterTextPaint.measureText(text);
         float pad = dp(7);
         float boxW = textW + pad * 2;
@@ -3474,6 +3505,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             // original open-photo, long-press and swipe-to-reply.
             if (Math.abs(x - divider) <= dp(28)
                     && y >= imgY && y <= imgY + imgH) {
+                if (beforeAfterSpringAnimator != null) {
+                    beforeAfterSpringAnimator.cancel();
+                    beforeAfterSpringAnimator = null;
+                }
                 beforeAfterDragging = true;
                 disallowLongPress = true;
                 cancelCheckLongPress();
@@ -3504,6 +3539,22 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (getParent() != null) {
                 getParent().requestDisallowInterceptTouchEvent(false);
             }
+            // Naruto: after dragging the divider to a side and
+            // releasing, it springs back to the centre of the
+            // two photos.
+            if (beforeAfterSpringAnimator != null) {
+                beforeAfterSpringAnimator.cancel();
+            }
+            beforeAfterSpringAnimator = ValueAnimator.ofFloat(
+                    beforeAfterFraction, 0.5f);
+            beforeAfterSpringAnimator.setDuration(320);
+            beforeAfterSpringAnimator.setInterpolator(
+                    new android.view.animation.OvershootInterpolator(1.4f));
+            beforeAfterSpringAnimator.addUpdateListener(animation -> {
+                beforeAfterFraction = (float) animation.getAnimatedValue();
+                invalidate();
+            });
+            beforeAfterSpringAnimator.start();
             invalidate();
             return true;
         }

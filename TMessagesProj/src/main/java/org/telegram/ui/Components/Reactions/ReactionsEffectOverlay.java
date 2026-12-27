@@ -622,12 +622,31 @@ public class ReactionsEffectOverlay {
         }
         if (availableReaction != null || visibleReaction.documentId != 0) {
             if (availableReaction != null && !ReactionsUtils.hasAnimation(availableReaction)) {
-                // Standard reaction: no effect animation on our
-                // server; show the bundled standard emoji itself.
+                // Standard reaction: no effect animation document on
+                // our server. The bundled emoji pops (container scale
+                // below) and bursts with the ORIGINAL custom-emoji
+                // particle effect, so heart/fire/etc. get the big
+                // animated effect instead of a static bitmap. Without
+                // this the tap looked dead next to original Telegram.
                 emojiImageView.getImageReceiver().setImageBitmap(
                         org.telegram.messenger.Emoji.getEmojiDrawable(visibleReaction.emojicon));
                 emojiStaticImageView.getImageReceiver().setImageBitmap(
                         org.telegram.messenger.Emoji.getEmojiDrawable(visibleReaction.emojicon));
+                if (animationType == LONG_ANIMATION
+                        || animationType == SHORT_ANIMATION) {
+                    AnimatedEmojiDrawable standard =
+                            new AnimatedEmojiDrawable(
+                                    AnimatedEmojiDrawable
+                                            .CACHE_TYPE_STANDARD_EMOJI,
+                                    currentAccount);
+                    standard.setupEmojiThumb(visibleReaction.emojicon);
+                    boolean longAnimation =
+                            animationType == LONG_ANIMATION;
+                    effectImageView.setAnimatedEmojiEffect(
+                            AnimatedEmojiEffect.createFrom(standard,
+                                    longAnimation, false));
+                    windowView.setClipChildren(false);
+                }
             } else if (availableReaction != null) {
                 if (animationType != ONLY_MOVE_ANIMATION) {
                     if ((animationType == SHORT_ANIMATION && LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_CHAT)) || animationType == LONG_ANIMATION)  {
@@ -987,3 +1006,4 @@ public class ReactionsEffectOverlay {
         float globalTranslationY;
     }
 }
+

@@ -327,6 +327,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     public void onResume() {
         super.onResume();
+        if (tabs != null && tabs[INDEX_PROFILE] != null) {
+            // Self photo/name may have landed (or changed) while the
+            // tabs were away; mainUserInfoChanged is not posted by
+            // every profile load path.
+            tabs[INDEX_PROFILE].updateUserAvatar(currentAccount);
+        }
         blur3_updateColors();
         checkContactsTabBadge();
         checkUnreadCount(true);
@@ -1053,6 +1059,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.notificationsCountUpdated || id == NotificationCenter.updateInterfaces) {
             checkUnreadCount(fragmentView != null && fragmentView.isAttachedToWindow());
+            if (id == NotificationCenter.updateInterfaces
+                    && tabs != null && tabs[INDEX_PROFILE] != null) {
+                tabs[INDEX_PROFILE].updateUserAvatar(currentAccount);
+            }
         } else if (id == NotificationCenter.appUpdateLoading) {
             if (updateLayout != null) {
                 updateLayout.updateFileProgress(null);
@@ -1473,3 +1483,4 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         keys.add(Theme.key_windowBackgroundWhite);
     }
 }
+

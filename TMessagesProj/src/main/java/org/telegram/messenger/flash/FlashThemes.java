@@ -660,15 +660,11 @@ final class FlashThemes {
             }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getSavedReactionTags) {
-            TLRPC.TL_messages_savedReactionsTags res =
-                    new TLRPC.TL_messages_savedReactionsTags();
-            res.hash = 0;
-            FlashBridge.ok(cb, res);
-            return true;
-        }
-        if (request instanceof TLRPC.TL_messages_updateSavedReactionTag
-                || request instanceof TLRPC.TL_messages_togglePaidReactionPrivacy) {
+        // getSavedReactionTags / updateSavedReactionTag are answered
+        // for real in FlashBridge.handleSavedTags (routed before
+        // FlashExtra); empty stubs here shadowed them whenever the
+        // routing order changed, so they are gone.
+        if (request instanceof TLRPC.TL_messages_togglePaidReactionPrivacy) {
             FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
             return true;
         }
@@ -706,8 +702,19 @@ final class FlashThemes {
                                         .Callback<JSONArray>() {
                                     @Override public void onSuccess(
                                             JSONArray rows) {
-                                        FlashBridge.ok(cb,
-                                                new TLRPC.TL_updates());
+                                        // Real state, not empty
+                                        // updates: the star chip/count
+                                        // used to depend on the
+                                        // realtime echo landing.
+                                        if (messageUuid != null) {
+                                            FlashBridge.reactionUpdate(
+                                                    chatUuid, messageUuid,
+                                                    peer, req.msg_id, cb);
+                                        } else {
+                                            FlashBridge.ok(cb,
+                                                    new TLRPC
+                                                            .TL_updates());
+                                        }
                                     }
                                     @Override public void onError(
                                             int code, String msg) {
@@ -784,17 +791,10 @@ final class FlashThemes {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getMessageReactionsList) {
-            TLRPC.TL_messages_messageReactionsList res =
-                    new TLRPC.TL_messages_messageReactionsList();
-            res.count = 0;
-            FlashBridge.ok(cb, res);
-            return true;
-        }
-        if (request instanceof TLRPC.TL_messages_getMessagesReactions) {
-            FlashBridge.ok(cb, new TLRPC.TL_updates());
-            return true;
-        }
+        // getMessageReactionsList / getMessagesReactions are answered
+        // for real in FlashBridge (routed before FlashExtra); the
+        // empty stubs that used to sit here made "who reacted" blank
+        // whenever they won the routing, so they are gone.
         return false;
     }
 
@@ -4435,6 +4435,43 @@ final class FlashThemes {
         });
     }
 
+    /**
+     * Persist the reactions the user just picked (original
+     * add_to_recent). Nothing ever wrote recent_reactions, so the
+     * long-press row reset to defaults on every restart and the
+     * in-memory MediaDataController list was overwritten by the
+     * empty server answer. Most-recent first, deduped, capped.
+     */
+    static void rememberRecentReactions(JSONArray picked) {
+        if (picked == null || picked.length() == 0) return;
+        mutateSettings(settings -> {
+            try {
+                JSONArray next = new JSONArray();
+                java.util.Set<String> seen = new HashSet<>();
+                for (int i = 0; i < picked.length(); i++) {
+                    String value = normalizeReaction(
+                            picked.optString(i, ""));
+                    if (!value.isEmpty() && seen.add(value)) {
+                        next.put(value);
+                    }
+                }
+                JSONArray old = settings.optJSONArray(
+                        "recent_reactions");
+                if (old != null) {
+                    for (int i = 0; i < old.length()
+                            && next.length() < 50; i++) {
+                        String value = normalizeReaction(
+                                old.optString(i, ""));
+                        if (!value.isEmpty() && seen.add(value)) {
+                            next.put(value);
+                        }
+                    }
+                }
+                settings.put("recent_reactions", next);
+            } catch (Exception ignored) {}
+        }, () -> {}, (response, error) -> {});
+    }
+
     private static void recentReactions(RequestDelegate cb) {
         getSettings(settings -> {
             TLRPC.TL_messages_reactions res = new TLRPC.TL_messages_reactions();
@@ -4460,21 +4497,32 @@ final class FlashThemes {
                     }
                 }
             }
-            // Default top reactions from our catalog when no recents.
+            // Original default top reactions when nothing is stored
+            // yet. The old list (star/crown/gem/rose) is not in the
+            // standard set: those taps were rejected server-side and
+            // the chip silently never landed.
             if (res.reactions.isEmpty()) {
-                for (String emoticon : new String[]{"❤", "⭐", "🔥", "👑",
-                        "💎", "⚡", "🏆", "🌹"}) {
+                for (String emoticon : new String[]{"❤", "👍", "👎",
+                        "🔥", "🥰", "👏", "😁", "🤔"}) {
                     TLRPC.TL_reactionEmoji reaction =
                             new TLRPC.TL_reactionEmoji();
                     reaction.emoticon = emoticon;
                     res.reactions.add(reaction);
                 }
             }
-            res.hash = res.reactions.size();
+            // Content hash, not size: a same-size different list was
+            // saved to prefs under the old hash and resurrected.
+            long hash = 0;
+            for (TLRPC.Reaction reaction : res.reactions) {
+                hash = hash * 31 + FlashBridge.storedKeyOf(reaction)
+                        .hashCode();
+            }
+            res.hash = hash;
             FlashBridge.ok(cb, res);
         });
     }
 }
+
 
 
 

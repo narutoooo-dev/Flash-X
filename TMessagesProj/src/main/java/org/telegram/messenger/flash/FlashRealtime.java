@@ -58,6 +58,12 @@ public final class FlashRealtime {
         client.ensureFreshSession();
         JSONArray changes = new JSONArray()
                 .put(change("messages", null))
+                // Reactions in chats whose per-chat topic was never
+                // joined (chat list only, second device, reopened
+                // app) never arrived, so chips/counts stayed stale
+                // until re-entering the chat. RLS (can_read_chat)
+                // scopes this to my chats, same as messages above.
+                .put(change("message_reactions", null))
                 .put(change("chat_members", "user_id=eq." + client.getUserId()))
                 .put(change("stories", null))
                 .put(change("user_presence", null));
@@ -131,3 +137,4 @@ public final class FlashRealtime {
                 .toString();
     }
 }
+

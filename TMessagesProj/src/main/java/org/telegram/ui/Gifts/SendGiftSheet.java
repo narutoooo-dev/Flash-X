@@ -212,6 +212,13 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
             int maxHeight = -1;
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                // The chat preview is one gift card over the chat
+                // wallpaper, never the whole sheet: cap it so a
+                // photo wallpaper (or a tall card measure) cannot
+                // fill the sheet behind the translucent card
+                // (2026-12-27 gift-to-self video).
+                heightMeasureSpec = MeasureSpec.makeMeasureSpec(
+                        dp(360), MeasureSpec.AT_MOST);
                 if (maxHeight != -1) {
                     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
                     if (getMeasuredHeight() < maxHeight) {
@@ -518,6 +525,12 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
             }
         });
 
+        // Opaque original sheet background: rows below the preview
+        // must never show the wallpaper/profile photo bleeding
+        // through the sheet.
+        recyclerListView.setBackgroundColor(
+                Theme.getColor(Theme.key_dialogBackground,
+                        resourcesProvider));
         layoutManager.setReverseLayout(reverseLayout = true);
         adapter.update(false);
         layoutManager.scrollToPositionWithOffset(adapter.getItemCount(), dp(200));
@@ -538,12 +551,12 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
                     top = Math.min(top, p.y);
                     bottom = Math.max(bottom, p.y + chatView.getMeasuredHeight());
                 }
-                if (ViewPositionWatcher.computeCoordinatesInParent(messageEdit, recyclerListView, p)) {
-                    top = Math.min(top, p.y);
-                    bottom = Math.max(bottom, p.y + messageEdit.getMeasuredHeight() + dp(12));
-                }
-
-                if (top < bottom && chatView.backgroundView != null) {
+                // Wallpaper stays inside the chat preview only. It
+                // used to extend over the message field too, and
+                // with a photo wallpaper that painted the photo
+                // across the sheet behind the translucent rows.
+                if (top < bottom && chatView.backgroundView != null
+                        && chatView.backgroundView.getHeight() > 0) {
                     final float s = (float) (bottom - top) / chatView.backgroundView.getHeight();
                     c.save();
                     // only within the chat preview: in landscape the scaled background is wider than the sheet
@@ -1052,3 +1065,4 @@ public class SendGiftSheet extends BottomSheetWithRecyclerListView implements No
         }
     }
 }
+

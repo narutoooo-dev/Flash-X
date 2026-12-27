@@ -3429,6 +3429,15 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                 if (!expanded && hidden > 0) {
                     items.add(ExpandView.Factory.asExpand(BUTTON_EXPAND, getString(expanded ? R.string.NotifyLessOptions : R.string.NotifyMoreOptions), !expanded).accent());
                 }
+            } else if (!StarsController.getInstance(currentAccount)
+                    .isGiftOptionsLoading()
+                    && StarsController.getInstance(currentAccount)
+                            .getGiftOptionsCached() != null) {
+                // Loaded but no packages (Admin deactivated them all):
+                // say so in the original sheet instead of flicker rows
+                // spinning forever. Reopening retries the load.
+                items.add(UItem.asHeader(
+                        "لا توجد باقات نجوم متاحة حاليًا. حاول مرة أخرى لاحقًا."));
             } else {
                 items.add(UItem.asFlicker(FlickerLoadingView.STAR_TIER));
                 items.add(UItem.asFlicker(FlickerLoadingView.STAR_TIER));
@@ -6104,3 +6113,4 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         return ssb;
     }
 }
+

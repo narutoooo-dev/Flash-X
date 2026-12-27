@@ -6,10 +6,8 @@ import org.json.JSONArray;
 import org.telegram.messenger.FileLog;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -223,8 +221,17 @@ public final class FlashSupabaseClient {
         if ("send_message".equals(label)) return 0;
         if ("wallet_transfer".equals(label)) return 1;
         if ("wallet_me".equals(label) || "wallet_peer".equals(label)) return 2;
+        // Opening a chat outranks a background dialogs reload:
+        // history used to queue behind get_dialogs_full (119 KB
+        // payload) on the 4-thread priority lane.
+        if ("flash_chat_history".equals(label)
+                || "flash_history_page".equals(label)) return 2;
         if ("flash_bootstrap".equals(label)
-                || "get_dialogs_full".equals(label)) return 3;
+                || "get_dialogs_full".equals(label)
+                || "mark_read_seq".equals(label)
+                || "flash_delete_messages".equals(label)) return 3;
+        // Presence heartbeat must never block user-visible work.
+        if ("flash_presence_heartbeat".equals(label)) return 5;
         return 4;
     }
 
@@ -1002,6 +1009,28 @@ public final class FlashSupabaseClient {
         HttpError(int code, String message) { super(message); this.code = code; }
     }
 
+    /** Read a whole response body as UTF-8 without line scanning:
+     *  PostgREST JSON is one huge line, so BufferedReader.readLine
+     *  + StringBuilder appends were pure overhead on every
+     *  dialogs/history payload. Fully draining also keeps the
+     *  connection reusable (keep-alive). */
+    private static String readBodyText(HttpURLConnection conn, int code)
+            throws Exception {
+        InputStream in = code >= 200 && code < 300
+                ? conn.getInputStream() : conn.getErrorStream();
+        if (in == null) return "";
+        if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
+            in = new java.util.zip.GZIPInputStream(in);
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int read;
+        try (InputStream body = in) {
+            while ((read = body.read(buf)) > 0) out.write(buf, 0, read);
+        }
+        return out.toString(StandardCharsets.UTF_8.name());
+    }
+
     /** Blocking raw request; call only off the UI thread. Returns body text. */
     String rawRequest(String method, String url, byte[] body, String contentType,
                       boolean auth) throws Exception {
@@ -1038,20 +1067,9 @@ public final class FlashSupabaseClient {
             try (OutputStream out = conn.getOutputStream()) { out.write(body); }
         }
         int code = conn.getResponseCode();
-        InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
-        if (in != null && "gzip".equalsIgnoreCase(conn.getContentEncoding())) {
-            in = new java.util.zip.GZIPInputStream(in);
-        }
-        StringBuilder sb = new StringBuilder();
-        if (in != null) {
-            try (BufferedReader r = new BufferedReader(
-                    new InputStreamReader(in, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line);
-            }
-        }
-        if (code < 200 || code >= 300) throw new HttpError(code, sb.toString());
-        return sb.toString();
+        String text = readBodyText(conn, code);
+        if (code < 200 || code >= 300) throw new HttpError(code, text);
+        return text;
     }
 
     /**
@@ -1450,23 +1468,12 @@ public final class FlashSupabaseClient {
                     out.write(row.toString().getBytes(StandardCharsets.UTF_8));
                 }
                 int code = conn.getResponseCode();
-                InputStream in = code >= 200 && code < 300
-                        ? conn.getInputStream() : conn.getErrorStream();
-                if (in != null && "gzip".equalsIgnoreCase(
-                        conn.getContentEncoding())) {
-                    in = new java.util.zip.GZIPInputStream(in);
+                String bodyText = readBodyText(conn, code);
+                if (code < 200 || code >= 300) {
+                    throw new HttpError(code, bodyText);
                 }
-                StringBuilder sb = new StringBuilder();
-                if (in != null) {
-                    try (BufferedReader r = new BufferedReader(
-                            new InputStreamReader(in, StandardCharsets.UTF_8))) {
-                        String line;
-                        while ((line = r.readLine()) != null) sb.append(line);
-                    }
-                }
-                if (code < 200 || code >= 300) throw new HttpError(code, sb.toString());
                 FlashConnection.onHttpReached(account);
-                String text = sb.toString().trim();
+                String text = bodyText.trim();
                 safeSuccess(callback, stripNulls(text.startsWith("[") ? new JSONArray(text)
                         : new JSONArray().put(text.isEmpty() ? new JSONObject()
                                 : new JSONObject(text))));
@@ -1557,6 +1564,7 @@ public final class FlashSupabaseClient {
                 withDeadline(fn, 30_000, callback));
     }
 }
+
 
 
 

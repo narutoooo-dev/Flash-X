@@ -4012,8 +4012,28 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             req.msg_id = messageObject.getId();
         }
         req.add_to_recent = addToRecent;
+        if (addedReaction != null) {
+            // The TL request only carries the full chosen set; tell
+            // our server layer which reaction was actually tapped so
+            // the big (super) flag and add_to_recent apply to it
+            // alone, not to every chosen reaction.
+            String tappedKey = addedReaction.documentId != 0
+                    ? "custom:" + addedReaction.documentId
+                    : addedReaction.emojicon;
+            org.telegram.messenger.flash.FlashBridge.noteReactionTap(
+                    req.msg_id, tappedKey, big, addToRecent);
+        }
         if (addToRecent && addedReaction != null) {
-            MediaDataController.getInstance(currentAccount).recentReactions.add(0, ReactionsUtils.toTLReaction(addedReaction));
+            // Dedup: re-tapping a recent reaction used to stack
+            // copies at the head of the long-press row.
+            TLRPC.Reaction added = ReactionsUtils.toTLReaction(addedReaction);
+            String addedKey = org.telegram.messenger.flash.FlashBridge
+                    .storedKeyOf(added);
+            MediaDataController.getInstance(currentAccount).recentReactions
+                    .removeIf(r -> addedKey.equals(
+                            org.telegram.messenger.flash.FlashBridge
+                                    .storedKeyOf(r)));
+            MediaDataController.getInstance(currentAccount).recentReactions.add(0, added);
         }
         if (visibleReactions != null && !visibleReactions.isEmpty()) {
             for (int i = 0; i < visibleReactions.size(); i++ ) {
@@ -10920,7 +10940,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             return;
         }
         for (int a = 0, N = media.size(); a < N; a++) {
-            if (media.get(a).ttl > 0) {
+            if (media.get(a).ttl > 0 || media.get(a).beforeAfterPath != null) {
+                // Before/After is one message, never an album: the
+                // two-photo selection must not leave groupMedia on,
+                // or the pending bubble is an album tile and the
+                // pair renders with empty ghost bubbles around it.
                 groupMedia = false;
                 break;
             }
@@ -11734,7 +11758,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                     FileLog.e(e);
                                 }
 
-                                if (groupMediaFinal) {
+                                if (groupMediaFinal
+                                        && info.beforeAfterPath == null) {
                                     mediaCount++;
                                     params.put("groupId", "" + groupId);
                                     if (!forcedPollDoNotSendFinal && (pollSendParams == null && mediaCount == 10 || a == count - 1)) {

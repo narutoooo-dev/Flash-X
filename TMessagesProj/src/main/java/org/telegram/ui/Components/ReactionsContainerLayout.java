@@ -1143,14 +1143,20 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
     public void setMessage(MessageObject message, TLRPC.ChatFull chatFull, boolean animated) {
         this.messageObject = message;
-        int chosenCount = 0;
+        // Distinct types already on the message (the cap the slider
+        // controls), NOT my chosen count: at the cap the picker may
+        // only offer types already present. Named for what it is;
+        // counting every type as "chosen" also hid the expand arrow
+        // on messages other people had reacted to.
+        int distinctCount = 0;
         if (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.reactions != null) {
             for (TLRPC.ReactionCount reactionCount : messageObject.messageOwner.reactions.results) {
                 if (!(reactionCount.reaction instanceof TLRPC.TL_reactionPaid)) {
-                    chosenCount++;
+                    distinctCount++;
                 }
             }
         }
+        int chosenCount = distinctCount;
         hitLimit = type == TYPE_DEFAULT && messageObject != null && chosenCount >= MessagesController.getInstance(currentAccount).getChatMaxUniqReactions(messageObject.getDialogId());
         channelReactions = type == TYPE_DEFAULT && messageObject != null && ChatObject.isChannelAndNotMegaGroup(MessagesController.getInstance(currentAccount).getChat(-messageObject.getDialogId()));
         TLRPC.ChatFull reactionsChat = chatFull;
@@ -1196,12 +1202,18 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             } else if (reactionsChat.available_reactions instanceof TLRPC.TL_chatReactionsSome) {
                 TLRPC.TL_chatReactionsSome reactionsSome = (TLRPC.TL_chatReactionsSome) reactionsChat.available_reactions;
                 for (TLRPC.Reaction s : reactionsSome.reactions) {
+                    // Compare without U+FE0F (stored heart vs list
+                    // heart): exact equals dropped allowed reactions
+                    // from the Some picker. Custom reactions are
+                    // always offered; they do not need a row in the
+                    // enabled standard list to exist.
+                    if (s instanceof TLRPC.TL_reactionCustomEmoji) {
+                        visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(s));
+                        continue;
+                    }
                     for (TLRPC.TL_availableReaction a : MediaDataController.getInstance(currentAccount).getEnabledReactionsList()) {
-                        if (s instanceof TLRPC.TL_reactionEmoji && a.reaction.equals(((TLRPC.TL_reactionEmoji) s).emoticon)) {
-                            visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(s));
-                            break;
-                        } else if (s instanceof TLRPC.TL_reactionCustomEmoji) {
-                            visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(s));
+                        if (s instanceof TLRPC.TL_reactionEmoji && a.reaction.replace("\uFE0F", "").equals(((TLRPC.TL_reactionEmoji) s).emoticon.replace("\uFE0F", ""))) {
+                            visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromEmojicon(a));
                             break;
                         }
                     }
@@ -1370,8 +1382,12 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         HashSet<ReactionsLayoutInBubble.VisibleReaction> set = new HashSet<>();
         for (int i = 0; i < visibleReactions.size(); i++) {
             if (set.contains(visibleReactions.get(i))) {
-                i--;
+                // Remove the duplicate itself. Decrementing first
+                // removed the PREVIOUS reaction, so a top/recent
+                // reaction duplicated in the enabled list silently
+                // deleted its neighbour from the long-press row.
                 visibleReactions.remove(i);
+                i--;
             } else {
                 set.add(visibleReactions.get(i));
             }

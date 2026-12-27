@@ -53,6 +53,13 @@ public final class FlashConnection {
     private static volatile boolean networkValidated;
     private static volatile boolean networkCapsKnown;
     private static volatile boolean timerStarted;
+    // Caps IPC cache: state()/publish() run on EVERY HTTP response;
+    // a ConnectivityManager round trip per request per account was
+    // pure overhead on the send/receive path. Network callbacks
+    // applyCaps() directly, so 2 s staleness here cannot hide a
+    // real network change.
+    private static volatile long capsAtMs;
+    private static volatile long lastPublishMs;
     private static volatile boolean networkCallbackRegistered;
 
     private FlashConnection() {}
@@ -83,6 +90,10 @@ public final class FlashConnection {
 
     /** Refresh cached capabilities from the active network. */
     private static void refreshCaps() {
+        if (networkCapsKnown
+                && System.currentTimeMillis() - capsAtMs < 2_000) {
+            return;
+        }
         try {
             Context context = ApplicationLoader.applicationContext;
             if (context == null) return;
@@ -99,6 +110,7 @@ public final class FlashConnection {
     }
 
     private static void applyCaps(NetworkCapabilities caps) {
+        capsAtMs = System.currentTimeMillis();
         networkCapsKnown = true;
         networkHasInternet = caps != null && caps.hasCapability(
                 NetworkCapabilities.NET_CAPABILITY_INTERNET);
@@ -147,8 +159,13 @@ public final class FlashConnection {
         // (2026-12-26). Only a transport failure in the last 20 s
         // that is newer than the last success reads Connecting, and
         // the timer probe below re-checks the server meanwhile.
+        // 8 s, not 20 s: the probe below re-checks the server
+        // every ~3.5 s while Connecting, so a genuinely dead
+        // server keeps refreshing the failure stamp, while one
+        // transient failure no longer paints Connecting for 20 s
+        // on validated internet.
         boolean recentFailure = lastTransportFailureAt[slot] > 0
-                && now - lastTransportFailureAt[slot] <= 20_000
+                && now - lastTransportFailureAt[slot] <= 8_000
                 && lastTransportFailureAt[slot] > lastHttpReachedAt[slot];
         if (networkValidated && !recentFailure) {
             return ConnectionsManager.ConnectionStateConnected;
@@ -172,7 +189,7 @@ public final class FlashConnection {
     private static void maybeProbe() {
         long now = System.currentTimeMillis();
         synchronized (FlashConnection.class) {
-            if (probeInFlight || now - lastProbeAt < 8_000) return;
+            if (probeInFlight || now - lastProbeAt < 3_500) return;
             probeInFlight = true;
             lastProbeAt = now;
         }
@@ -189,7 +206,18 @@ public final class FlashConnection {
                         FlashServerConfig.SUPABASE_PUBLISHABLE_KEY);
                 int code = conn.getResponseCode();
                 reached = code > 0 && code < 502;
-                conn.disconnect();
+                // Drain + keep-alive instead of disconnect(): the
+                // next probe/request reuses the TLS session.
+                try {
+                    java.io.InputStream in = code >= 200 && code < 300
+                            ? conn.getInputStream()
+                            : conn.getErrorStream();
+                    if (in != null) {
+                        byte[] buf = new byte[1024];
+                        while (in.read(buf) > 0) { }
+                        in.close();
+                    }
+                } catch (Throwable ignored) {}
             } catch (Throwable ignored) {
             }
             synchronized (FlashConnection.class) {
@@ -223,6 +251,14 @@ public final class FlashConnection {
     }
 
     private static void publish() {
+        // Coalesce: onHttpReached fires per request; repainting
+        // the header state more than ~4x/s is invisible churn.
+        // The 5 s timer and network/realtime events still publish
+        // (they land outside this window or after it), and a state
+        // change is at most 250 ms late.
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - lastPublishMs < 250) return;
+        lastPublishMs = nowMs;
         try {
             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                 if (!UserConfig.getInstance(a).isClientActivated()) {
@@ -335,6 +371,7 @@ public final class FlashConnection {
         }, 15_000);
     }
 }
+
 
 
 
