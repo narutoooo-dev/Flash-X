@@ -430,14 +430,14 @@ final class FlashBusiness {
             shortcut = req.quick_reply_shortcut;
             templates.add(new Object[]{
                     req.message == null ? "" : req.message,
-                    req.entities, null});
+                    req.entities, null, req.random_id});
         } else if (request instanceof TLRPC.TL_messages_sendMedia) {
             TLRPC.TL_messages_sendMedia req =
                     (TLRPC.TL_messages_sendMedia) request;
             shortcut = req.quick_reply_shortcut;
             templates.add(new Object[]{
                     req.message == null ? "" : req.message,
-                    req.entities, req.media});
+                    req.entities, req.media, req.random_id});
         } else if (request instanceof TLRPC.TL_messages_sendMultiMedia) {
             TLRPC.TL_messages_sendMultiMedia req =
                     (TLRPC.TL_messages_sendMultiMedia) request;
@@ -446,7 +446,8 @@ final class FlashBusiness {
                 for (TLRPC.TL_inputSingleMedia single : req.multi_media) {
                     templates.add(new Object[]{
                             single.message == null ? "" : single.message,
-                            single.entities, single.media});
+                            single.entities, single.media,
+                            single.random_id});
                 }
             }
         }
@@ -521,15 +522,47 @@ final class FlashBusiness {
                     final int messageCount = messages.length();
                     final int topMsgId = lastMsgId;
                     final int replyId = reply.optInt("id");
+                    final String replyName = reply.optString("name", "");
+                    final ArrayList<JSONObject> savedTemplates =
+                            new ArrayList<>(storedTemplates);
                     biz.put("quick_replies", replies);
                     saveBiz(biz, () -> {
                         TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                        // Original send ack: map each pending local
+                        // bubble (random_id -> template message id)
+                        // and deliver the stored message. Without
+                        // this the greeting text/voice bubbles stayed
+                        // red/failed although the template was saved,
+                        // and the greeting flow never completed
+                        // (device proof 2026-12-28).
+                        String me = FlashBridge.client().getUserId();
+                        for (JSONObject stored : savedTemplates) {
+                            long randomId = stored.optLong("random_id");
+                            if (randomId != 0) {
+                                org.telegram.tgnet.tl.TL_update
+                                        .TL_updateMessageID idUpdate =
+                                        new org.telegram.tgnet.tl.TL_update
+                                                .TL_updateMessageID();
+                                idUpdate.id = stored.optInt("id");
+                                idUpdate.random_id = randomId;
+                                updates.updates.add(idUpdate);
+                            }
+                            org.telegram.tgnet.tl.TL_update
+                                    .TL_updateNewMessage newMessage =
+                                    new org.telegram.tgnet.tl.TL_update
+                                            .TL_updateNewMessage();
+                            newMessage.message = replyMessage(stored, me);
+                            newMessage.pts = stored.optInt("id");
+                            newMessage.pts_count = 1;
+                            updates.updates.add(newMessage);
+                        }
                         org.telegram.tgnet.tl.TL_update
                                 .TL_updateNewQuickReply update =
                                 new org.telegram.tgnet.tl.TL_update
                                         .TL_updateNewQuickReply();
                         TLRPC.TL_quickReply tlReply = new TLRPC.TL_quickReply();
                         tlReply.shortcut_id = replyId;
+                        tlReply.shortcut = replyName;
                         tlReply.top_message = topMsgId;
                         tlReply.count = messageCount;
                         update.quick_reply = tlReply;
@@ -559,6 +592,9 @@ final class FlashBusiness {
         TLRPC.InputMedia media = (TLRPC.InputMedia) template[2];
         try {
             JSONObject stored = new JSONObject()
+                    .put("random_id", template.length > 3
+                            && template[3] instanceof Long
+                            ? ((Long) template[3]).longValue() : 0L)
                     .put("text", text)
                     .put("entities", FlashBridge.entitiesJson(entities))
                     .put("kind", "text");
@@ -568,9 +604,18 @@ final class FlashBusiness {
                 return;
             }
             String me = FlashBridge.client().getUserId();
+            // Storage RLS: personal media lives at
+            // media/<uid>/quick-replies/... The old
+            // quick-replies/<uid> prefix was denied on every
+            // voice/photo template (red bubble, empty template).
             FlashBridge.uploadInputMedia(media, "media",
-                    "quick-replies/" + me, (mediaJson, kind) -> {
+                    me + "/quick-replies", (mediaJson, kind) -> {
                         try {
+                            if (mediaJson == null) {
+                                FlashBridge.err(cb, 500,
+                                        "MEDIA_UPLOAD_FAILED");
+                                return;
+                            }
                             if (mediaJson != null) {
                                 stored.put("media", mediaJson)
                                         .put("kind", kind == null

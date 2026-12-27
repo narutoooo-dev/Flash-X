@@ -793,7 +793,11 @@ public final class FlashEconomy {
         if (!name.endsWith(".tgs") && !name.endsWith(".json")) size = 0;
         JSONObject media = FlashFiles.mediaJson(bucket, path, mime,
                 512, 512, 0, size, name, "sticker");
-        if (thumb != null && !thumb[1].equals(path)) {
+        // PNG-only gifts (Flash Stallion): the document itself is
+        // the PNG, and original gift cells paint the document
+        // THUMB -- without a thumb (same path) the sheet/profile/
+        // marketplace showed a cropped/blank backdrop card.
+        if (thumb != null) {
             try {
                 media.put("thumb_bucket", thumb[0])
                         .put("thumb_path", thumb[1])
@@ -1264,7 +1268,13 @@ public final class FlashEconomy {
                 && !craftModel.optString("pattern_name", "").isEmpty()
                 ? craftModel.optString("pattern_name") : gift.title;
         pattern.crafted = gift.crafted;
-        pattern.document = gift.sticker;
+        // PNG-only artwork as the backdrop pattern tiles the full
+        // stallion across the card and crops it over the model.
+        // No pattern symbol exists for it, so the backdrop gradient
+        // shows cleanly behind the full model artwork.
+        String animUrl = catalog.optString("animation_url", "");
+        pattern.document = animUrl.endsWith(".png")
+                ? emptyDocument() : gift.sticker;
         pattern.rarity = rarity;
         gift.attributes.add(pattern);
         // PeerColorActivity (My Gifts / Apply Style) only accepts a
@@ -1948,49 +1958,75 @@ public final class FlashEconomy {
             FlashBridge.err(cb, 400, "STARGIFT_NOT_FOUND");
             return;
         }
-        FlashBridge.client().select("gift_ownership",
-                "status=eq.owned&resale_stars=not.is.null"
-                        + "&gifts_catalog.slug=eq." + parts[0]
-                        + "&select=resale_stars,gifts_catalog!inner"
-                        + "(stars_price,created_at)&limit=1000",
+        // Initial sale price/date come from the catalog itself.
+        // They used to be read only from resale listings, so a
+        // gift with no listing (Flash Stallion) showed 0 stars
+        // and 1 Jan 1970 in the original gift sheet.
+        FlashBridge.client().select("gifts_catalog",
+                "slug=eq." + parts[0]
+                        + "&select=stars_price,created_at,sale_starts_at",
                 new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray rows) {
-                        TL_stars.UniqueStarGiftValueInfo res =
-                                new TL_stars.UniqueStarGiftValueInfo();
-                        res.currency = "XTR";
-                        long floor = 0;
-                        long sum = 0;
-                        long initial = 0;
-                        for (int i = 0; i < rows.length(); i++) {
-                            JSONObject row = rows.optJSONObject(i);
-                            if (row == null) continue;
-                            long price = row.optLong("resale_stars", 0);
-                            if (price > 0) {
-                                if (floor == 0 || price < floor) {
-                                    floor = price;
-                                }
-                                sum += price;
-                            }
-                            JSONObject catalog =
-                                    row.optJSONObject("gifts_catalog");
-                            if (catalog != null) {
-                                initial = catalog.optLong(
-                                        "stars_price", 0);
-                                res.initial_sale_date = (int)
-                                        FlashBridge.epochSeconds(catalog
-                                                .optString("created_at",
-                                                        null));
-                            }
+                    @Override public void onSuccess(JSONArray catalogRows) {
+                        JSONObject catalog = catalogRows.length() > 0
+                                ? catalogRows.optJSONObject(0) : null;
+                        if (catalog == null) {
+                            FlashBridge.err(cb, 400,
+                                    "STARGIFT_NOT_FOUND");
+                            return;
                         }
-                        res.listed_count = rows.length();
-                        res.floor_price = floor;
-                        res.average_price = rows.length() == 0 ? 0
-                                : sum / rows.length();
-                        res.value = floor;
-                        res.value_is_average = false;
-                        res.initial_sale_stars = initial;
-                        res.initial_sale_price = initial;
-                        FlashBridge.ok(cb, res);
+                        long initial = catalog.optLong("stars_price", 0);
+                        String saleDate = catalog.optString(
+                                "sale_starts_at", "");
+                        if (saleDate.isEmpty() || "null".equals(saleDate))
+                            saleDate = catalog.optString("created_at", null);
+                        int initialDate = (int) FlashBridge.epochSeconds(
+                                saleDate);
+                        FlashBridge.client().select("gift_ownership",
+                                "status=eq.owned&resale_stars=not.is.null"
+                                        + "&gifts_catalog.slug=eq." + parts[0]
+                                        + "&select=resale_stars,"
+                                        + "gifts_catalog!inner(slug)&limit=1000",
+                                new FlashSupabaseClient.Callback<JSONArray>() {
+                                    @Override public void onSuccess(
+                                            JSONArray rows) {
+                                        TL_stars.UniqueStarGiftValueInfo res =
+                                                new TL_stars
+                                                        .UniqueStarGiftValueInfo();
+                                        res.currency = "XTR";
+                                        long floor = 0;
+                                        long sum = 0;
+                                        for (int i = 0; i < rows.length(); i++) {
+                                            JSONObject row =
+                                                    rows.optJSONObject(i);
+                                            if (row == null) continue;
+                                            long price = row.optLong(
+                                                    "resale_stars", 0);
+                                            if (price > 0) {
+                                                if (floor == 0
+                                                        || price < floor) {
+                                                    floor = price;
+                                                }
+                                                sum += price;
+                                            }
+                                        }
+                                        res.listed_count = rows.length();
+                                        res.floor_price = floor;
+                                        res.average_price =
+                                                rows.length() == 0 ? 0
+                                                : sum / rows.length();
+                                        res.value = floor;
+                                        res.value_is_average = false;
+                                        res.initial_sale_stars = initial;
+                                        res.initial_sale_price = initial;
+                                        res.initial_sale_date = initialDate;
+                                        FlashBridge.ok(cb, res);
+                                    }
+                                    @Override public void onError(
+                                            int code, String msg) {
+                                        FlashBridge.err(cb, 400,
+                                                "STARGIFT_NOT_FOUND");
+                                    }
+                                });
                     }
                     @Override public void onError(int code, String msg) {
                         FlashBridge.err(cb, 400, "STARGIFT_NOT_FOUND");
