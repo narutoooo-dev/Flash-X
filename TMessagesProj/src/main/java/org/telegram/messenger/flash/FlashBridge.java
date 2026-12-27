@@ -1898,6 +1898,27 @@ public final class FlashBridge {
     private static void handleRealtimeChange(String table, String event,
             JSONObject record, JSONObject oldRecord) {
         try {
+            if ("blocks".equals(table) || "bot_blocks".equals(table)) {
+                // Block/unblock on any device flips the cached
+                // original UserFull now (Unblock bar, profile
+                // menu, composer), not on next profile reload.
+                JSONObject changed = record != null ? record : oldRecord;
+                if (changed != null) {
+                    String owner = cleanText(changed.optString(
+                            "blocks".equals(table)
+                                    ? "blocker_id" : "user_id", null));
+                    String peerUuid = cleanText(changed.optString(
+                            "blocks".equals(table)
+                                    ? "blocked_id" : "bot_id", null));
+                    if (peerUuid != null && (owner == null
+                            || owner.equals(client().getUserId()))) {
+                        applyBlockedState(peerUuid,
+                                !"DELETE".equals(event));
+                    }
+                }
+                loadDialogs(null);
+                return;
+            }
             if ("flash_ads_channel_settings".equals(table)
                     || "wallet_accounts".equals(table)
                     || "stars_balances".equals(table)) {
@@ -2642,7 +2663,6 @@ public final class FlashBridge {
                     || "story_hidden_peers".equals(table)
                     || "story_read_state".equals(table)
                     || "saved_reaction_tags".equals(table)
-                    || "bot_blocks".equals(table)
                     || "forum_topic_members".equals(table)
                     || "group_call_rooms".equals(table)
                     || "message_attachments".equals(table)) {
@@ -2678,7 +2698,7 @@ public final class FlashBridge {
                     || "chat_invites".equals(table)
                     || "chat_join_requests".equals(table)
                     || "contacts".equals(table)
-                    || "blocks".equals(table) || "chat_folders".equals(table)) {
+                    || "chat_folders".equals(table)) {
                 if ("chat_folders".equals(table)) {
                     pushDialogFiltersUpdate();
                 }
@@ -9336,6 +9356,35 @@ public final class FlashBridge {
      * Callback always runs (defaults on error: block only), with
      * the raw server object or null.
      */
+    /** Flip the cached original UserFull.blocked (flags.0) and
+     *  repaint open profile/chat surfaces. Server rows are the
+     *  source of truth; this only mirrors them locally. */
+    static void applyBlockedState(String peerUuid, boolean blocked) {
+        if (peerUuid == null) return;
+        try {
+            long dialogId = longId(peerUuid);
+            org.telegram.messenger.MessagesController mc =
+                    org.telegram.messenger.MessagesController
+                            .getInstance(currentAccount());
+            TLRPC.UserFull full = mc.getUserFull(dialogId);
+            if (full != null) {
+                full.blocked = blocked;
+                if (blocked) full.flags |= 1;
+                else full.flags &= ~1;
+                AndroidUtilitiesRun(() ->
+                        org.telegram.messenger.NotificationCenter
+                                .getInstance(currentAccount())
+                                .postNotificationName(
+                                        org.telegram.messenger
+                                                .NotificationCenter
+                                                .userInfoDidLoad,
+                                        dialogId, full));
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     static void applyPeerPhoneSettings(TLRPC.TL_peerSettings settings,
             String otherId,
             java.util.function.Consumer<JSONObject> done) {
@@ -9372,8 +9421,22 @@ public final class FlashBridge {
                                 settings.need_contacts_exception =
                                         row.optBoolean(
                                         "need_contacts_exception", false);
-                                settings.report_spam = !isContact;
-                                settings.block_contact = true;
+                                // While blocked, the original
+                                // Block User / add-contact /
+                                // share-phone banners stay off;
+                                // the Unblock bar is driven by
+                                // UserFull.blocked (server row).
+                                boolean blocked = row.optBoolean(
+                                        "blocked", false);
+                                settings.report_spam = !isContact
+                                        && !blocked;
+                                settings.block_contact = !blocked;
+                                if (blocked) {
+                                    settings.add_contact = false;
+                                    settings.share_contact = false;
+                                    settings.need_contacts_exception =
+                                            false;
+                                }
                             }
                             if (done != null) done.accept(row);
                         }

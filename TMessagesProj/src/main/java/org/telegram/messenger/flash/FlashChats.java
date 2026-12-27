@@ -6179,12 +6179,14 @@ final class FlashChats {
         FlashSupabaseClient.Callback<JSONArray> done =
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
+                        FlashBridge.applyBlockedState(botId, block);
                         FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
                     }
                     @Override public void onError(int code, String msg) {
                         // Duplicate block row = already stopped.
                         if (block && (code == 409
                                 || (msg != null && msg.contains("duplicate")))) {
+                            FlashBridge.applyBlockedState(botId, true);
                             FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
                         } else {
                             FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -6216,6 +6218,8 @@ final class FlashChats {
                 FlashBridge.client().upsert("blocks", "blocker_id,blocked_id", row,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
+                                FlashBridge.applyBlockedState(
+                                        authorId, block);
                                 FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
                             }
                             @Override public void onError(int code, String msg) {
@@ -6230,6 +6234,8 @@ final class FlashChats {
                     "blocker_id=eq." + me + "&blocked_id=eq." + authorId,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
+                            FlashBridge.applyBlockedState(
+                                    authorId, block);
                             FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
                         }
                         @Override public void onError(int code, String msg) {
@@ -8178,6 +8184,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

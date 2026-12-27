@@ -1594,6 +1594,18 @@ final class FlashExtra {
                             // read; every original surface (profile
                             // menu, FLAG_SECURE, copy/forward/save/
                             // quote) keys off these two booleans.
+                            // Block state from the server row
+                            // (blocks table via _blocked_by_me):
+                            // without this the original Unblock
+                            // bar/profile item vanished after
+                            // leaving the chat or reopening the
+                            // app, and the composer + Block User
+                            // banner returned (2026-12-27 video).
+                            // flags.0 is blocked on the wire, so
+                            // the local DB round-trip keeps it.
+                            full.blocked = !self && profile
+                                    .optBoolean("_blocked_by_me", false);
+                            if (full.blocked) full.flags |= 1;
                             full.noforwards_my_enabled = profile
                                     .optBoolean("_noforwards_my_enabled", false);
                             full.noforwards_peer_enabled = profile
@@ -2009,10 +2021,12 @@ final class FlashExtra {
                                             full.ttl_period = ttl;
                                             full.flags |= 1 << 14;
                                         }
-                                        FlashBridge.ok(cb, res);
+                                        applyBotBlocked(full, botId, me,
+                                                () -> FlashBridge.ok(cb, res));
                                     }
                                     @Override public void onError(int c, String m) {
-                                        FlashBridge.ok(cb, res);
+                                        applyBotBlocked(full, botId, me,
+                                                () -> FlashBridge.ok(cb, res));
                                     }
                                 });
                     }
@@ -2020,6 +2034,29 @@ final class FlashExtra {
                         FlashBridge.err(cb, 400, "USER_ID_INVALID");
                     }
                 }));
+    }
+
+    /** Stopped-bot state (bot_blocks) into the original
+     *  UserFull.blocked, so Restart/Unblock survives reopen. */
+    private static void applyBotBlocked(TLRPC.TL_userFull full,
+            String botId, String me, Runnable done) {
+        try {
+            FlashBridge.client().select("bot_blocks",
+                    "user_id=eq." + me + "&bot_id=eq." + botId
+                            + "&select=bot_id&limit=1",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            full.blocked = rows.length() > 0;
+                            if (full.blocked) full.flags |= 1;
+                            done.run();
+                        }
+                        @Override public void onError(int c, String m) {
+                            done.run();
+                        }
+                    });
+        } catch (Exception e) {
+            done.run();
+        }
     }
 
     private static void addBotCommand(TL_bots.TL_botInfo info, String command,
@@ -3895,6 +3932,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 
