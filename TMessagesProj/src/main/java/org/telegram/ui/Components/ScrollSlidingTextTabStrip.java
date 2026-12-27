@@ -706,17 +706,21 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         canvas.save();
+        if (rectT.set(1f) < 1) {
+            checkBoundsAndClipping();
+        }
+        canvas.translate(getScrollX(), 0);
         if (backgroundDrawable != null) {
-            if (rectT.set(1f) < 1) {
-                checkBoundsAndClipping();
-            }
-            canvas.translate(getScrollX(), 0);
             backgroundDrawable.setShadowAlpha(this.open.set(isOpen));
             backgroundDrawable.draw(canvas);
-            canvas.clipPath(clipPath);
-            canvas.translate(-getScrollX(), 0);
-            canvas.translate(left.set(0), 0);
         }
+        // Press/long-press ripple stays inside the pill design:
+        // clip children to the pill bounds even without the glass
+        // background, otherwise the tab ripple painted a white blob
+        // above/below the profile tabs pill (2026-12-27).
+        canvas.clipPath(clipPath);
+        canvas.translate(-getScrollX(), 0);
+        canvas.translate(left.set(0), 0);
         super.dispatchDraw(canvas);
         canvas.restore();
     }
@@ -993,3 +997,4 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         AndroidUtilities.forEachViews(tabsContainer, View::invalidate);
     }
 }
+
