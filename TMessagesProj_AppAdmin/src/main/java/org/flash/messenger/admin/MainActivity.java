@@ -576,6 +576,12 @@ public class MainActivity extends Activity {
             {"insufficient_stars", "رصيد النجوم لا يكفي لحجز الجوائز."},
             {"bad_plan", "راجع بيانات خطة الدفع."},
             {"empty_announcement", "اكتب عنوان الإعلان ونصه أولًا."},
+            {"announcement_target_not_found", "الهدف المختار غير موجود. اختره من القائمة."},
+            {"bad_announcement_target", "نوع هدف الإعلان غير صحيح. اختر الهدف من القائمة."},
+            {"bad_announcement_url", "الرابط الخارجي يجب أن يبدأ بـ https://"},
+            {"bad_announcement_audience", "جمهور الإعلان غير صحيح."},
+            {"announcement_not_found", "لم يُعثر على هذا الإعلان."},
+            {"admin_only", "هذا الإجراء للمالك والمسؤولين فقط."},
             {"PGRST202", "هذه الميزة غير متاحة على السيرفر بعد. حدّث التطبيق أو راجع الإدارة."},
             {"42883", "هذه الميزة غير متاحة على السيرفر بعد. حدّث التطبيق أو راجع الإدارة."},
             {"22P02", "راجع البيانات المدخلة، فبعضها بصيغة غير صحيحة."},
@@ -4969,6 +4975,9 @@ public class MainActivity extends Activity {
                 }));
     }
 
+    private JSONObject announceTargetPeer;
+    private Runnable announcePreviewRefresh;
+
     private LinearLayout announcePreview(String title, String body) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -4978,8 +4987,29 @@ public class MainActivity extends Activity {
                 "username", "flash", "is_verified", true, "is_official", true,
                 "is_premium", false, "is_scam", false, "is_fake", false,
                 "role", "owner", "avatar_url", "");
-        addPeerRow(box, tlUser(official, false), "Flash",
-                "حساب رسمي • @flash", true, null);
+        if (announceTargetPeer != null) {
+            JSONObject peer = announceTargetPeer;
+            String peerName = peer.optString("display_name", "");
+            if (peerName.isEmpty() || "null".equals(peerName))
+                peerName = peer.optString("title", "");
+            if (peerName.isEmpty() || "null".equals(peerName))
+                peerName = peer.optString("username", "");
+            String peerAvatar = peer.optString("avatar_url", "");
+            if (peerAvatar.isEmpty() || "null".equals(peerAvatar))
+                peerAvatar = peer.optString("photo_url", "");
+            addTo(box, profilePreview(peerName,
+                    peer.optString("username", ""),
+                    "الهدف المختار للإعلان", peerAvatar,
+                    peer.optString("id", peer.optString("username", "")),
+                    peer.optBoolean("is_verified"),
+                    peer.optBoolean("is_official"),
+                    peer.optBoolean("is_premium"),
+                    peer.optBoolean("is_scam"),
+                    peer.optBoolean("is_fake")));
+        } else {
+            addPeerRow(box, tlUser(official, false), "Flash",
+                    "حساب رسمي • @flash", true, null);
+        }
         TextDetailSettingsCell cell = new TextDetailSettingsCell(this);
         cell.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         cell.setTextAndValue(title.isEmpty() ? "عنوان الإعلان" : title,
@@ -4993,6 +5023,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAnnounce() {
+        announceTargetPeer = null;
         screen("إعلان رسمي", true);
         info("يظهر كبنر صغير أسفل شريط البحث في قائمة المحادثات. اختر الهدف من القائمة، وعند الضغط يفتح الشاشة الأصلية المقصودة مباشرة.");
         EditTextBoldCursor title = field("العنوان", false);
@@ -5040,6 +5071,7 @@ public class MainActivity extends Activity {
         };
         title.addTextChangedListener(watcher);
         body.addTextChangedListener(watcher);
+        announcePreviewRefresh = refresh;
         refresh.run();
         shadow();
         announceForm(title, body, targetName, targetUrl, endsHours,
@@ -5056,77 +5088,193 @@ public class MainActivity extends Activity {
             String[] audienceLabels, int[] audienceIndex,
             boolean[] enabled, boolean[] dismissible, String[] editingId) {
         header("الهدف والجمهور");
-        row("اختيار الهدف من القائمة", null, false, v ->
+        final TextSettingsCell[] kindCell = new TextSettingsCell[1];
+        final TextSettingsCell[] audienceCell = new TextSettingsCell[1];
+        final TextSettingsCell[] enabledCell = new TextSettingsCell[1];
+        final TextSettingsCell[] dismissCell = new TextSettingsCell[1];
+        Runnable refreshRows = () -> {
+            if (kindCell[0] != null) kindCell[0].setTextAndValue(
+                    "اختيار الهدف من القائمة", kindLabels[kindIndex[0]], false);
+            if (audienceCell[0] != null) audienceCell[0].setTextAndValue(
+                    "اختيار الجمهور", audienceLabels[audienceIndex[0]], false);
+            if (enabledCell[0] != null) enabledCell[0].setTextAndValue(
+                    "تفعيل/إيقاف هذا الإعلان",
+                    enabled[0] ? "مفعّل" : "موقوف", false);
+            if (dismissCell[0] != null) dismissCell[0].setTextAndValue(
+                    "السماح للمستخدم بإغلاقه",
+                    dismissible[0] ? "مسموح" : "غير مسموح", false);
+        };
+        kindCell[0] = row("اختيار الهدف من القائمة",
+                kindLabels[kindIndex[0]], false, v ->
                 sheet("هدف الإعلان", kindLabels, (d, w) -> {
                     kindIndex[0] = w;
-                    toast("الهدف: " + kindLabels[w]);
+                    announceTargetPeer = null;
+                    refreshRows.run();
                 }));
-        row("اختيار الجمهور", null, false, v ->
+        row("اختيار الهدف نفسه من القائمة", null, false, v -> {
+            String kind = kinds[kindIndex[0]];
+            String table, query;
+            switch (kind) {
+                case "channel":
+                    table = "chats";
+                    query = "select=id,type,title,username,avatar_url,is_verified,is_official,is_scam,is_fake&type=eq.channel&username=not.is.null&order=title&limit=100";
+                    break;
+                case "group":
+                    table = "chats";
+                    query = "select=id,type,title,username,avatar_url,is_verified,is_official,is_scam,is_fake&type=in.(group,megagroup,forum)&username=not.is.null&order=title&limit=100";
+                    break;
+                case "bot":
+                    table = "bots";
+                    query = "select=id,username,display_name,photo_url,is_verified,is_official,is_scam,is_fake&order=display_name&limit=100";
+                    break;
+                case "auction":
+                case "reserved":
+                case "premium_username":
+                    table = "premium_usernames";
+                    query = "select=username,kind,status,price_stars&order=username&limit=100";
+                    break;
+                case "user":
+                    table = "profiles";
+                    query = "select=id,username,display_name,avatar_url,is_verified,is_official,is_premium,is_scam,is_fake&username=not.is.null&order=display_name&limit=100";
+                    break;
+                default:
+                    toast("هذا النوع لا يحتاج اختيار هدف، أو اختر نوعًا آخر أولًا");
+                    return;
+            }
+            select(table, query, (rows, error) -> ui(() -> {
+                if (error != null || rows == null || rows.length() == 0) {
+                    toast("لا توجد عناصر متاحة للاختيار الآن");
+                    return;
+                }
+                String[] labels = new String[rows.length()];
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject item = rows.optJSONObject(i);
+                    String name = item == null ? "" : item.optString("display_name", "");
+                    if (name.isEmpty() || "null".equals(name))
+                        name = item == null ? "" : item.optString("title", "");
+                    String username = item == null ? "" : item.optString("username", "");
+                    labels[i] = (name.isEmpty() || "null".equals(name)
+                            ? "@" + username : name + " • @" + username);
+                }
+                sheet("اختر الهدف", labels, (d, w) -> {
+                    JSONObject item = rows.optJSONObject(w);
+                    if (item == null) return;
+                    targetName.setText(item.optString("username", ""));
+                    announceTargetPeer = item;
+                    toast("تم اختيار @" + item.optString("username", ""));
+                    showAnnounceRefresh(title, body);
+                });
+            }));
+        });
+        audienceCell[0] = row("اختيار الجمهور",
+                audienceLabels[audienceIndex[0]], false, v ->
                 sheet("جمهور الإعلان", audienceLabels, (d, w) -> {
                     audienceIndex[0] = w;
-                    toast("الجمهور: " + audienceLabels[w]);
+                    refreshRows.run();
                 }));
-        row("تفعيل/إيقاف هذا الإعلان", null, false, v -> {
-            enabled[0] = !enabled[0];
-            toast(enabled[0] ? "سيكون مفعّلًا" : "سيكون موقوفًا");
-        });
-        row("السماح للمستخدم بإغلاقه", null, false, v -> {
-            dismissible[0] = !dismissible[0];
-            toast(dismissible[0] ? "يمكن إغلاقه" : "لا يمكن إغلاقه");
-        });
+        enabledCell[0] = row("تفعيل/إيقاف هذا الإعلان",
+                enabled[0] ? "مفعّل" : "موقوف", false, v -> {
+                    enabled[0] = !enabled[0];
+                    refreshRows.run();
+                });
+        dismissCell[0] = row("السماح للمستخدم بإغلاقه",
+                dismissible[0] ? "مسموح" : "غير مسموح", false, v -> {
+                    dismissible[0] = !dismissible[0];
+                    refreshRows.run();
+                });
         shadow();
         row("نشر / حفظ الإعلان", null, false, v -> {
             if (title.getText().toString().trim().isEmpty()
                     || body.getText().toString().trim().isEmpty()) {
                 toast("اكتب عنوان الإعلان ونصه أولًا"); return;
             }
+            String kind = kinds[kindIndex[0]];
+            String username = targetName.getText().toString().trim()
+                    .replaceFirst("^@", "").toLowerCase(java.util.Locale.ROOT);
+            boolean needsUsername = java.util.Arrays.asList(
+                    "channel", "user", "bot", "group", "auction",
+                    "reserved", "premium_username").contains(kind);
+            if (needsUsername && username.isEmpty()) {
+                toast("اختر الهدف نفسه من القائمة أولًا"); return;
+            }
+            if ("url".equals(kind) && !targetUrl.getText().toString()
+                    .trim().startsWith("https://")) {
+                toast("الرابط الخارجي يجب أن يبدأ بـ https://"); return;
+            }
             long ends = 0, views = 0;
             try { ends = Long.parseLong(endsHours.getText().toString().trim()); } catch (Exception ignored) {}
             try { views = Long.parseLong(maxViews.getText().toString().trim()); } catch (Exception ignored) {}
             final long endsF = ends, viewsF = views;
+            // JSONObject.put(key, null) DELETES the key, so a new
+            // announcement used to reach PostgREST without p_id and
+            // the whole RPC was rejected. Send an explicit JSON null.
+            JSONObject payload = obj(
+                    "p_title", title.getText().toString().trim(),
+                    "p_body", body.getText().toString().trim(),
+                    "p_target_kind", kind,
+                    "p_target_username", needsUsername ? username : "",
+                    "p_target_url", "url".equals(kind)
+                            ? targetUrl.getText().toString().trim() : "",
+                    "p_audience", audiences[audienceIndex[0]],
+                    "p_enabled", enabled[0],
+                    "p_dismissible", dismissible[0],
+                    "p_starts_in_hours", 0,
+                    "p_ends_in_hours", endsF,
+                    "p_max_views_per_day", viewsF);
+            try {
+                payload.put("p_id", editingId[0] == null
+                        ? JSONObject.NULL : editingId[0]);
+            } catch (Exception ignored) {}
             confirmPreview("نشر إعلان رسمي",
                 null, announcePreview(title.getText().toString().trim(),
                         body.getText().toString().trim()),
                 "نشر الإعلان — الهدف: " + kindLabels[kindIndex[0]],
                 false,
-                () -> rpcDone("admin_announcement_save", obj(
-                        "p_id", editingId[0],
-                        "p_title", title.getText().toString().trim(),
-                        "p_body", body.getText().toString().trim(),
-                        "p_target_kind", kinds[kindIndex[0]],
-                        "p_target_username", targetName.getText().toString().trim(),
-                        "p_target_url", targetUrl.getText().toString().trim(),
-                        "p_audience", audiences[audienceIndex[0]],
-                        "p_enabled", enabled[0],
-                        "p_dismissible", dismissible[0],
-                        "p_starts_in_hours", 0,
-                        "p_ends_in_hours", endsF,
-                        "p_max_views_per_day", viewsF)));
+                () -> rpcDone("admin_announcement_save", payload));
         });
         shadow();
         header("الإعلانات الحالية — المشاهدات والنقرات");
         select("announcements",
-                "select=id,title,body,target_kind,target_username,enabled,audience,views_count,clicks_count,created_at&order=created_at.desc&limit=30",
+                "select=id,title,body,target_kind,target_username,target_url,enabled,dismissible,audience,max_views_per_day,ends_at,views_count,clicks_count,created_at&order=created_at.desc&limit=30",
                 (rows, error) -> ui(() -> {
                     if (rows != null) for (int i = 0; i < rows.length(); i++) {
                         JSONObject a = rows.optJSONObject(i);
                         if (a == null) continue;
-                        row(a.optString("title"),
+                        String cleanTitle = a.optString("title")
+                                .replace("**", "").trim();
+                        String kindLabel = a.optString("target_kind", "none");
+                        for (int k = 0; k < kinds.length; k++)
+                            if (kinds[k].equals(kindLabel)) kindLabel = kindLabels[k];
+                        row(cleanTitle,
                                 (a.optBoolean("enabled", true) ? "مفعّل" : "موقوف")
-                                        + " | " + a.optString("target_kind")
+                                        + " | " + kindLabel
                                         + " | مشاهدات " + a.optLong("views_count")
                                         + " | نقرات " + a.optLong("clicks_count"),
                                 i < rows.length() - 1,
-                                v -> sheet(a.optString("title"),
+                                v -> sheet(cleanTitle,
                                         new String[]{"تعديل هذا الإعلان",
                                                 a.optBoolean("enabled", true)
                                                         ? "إيقاف" : "تفعيل"},
                                         (d, w) -> {
                                             if (w == 0) {
                                                 editingId[0] = a.optString("id");
-                                                title.setText(a.optString("title"));
+                                                title.setText(cleanTitle);
                                                 body.setText(a.optString("body"));
                                                 targetName.setText(a.optString("target_username", ""));
+                                                String savedUrl = a.optString("target_url", "");
+                                                targetUrl.setText("null".equals(savedUrl) ? "" : savedUrl);
+                                                for (int k = 0; k < kinds.length; k++)
+                                                    if (kinds[k].equals(a.optString("target_kind")))
+                                                        kindIndex[0] = k;
+                                                for (int k = 0; k < audiences.length; k++)
+                                                    if (audiences[k].equals(a.optString("audience")))
+                                                        audienceIndex[0] = k;
+                                                enabled[0] = a.optBoolean("enabled", true);
+                                                dismissible[0] = a.optBoolean("dismissible", true);
+                                                maxViews.setText(String.valueOf(
+                                                        a.optLong("max_views_per_day")));
+                                                announceTargetPeer = null;
+                                                refreshRows.run();
                                                 toast("عدّل ثم اضغط نشر / حفظ");
                                             } else {
                                                 rpcDone("admin_announcement_set_enabled",
@@ -5137,6 +5285,11 @@ public class MainActivity extends Activity {
                     }
                     shadow();
                 }));
+    }
+
+    private void showAnnounceRefresh(EditTextBoldCursor title,
+            EditTextBoldCursor body) {
+        if (announcePreviewRefresh != null) announcePreviewRefresh.run();
     }
 
     // ---------- feature picker: ready-made selectable list ----------
