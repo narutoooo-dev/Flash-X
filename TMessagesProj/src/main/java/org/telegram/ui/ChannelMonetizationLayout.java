@@ -295,20 +295,18 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         balanceLayout.addView(balanceSubtitle, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 17, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 22, 4, 22, 0));
 
         balanceButton = new ButtonWithCounterView(context, resourcesProvider).setRound();
-        balanceButton.setEnabled(MessagesController.getInstance(currentAccount).config.channelRevenueWithdrawalEnabled.get());
+        balanceButton.setEnabled(true);
         balanceButton.setText(getString(R.string.MonetizationWithdraw), false);
         balanceButton.setVisibility(View.GONE);
         balanceButton.setOnClickListener(v -> {
             if (!v.isEnabled() || balanceButton.isLoading() || ChannelMonetizationLayout.this.starsBalanceButton != null && ChannelMonetizationLayout.this.starsBalanceButton.isLoading()) {
                 return;
             }
-            TwoStepVerificationActivity passwordFragment = new TwoStepVerificationActivity();
-            passwordFragment.setDelegate(1, password -> initWithdraw(false, password, passwordFragment));
-            balanceButton.setLoading(true);
-            passwordFragment.preload(() -> {
-                balanceButton.setLoading(false);
-                fragment.presentFragment(passwordFragment);;
-            });
+            // Internal GRAM wallet only: no Fragment, no external
+            // withdrawal, no 2FA dead-end. Opens the original
+            // wallet screen where the balance already lives.
+            fragment.presentFragment(
+                    new org.telegram.ui.Wallet.WalletActivity());
         });
         balanceLayout.addView(balanceButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.TOP | Gravity.FILL_HORIZONTAL, 18, 13, 18, 0));
 
@@ -459,17 +457,13 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                 return;
             }
 
-            TwoStepVerificationActivity passwordFragment = new TwoStepVerificationActivity();
-            passwordFragment.setDelegate(1, password -> initWithdraw(true, password, passwordFragment));
-            starsBalanceButton.setLoading(true);
-            passwordFragment.preload(() -> {
-                starsBalanceButton.setLoading(false);
-                fragment.presentFragment(passwordFragment);;
-            });
+            initWithdraw(true, null, null);
         });
 
         starsAdsButton = new ButtonWithCounterView(context, resourcesProvider).setRound();
-        starsAdsButton.setEnabled(false);
+        // Buy Ads is GRAM-paid: enabled immediately, never gated
+        // on the Stars balance loading.
+        starsAdsButton.setEnabled(true);
         starsAdsButton.setText(getString(R.string.MonetizationStarsAds), false);
         starsAdsButton.setOnClickListener(v -> {
             if (!v.isEnabled() || starsAdsButton.isLoading()) return;
@@ -488,13 +482,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
 
         starsBalanceEditText.setOnEditorActionListener((textView, i, keyEvent) -> {
             if (i == EditorInfo.IME_ACTION_NEXT) {
-                TwoStepVerificationActivity passwordFragment = new TwoStepVerificationActivity();
-                passwordFragment.setDelegate(1, password -> initWithdraw(true, password, passwordFragment));
-                starsBalanceButton.setLoading(true);
-                passwordFragment.preload(() -> {
-                    starsBalanceButton.setLoading(false);
-                    fragment.presentFragment(passwordFragment);
-                });
+                initWithdraw(true, null, null);
                 return true;
             }
             return false;
@@ -529,7 +517,10 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
 
         listView = new UniversalRecyclerView(fragment, this::fillItems, this::onClick, this::onLongClick);
         listView.setLayoutManager(listView.layoutManager = createCommonLayoutManager(context));
-        listView.setClipToPadding(false);
+        // Clip below the sticky glass header: content must never
+        // paint through the title pill (balance/buttons collided
+        // with the channel name while scrolling, 2026-12-27 video).
+        listView.setClipToPadding(true);
         listView.setSections();
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
@@ -584,134 +575,25 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         TLRPC.User currentUser = UserConfig.getInstance(currentAccount).getCurrentUser();
         if (parentActivity == null || currentUser == null) return;
 
-        TLObject r;
-        if (stars) {
-            TLRPC.TL_payments_getStarsRevenueWithdrawalUrl req = new TLRPC.TL_payments_getStarsRevenueWithdrawalUrl();
-            req.ton = false;
-            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-            req.password = password != null ? password : new TLRPC.TL_inputCheckPasswordEmpty();
-            req.flags |= 2;
-            req.amount = starsBalanceEditTextValue;
-            r = req;
-        } else {
-            TLRPC.TL_payments_getStarsRevenueWithdrawalUrl req = new TLRPC.TL_payments_getStarsRevenueWithdrawalUrl();
-            req.ton = true;
-            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-            req.password = password != null ? password : new TLRPC.TL_inputCheckPasswordEmpty();
-            r = req;
-        }
-        ConnectionsManager.getInstance(currentAccount).sendRequest(r, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (error != null) {
-                if ("PASSWORD_MISSING".equals(error.text) || error.text.startsWith("PASSWORD_TOO_FRESH_") || error.text.startsWith("SESSION_TOO_FRESH_")) {
-                    if (passwordFragment != null) {
-                        passwordFragment.needHideProgress();
+        // Internal flow only: Stars -> GRAM wallet on our server
+        // (gram_earnings_withdraw_amount). Never a Fragment/TON
+        // withdrawal URL, never an external browser.
+        if (!stars) return;
+        final long withdrawAmount = starsBalanceEditTextAll
+                ? 0 : starsBalanceEditTextValue;
+        starsBalanceButton.setLoading(true);
+        org.telegram.messenger.flash.FlashEconomy.withdrawStarsToGram(
+                currentAccount, withdrawAmount, (ok, error) ->
+                AndroidUtilities.runOnUIThread(() -> {
+                    starsBalanceButton.setLoading(false);
+                    if (!ok) {
+                        BulletinFactory.showError(error);
+                        return;
                     }
-                    AlertDialog.Builder builder = new AlertDialog.Builder(parentActivity);
-                    builder.setTitle(LocaleController.getString(R.string.EditAdminTransferAlertTitle));
-
-                    LinearLayout linearLayout = new LinearLayout(parentActivity);
-                    linearLayout.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(2), AndroidUtilities.dp(24), 0);
-                    linearLayout.setOrientation(LinearLayout.VERTICAL);
-                    builder.setView(linearLayout);
-
-                    TextView messageTextView = new TextView(parentActivity);
-                    ThemeBind.textColor(messageTextView, Theme.key_dialogTextBlack);
-                    messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-                    messageTextView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
-                    messageTextView.setText(AndroidUtilities.replaceTags(LocaleController.getString(R.string.WithdrawChannelAlertText)));
-                    linearLayout.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-
-                    LinearLayout linearLayout2 = new LinearLayout(parentActivity);
-                    linearLayout2.setOrientation(LinearLayout.HORIZONTAL);
-                    linearLayout.addView(linearLayout2, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 11, 0, 0));
-
-                    ImageView dotImageView = new ImageView(parentActivity);
-                    dotImageView.setImageResource(R.drawable.list_circle);
-                    dotImageView.setPadding(LocaleController.isRTL ? AndroidUtilities.dp(11) : 0, AndroidUtilities.dp(9), LocaleController.isRTL ? 0 : AndroidUtilities.dp(11), 0);
-                    ThemeBind.colorFilter(dotImageView, Theme.key_dialogTextBlack, PorterDuff.Mode.MULTIPLY);
-
-                    messageTextView = new TextView(parentActivity);
-                    ThemeBind.textColor(messageTextView, Theme.key_dialogTextBlack);
-                    messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-                    messageTextView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
-                    messageTextView.setText(AndroidUtilities.replaceTags(LocaleController.getString(R.string.EditAdminTransferAlertText1)));
-                    if (LocaleController.isRTL) {
-                        linearLayout2.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-                        linearLayout2.addView(dotImageView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT));
-                    } else {
-                        linearLayout2.addView(dotImageView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
-                        linearLayout2.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-                    }
-
-                    linearLayout2 = new LinearLayout(parentActivity);
-                    linearLayout2.setOrientation(LinearLayout.HORIZONTAL);
-                    linearLayout.addView(linearLayout2, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 11, 0, 0));
-
-                    dotImageView = new ImageView(parentActivity);
-                    dotImageView.setImageResource(R.drawable.list_circle);
-                    dotImageView.setPadding(LocaleController.isRTL ? AndroidUtilities.dp(11) : 0, AndroidUtilities.dp(9), LocaleController.isRTL ? 0 : AndroidUtilities.dp(11), 0);
-                    ThemeBind.colorFilter(dotImageView, Theme.key_dialogTextBlack, PorterDuff.Mode.MULTIPLY);
-
-                    messageTextView = new TextView(parentActivity);
-                    ThemeBind.textColor(messageTextView, Theme.key_dialogTextBlack);
-                    messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-                    messageTextView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
-                    messageTextView.setText(AndroidUtilities.replaceTags(LocaleController.getString(R.string.EditAdminTransferAlertText2)));
-                    if (LocaleController.isRTL) {
-                        linearLayout2.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-                        linearLayout2.addView(dotImageView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT));
-                    } else {
-                        linearLayout2.addView(dotImageView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
-                        linearLayout2.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-                    }
-
-                    if ("PASSWORD_MISSING".equals(error.text)) {
-                        builder.setPositiveButton(LocaleController.getString(R.string.EditAdminTransferSetPassword), (dialogInterface, i) -> fragment.presentFragment(new TwoStepVerificationSetupActivity(TwoStepVerificationSetupActivity.TYPE_INTRO, null)));
-                        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-                    } else {
-                        messageTextView = new TextView(parentActivity);
-                        ThemeBind.textColor(messageTextView, Theme.key_dialogTextBlack);
-                        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-                        messageTextView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
-                        messageTextView.setText(LocaleController.getString(R.string.EditAdminTransferAlertText3));
-                        linearLayout.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 11, 0, 0));
-
-                        builder.setNegativeButton(LocaleController.getString(R.string.OK), null);
-                    }
-                    if (passwordFragment != null) {
-                        passwordFragment.showDialog(builder.create());
-                    } else {
-                        fragment.showDialog(builder.create());
-                    }
-                } else if ("SRP_ID_INVALID".equals(error.text)) {
-                    TL_account.getPassword getPasswordReq = new TL_account.getPassword();
-                    ConnectionsManager.getInstance(currentAccount).sendRequest(getPasswordReq, (response2, error2) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (error2 == null) {
-                            TL_account.Password currentPassword = (TL_account.Password) response2;
-                            passwordFragment.setCurrentPasswordInfo(null, currentPassword);
-                            TwoStepVerificationActivity.initPasswordNewAlgo(currentPassword);
-                            initWithdraw(stars, passwordFragment.getNewSrpPassword(), passwordFragment);
-                        }
-                    }), ConnectionsManager.RequestFlagWithoutLogin);
-                } else {
-                    if (passwordFragment != null) {
-                        passwordFragment.needHideProgress();
-                        passwordFragment.finishFragment();
-                    }
-                    BulletinFactory.showError(error);
-                }
-            } else {
-                passwordFragment.needHideProgress();
-                passwordFragment.finishFragment();
-                if (response instanceof TLRPC.TL_payments_starsRevenueWithdrawalUrl) {
-                    Browser.openUrl(getContext(), ((TLRPC.TL_payments_starsRevenueWithdrawalUrl) response).url);
-                    if (stars) {
-                        loadStarsStats(true);
-                    }
-                }
-                reloadTransactions();
-            }
-        }));
+                    loadStarsStats(true);
+                    initLevel();
+                    reloadTransactions();
+                }));
     }
 
     private void setBalance(long crypto_amount, long amount) {
@@ -724,13 +606,13 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
             formatter.setGroupingUsed(false);
         }
         formatter.setMaximumFractionDigits(crypto_amount / 1_000_000_000.0 > 1.5 ? 2 : 6);
-        SpannableStringBuilder ssb = new SpannableStringBuilder(replaceTON("TON " + formatter.format(crypto_amount / 1_000_000_000.0), balanceTitle.getPaint(), .9f, true));
+        SpannableStringBuilder ssb = new SpannableStringBuilder(replaceTON("GRAM " + formatter.format(crypto_amount / 1_000_000_000.0), balanceTitle.getPaint(), .9f, true));
         int index = TextUtils.indexOf(ssb, ".");
         if (index >= 0) {
             ssb.setSpan(balanceTitleSizeSpan, index, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         balanceTitle.setText(ssb);
-        balanceSubtitle.setText("≈" + BillingController.getInstance().formatCurrency(amount, "USD"));
+        balanceSubtitle.setText(LocaleController.isRTL ? "محفظة GRAM الداخلية" : "Internal GRAM wallet");
     }
 
     private void setStarsBalance(TL_stars.StarsAmount amount, int blockedUntil) {
@@ -744,7 +626,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         }
         starsBalance = amount;
         starsBalanceTitle.setText(ssb);
-        starsBalanceSubtitle.setText("≈" + BillingController.getInstance().formatCurrency((long) (stars_rate * amount.amount * 100.0), "USD"));
+        starsBalanceSubtitle.setText(LocaleController.isRTL ? "قابلة للتحويل إلى محفظة GRAM" : "Convertible to your GRAM wallet");
         starsBalanceEditTextContainer.setVisibility(amount.amount > 0 ? VISIBLE : GONE);
         if (starsBalanceEditTextAll) {
             starsBalanceEditTextIgnore = true;
@@ -902,11 +784,11 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
             lifetimeValue.amount = (long) (lifetimeValue.crypto_amount / 1_000_000_000.0 * ton_rate * 100.0);
             lifetimeValue.currency = "USD";
             proceedsAvailable = true;
-            balanceButton.setVisibility(balances.available_balance.amount > 0 && balances.withdrawal_enabled ? View.VISIBLE : View.GONE);
+            balanceButton.setVisibility(View.VISIBLE);
         } else {
-            if (stars_rate == 0) {
-                return;
-            }
+            // No USD rate on our server: never gate the real Stars
+            // balance on it (that left the title blank and the
+            // button at Withdraw 0).
             availableValue.contains2 = true;
             availableValue.crypto_amount2 = balances.available_balance;
             availableValue.amount2 = (long) (availableValue.crypto_amount2.amount * stars_rate * 100.0);
@@ -942,12 +824,38 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
     protected void onAttachedToWindow() {
         instance = this;
         super.onAttachedToWindow();
+        org.telegram.messenger.flash.FlashAds.setMonetizationListener(
+                this::onFlashRealtime);
         checkLearnSheet();
+    }
+
+    /** Server realtime: switch-off / wallet / stars changed on
+     *  another device or by Admin: reload from server truth. */
+    private void onFlashRealtime(String table, org.json.JSONObject record) {
+        AndroidUtilities.runOnUIThread(() -> {
+            if ("flash_ads_channel_settings".equals(table)) {
+                String uuid = FlashBridge.uuidForLong(-dialogId);
+                if (record != null && uuid != null
+                        && !uuid.equals(record.optString("chat_id", ""))) {
+                    return;
+                }
+                if (record != null && record.has("ads_enabled")) {
+                    initialSwitchOffValue = switchOffValue =
+                            !record.optBoolean("ads_enabled", true);
+                    if (listView != null && listView.adapter != null) {
+                        listView.adapter.update(true);
+                    }
+                }
+            }
+            initLevel();
+            reloadTransactions();
+        });
     }
 
     @Override
     protected void onDetachedFromWindow() {
         instance = null;
+        org.telegram.messenger.flash.FlashAds.setMonetizationListener(null);
         super.onDetachedFromWindow();
         if (actionBar != null) {
             actionBar.setCastShadows(true);
@@ -974,9 +882,9 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
     private StatisticActivity.ChartViewData revenueChart;
     private StatisticActivity.ChartViewData starsRevenueChart;
     private boolean proceedsAvailable = false;
-    private final ProceedOverview availableValue =      ProceedOverview.as("TON", "XTR", getString(R.string.MonetizationOverviewAvailable));
-    private final ProceedOverview lastWithdrawalValue = ProceedOverview.as("TON", "XTR", getString(R.string.MonetizationOverviewLastWithdrawal));
-    private final ProceedOverview lifetimeValue =       ProceedOverview.as("TON", "XTR", getString(R.string.MonetizationOverviewTotal));
+    private final ProceedOverview availableValue =      ProceedOverview.as("GRAM", "XTR", getString(R.string.MonetizationOverviewAvailable));
+    private final ProceedOverview lastWithdrawalValue = ProceedOverview.as("GRAM", "XTR", getString(R.string.MonetizationOverviewLastWithdrawal));
+    private final ProceedOverview lifetimeValue =       ProceedOverview.as("GRAM", "XTR", getString(R.string.MonetizationOverviewTotal));
 
     private final static int CHECK_SWITCHOFF = 1;
     private final static int BUTTON_LOAD_MORE_TRANSACTIONS = 2;
@@ -1048,6 +956,16 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                                 .movePointLeft(9).stripTrailingZeros()
                                 .toPlainString() + " GRAM"));
             }
+            if (flashAdsStats != null
+                    && !flashAdsStats.optBoolean("eligible", true)) {
+                items.add(UItem.asButton(0,
+                        ar ? "حالة الإعلانات" : "Ads status",
+                        flashAdsStats.optBoolean("admin_disabled", false)
+                                ? (ar ? "موقوفة من الإدارة" : "Disabled by Admin")
+                                : (ar ? "تحتاج " : "Needs ")
+                                  + flashAdsStats.optLong("min_subscribers", 100)
+                                  + (ar ? " مشترك" : " subscribers")));
+            }
             items.add(UItem.asCheck(CHECK_SWITCHOFF,
                     getString(R.string.MonetizationSwitchOff))
                     .setChecked(switchOffValue));
@@ -1088,9 +1006,16 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         TLRPC.TL_channels_restrictSponsoredMessages req = new TLRPC.TL_channels_restrictSponsoredMessages();
         req.channel = MessagesController.getInstance(currentAccount).getInputChannel(-dialogId);
         req.restricted = switchOffValue;
+        final boolean requested = switchOffValue;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> {
             if (err != null) {
                 AndroidUtilities.runOnUIThread(() -> {
+                    // Persist-or-revert: never show a switch state
+                    // the server did not store.
+                    switchOffValue = initialSwitchOffValue;
+                    if (listView != null && listView.adapter != null) {
+                        listView.adapter.update(true);
+                    }
                     BulletinFactory.showError(err);
                 });
             } else if (res instanceof TLRPC.Updates) {
@@ -1224,7 +1149,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
 
                 SpannableStringBuilder s = new SpannableStringBuilder(crypto_currency + " ");
                 CharSequence finalS;
-                if ("TON".equalsIgnoreCase(crypto_currency)) {
+                if ("GRAM".equalsIgnoreCase(crypto_currency) || "TON".equalsIgnoreCase(crypto_currency)) {
                     String formatted = formatter.format(value.crypto_amount / 1_000_000_000.0);
                     int index = formatted.indexOf('.');
                     if (index >= 0) {
@@ -1246,7 +1171,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                     finalS = s;
                 }
                 SpannableStringBuilder cryptoAmount = new SpannableStringBuilder(finalS);
-                if ("TON".equalsIgnoreCase(crypto_currency)) {
+                if ("GRAM".equalsIgnoreCase(crypto_currency) || "TON".equalsIgnoreCase(crypto_currency)) {
                     int index = TextUtils.indexOf(cryptoAmount, ".");
                     if (index >= 0) {
                         cryptoAmount.setSpan(new RelativeSizeSpan(13f / 16f), index, cryptoAmount.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1254,7 +1179,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                 }
                 amountContainer[i].setVisibility(View.VISIBLE);
                 cryptoAmountView[i].setText(cryptoAmount);
-                amountView[i].setText("≈" + BillingController.getInstance().formatCurrency(amount, value.currency));
+                amountView[i].setText("");
             }
         }
 
@@ -1383,7 +1308,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
 
             SpannableStringBuilder value = new SpannableStringBuilder();
             value.append(type < 0 ? "-" : "+");
-            value.append("TON ");
+            value.append("GRAM ");
             value.append(formatter.format((Math.abs(amount) / 1_000_000_000.0)));
             int index = TextUtils.indexOf(value, ".");
             if (index >= 0) {
@@ -1527,7 +1452,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         SpannableStringBuilder amountText = new SpannableStringBuilder();
         amountText.append(type < 0 ? "-" : "+");
         amountText.append(formatter.format(Math.round(Math.abs(amount) / 1_000_000_000.0 * 100000.0) / 100000.0));
-        amountText.append(" TON");
+        amountText.append(" GRAM");
         int index = TextUtils.indexOf(amountText, ".");
         if (index >= 0) {
             amountText.setSpan(new RelativeSizeSpan(24f / 18f), 0, index, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1612,12 +1537,8 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         }
 
         ButtonWithCounterView button = new ButtonWithCounterView(context, resourcesProvider).setRound();
-        if (transaction instanceof TL_stats.TL_broadcastRevenueTransactionWithdrawal && (((TL_stats.TL_broadcastRevenueTransactionWithdrawal) transaction).flags & 2) != 0) {
-            TL_stats.TL_broadcastRevenueTransactionWithdrawal t = (TL_stats.TL_broadcastRevenueTransactionWithdrawal) transaction;
-            button.setText(getString(R.string.MonetizationTransactionDetailWithdrawButton), false);
-            button.setOnClickListener(v -> {
-                Browser.openUrl(context, t.transaction_url);
-            });
+        // Internal GRAM only: no blockchain explorer / external URL.
+        if (false) {
         } else {
             button.setText(getString(R.string.OK), false);
             button.setOnClickListener(v -> {
@@ -2040,7 +1961,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                 listView = new UniversalRecyclerView(context, currentAccount, classGuid, true, this::fillItems, this::onClick, null, resourcesProvider);
                 setClipChildren(false);
                 setClipToPadding(false);
-                listView.setClipToPadding(false);
+                listView.setClipToPadding(true);
                 listView.setSections(dp(12), dp(16), false);
                 listView.adapter.setApplyBackground(false);
                 listView.setCaptureSectionsDecoratorAllowed(true);

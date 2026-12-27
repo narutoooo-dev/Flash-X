@@ -1827,7 +1827,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
             drawable.setBounds(0, 0, dp(21), dp(21));
             star.setSpan(new ImageSpan(drawable), 0, star.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
-            ton = new SpannableString("TON");
+            ton = new SpannableString("GRAM");
             drawable = context.getResources().getDrawable(R.drawable.mini_gram_72).mutate();
             ColoredImageSpan span = new ColoredImageSpan(drawable);
             span.recolorDrawable = false;
@@ -2053,13 +2053,22 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                 }
                 imageView.setImageDrawable(getPlatformDrawable("fragment"));
             } else if (transaction.peer instanceof TL_stars.TL_starsTransactionPeerPremiumBot) {
-                titleTextView.setText(getString(R.string.StarsTransactionBot));
+                // Internal Flash X ledger row: show its real title
+                // (admin grant, earnings conversion, ...) instead of
+                // a generic top-up label.
+                titleTextView.setText(transaction.title != null
+                        && !transaction.title.isEmpty()
+                        ? transaction.title
+                        : getString(R.string.StarsTransactionBot));
                 imageView.setImageDrawable(getPlatformDrawable("premiumbot"));
             } else if (transaction.peer instanceof TL_stars.TL_starsTransactionPeerUnsupported) {
                 titleTextView.setText(getString(R.string.StarsTransactionUnsupported));
                 imageView.setImageDrawable(getPlatformDrawable("?"));
             } else if (transaction.peer instanceof TL_stars.TL_starsTransactionPeerAds) {
-                titleTextView.setText(getString(R.string.StarsTransactionAds));
+                titleTextView.setText(transaction.title != null
+                        && !transaction.title.isEmpty()
+                        ? transaction.title
+                        : getString(R.string.StarsTransactionAds));
                 imageView.setImageDrawable(getPlatformDrawable("ads"));
             } else {
                 titleTextView.setText("");

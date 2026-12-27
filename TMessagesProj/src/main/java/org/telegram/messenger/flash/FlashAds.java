@@ -32,6 +32,23 @@ public final class FlashAds {
         void onResult(JSONArray result, String error);
     }
 
+    public interface MonetizationListener {
+        void onRealtime(String table, JSONObject record);
+    }
+
+    private static volatile MonetizationListener monetizationListener;
+
+    public static void setMonetizationListener(
+            MonetizationListener listener) {
+        monetizationListener = listener;
+    }
+
+    /** Called by FlashBridge realtime for ads/wallet/stars tables. */
+    static void onRealtime(String table, JSONObject record) {
+        MonetizationListener l = monetizationListener;
+        if (l != null) l.onRealtime(table, record);
+    }
+
     static boolean handle(TLObject request, RequestDelegate cb) {
         if (request instanceof TLRPC.TL_messages_getSponsoredMessages) {
             serve((TLRPC.TL_messages_getSponsoredMessages) request, cb);
@@ -261,6 +278,18 @@ public final class FlashAds {
         }
     }
 
+    /** Advertiser stop: refunds unspent hold to GRAM wallet. */
+    public static void stop(int account, String campaignId,
+                            JsonCallback cb) {
+        try {
+            JSONObject args = new JSONObject()
+                    .put("p_campaign", campaignId);
+            rpcObject(account, "flash_ads_stop", args, cb);
+        } catch (Exception e) {
+            cb.onResult(null, "FLASH_ADS_FAILED");
+        }
+    }
+
     public static void pause(int account, String campaignId, boolean pause,
                              JsonCallback cb) {
         try {
@@ -324,6 +353,8 @@ public final class FlashAds {
         if (m.contains("ads_disabled")) return "ADS_DISABLED";
         if (m.contains("account_restricted")) return "ACCOUNT_RESTRICTED";
         if (m.contains("wallet_frozen")) return "WALLET_FROZEN";
+        if (m.contains("campaign_state_invalid")) return "ADS_CAMPAIGN_STATE";
+        if (m.contains("campaign_not_found")) return "ADS_CAMPAIGN_NOT_FOUND";
         return "FLASH_ADS_FAILED";
     }
 

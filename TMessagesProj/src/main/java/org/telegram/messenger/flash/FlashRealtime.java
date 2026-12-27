@@ -69,7 +69,16 @@ public final class FlashRealtime {
                 .put(change("flash_reaction_signals", null))
                 .put(change("chat_members", "user_id=eq." + client.getUserId()))
                 .put(change("stories", null))
-                .put(change("user_presence", null));
+                .put(change("user_presence", null))
+                // Monetization: switch-off + balances must update
+                // live on every device (RLS scopes rows; channel
+                // settings are owner/admin readable, migration
+                // 202612270030 adds them to the publication).
+                .put(change("flash_ads_channel_settings", null))
+                .put(change("wallet_accounts",
+                        "user_id=eq." + client.getUserId()))
+                .put(change("stars_balances",
+                        "user_id=eq." + client.getUserId()));
         JSONObject config = new JSONObject().put("postgres_changes", changes);
         return frame("realtime:inbox:" + client.getUserId(), "phx_join",
                 new JSONObject().put("config", config)

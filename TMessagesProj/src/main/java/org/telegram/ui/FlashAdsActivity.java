@@ -290,8 +290,8 @@ public class FlashAdsActivity extends UniversalFragment {
                     c.optString("ad_text", ""), sub));
         }
         items.add(UItem.asShadow(t(
-                "اضغط إعلانًا معتمدًا لإيقافه مؤقتًا أو استئنافه.",
-                "Tap an approved ad to pause or resume it.")));
+                "اضغط إعلانًا معتمدًا لإيقافه مؤقتًا أو استئنافه. اضغط مطولًا لإيقافه نهائيًا واسترداد ما لم يُصرف.",
+                "Tap an approved ad to pause or resume it. Long-press to stop it and refund the unspent budget.")));
     }
 
     private String statusText(String status) {
@@ -347,7 +347,24 @@ public class FlashAdsActivity extends UniversalFragment {
     @Override
     protected boolean onLongClick(UItem item, View view, int position,
                                   float x, float y) {
-        return false;
+        if (item.id < ROW_CAMPAIGN_BASE) return false;
+        JSONObject c = campaigns.optJSONObject(
+                item.id - ROW_CAMPAIGN_BASE);
+        if (c == null) return false;
+        String status = c.optString("status", "");
+        if (!"approved".equals(status) && !"paused".equals(status)
+                && !"pending".equals(status)) {
+            return false;
+        }
+        FlashAds.stop(currentAccount, c.optString("id", ""),
+                (result, error) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (error != null) {
+                        BulletinFactory.showError(error);
+                    } else {
+                        loadAll();
+                    }
+                }));
+        return true;
     }
 
     private void submit() {

@@ -1898,6 +1898,18 @@ public final class FlashBridge {
     private static void handleRealtimeChange(String table, String event,
             JSONObject record, JSONObject oldRecord) {
         try {
+            if ("flash_ads_channel_settings".equals(table)
+                    || "wallet_accounts".equals(table)
+                    || "stars_balances".equals(table)) {
+                if ("wallet_accounts".equals(table) && record != null
+                        && record.has("balance")) {
+                    FlashWallet.noteBalance(currentAccount(),
+                            record.optLong("balance", 0));
+                }
+                FlashAds.onRealtime(table,
+                        record != null ? record : oldRecord);
+                return;
+            }
             if (table != null && table.startsWith("secret_")) {
                 // Secret chats: ordered qts sync delivers, realtime
                 // only triggers it (typing/read push directly).

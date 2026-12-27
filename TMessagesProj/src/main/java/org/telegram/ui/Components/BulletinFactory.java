@@ -314,6 +314,18 @@ public final class BulletinFactory {
                     ar = "إنشاء الإعلانات يتم داخل التطبيق فقط.";
                     en = "Ads are created inside the app only.";
                     break;
+                case "ADS_CAMPAIGN_STATE":
+                    ar = "لا يمكن تنفيذ هذا الإجراء على الإعلان في حالته الحالية.";
+                    en = "This action is not available for the ad in its current state.";
+                    break;
+                case "ADS_CAMPAIGN_NOT_FOUND":
+                    ar = "لم يُعثر على هذا الإعلان.";
+                    en = "This ad was not found.";
+                    break;
+                case "ADS_CHANNEL_FORBIDDEN":
+                    ar = "لا تملك صلاحية تغيير إعدادات إعلانات هذه القناة.";
+                    en = "You cannot change ads settings for this channel.";
+                    break;
                 case "ADS_REPORT_FAILED":
                 case "FLASH_ADS_FAILED":
                     ar = "تعذر تنفيذ إجراء الإعلان. حاول مرة أخرى.";

@@ -61,7 +61,21 @@ public final class FlashEconomy {
             return true;
         }
         if (request instanceof TL_stars.TL_payments_getStarsTransactions) {
-            starsStatus(cb);
+            // Monetization tabs: ton=true is our internal GRAM
+            // wallet ledger, ton=false is the Stars ledger. They
+            // must never return the same rows (video: TON tab
+            // listed Star amounts with a '?' icon).
+            TL_stars.TL_payments_getStarsTransactions req =
+                    (TL_stars.TL_payments_getStarsTransactions) request;
+            if (req.ton) gramTransactions(cb);
+            else starsStatus(cb);
+            return true;
+        }
+        if (request instanceof TLRPC.TL_payments_getStarsRevenueWithdrawalUrl) {
+            // No Fragment/TON external withdrawal exists on our
+            // server. Any legacy caller gets the internal
+            // Stars -> GRAM conversion, never a URL to open.
+            earningsWithdraw(cb);
             return true;
         }
         if (request instanceof TL_stars.TL_payments_getStarsTopupOptions) {
@@ -364,9 +378,17 @@ public final class FlashEconomy {
                             long overall = o == null ? 0
                                     : o.optLong("overall_nano", current);
                             if (req.ton) {
-                                st.available_balance = tonAmount(available);
-                                st.current_balance = tonAmount(current);
-                                st.overall_revenue = tonAmount(overall);
+                                // GRAM slot = internal wallet balance
+                                // (server wallet_balance_nano), not
+                                // Stars re-labelled as TON.
+                                long wallet = o == null ? 0
+                                        : o.optLong("wallet_balance_nano", 0);
+                                long adsEarned = o == null ? 0
+                                        : o.optLong("ads_earned_nano", 0);
+                                st.available_balance = tonAmount(wallet);
+                                st.current_balance = tonAmount(wallet);
+                                st.overall_revenue = tonAmount(
+                                        Math.max(wallet, adsEarned));
                             } else {
                                 long rate = o == null ? 1_000_000_000L
                                         : Math.max(1, o.optLong(
@@ -386,7 +408,7 @@ public final class FlashEconomy {
                                     && o.optBoolean("withdrawal_enabled",
                                             true);
                             res.status = st;
-                            res.usd_rate = 0;
+                            res.usd_rate = 1; // no USD rate; avoids div-by-zero, UI shows GRAM
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int code, String msg) {
@@ -462,6 +484,131 @@ public final class FlashEconomy {
         }
     }
 
+
+    public interface WithdrawCallback {
+        void onResult(boolean ok, String error);
+    }
+
+    /** Internal Stars -> GRAM wallet conversion (amount 0 = all). */
+    public static void withdrawStarsToGram(int account, long amount,
+                                           WithdrawCallback cb) {
+        final int slot = account;
+        final String key = "earnings-" + slot + "-"
+                + java.util.UUID.randomUUID();
+        try {
+            JSONObject args = new JSONObject()
+                    .put("p_idempotency", key)
+                    .put("p_amount", amount);
+            FlashBridge.clientFor(account).rpc(
+                    "gram_earnings_withdraw_amount", args,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject o = rows != null && rows.length() > 0
+                                    ? rows.optJSONObject(0) : null;
+                            if (o != null && o.has("wallet_balance")) {
+                                FlashWallet.noteBalance(slot,
+                                        o.optLong("wallet_balance", 0));
+                            }
+                            FlashWallet.refresh(slot, null);
+                            cb.onResult(true, null);
+                        }
+                        @Override public void onError(int code, String msg) {
+                            String m = msg == null ? "" : msg;
+                            if (m.contains("too_small")
+                                    || m.contains("nothing_to_withdraw")) {
+                                cb.onResult(false,
+                                        "AVAILABLE_BALANCE_TOO_SMALL");
+                            } else if (m.contains("wallet_frozen")) {
+                                cb.onResult(false, "WALLET_UNAVAILABLE");
+                            } else if (m.contains("disabled")) {
+                                cb.onResult(false, "FEATURE_DISABLED");
+                            } else {
+                                cb.onResult(false,
+                                        "EARNINGS_WITHDRAW_FAILED");
+                            }
+                        }
+                    });
+        } catch (Exception e) {
+            cb.onResult(false, "EARNINGS_WITHDRAW_FAILED");
+        }
+    }
+
+    private static TL_stars.StarsTransactionPeer peerForKind(String kind) {
+        if (kind == null) kind = "";
+        if (kind.contains("ads")) {
+            return new TL_stars.TL_starsTransactionPeerAds();
+        }
+        if (kind.contains("earnings_withdraw")
+                || kind.contains("admin")
+                || kind.contains("grant")
+                || kind.contains("adjust")) {
+            // Internal Flash X credit/debit: original Premium-bot
+            // platform icon + title, never '?' / In-App Purchase.
+            return new TL_stars.TL_starsTransactionPeerPremiumBot();
+        }
+        return new TL_stars.TL_starsTransactionPeerPremiumBot();
+    }
+
+    /** GRAM wallet ledger for the Monetization GRAM tab. */
+    private static void gramTransactions(RequestDelegate cb) {
+        try {
+            JSONObject args = new JSONObject().put("p_limit", 50);
+            FlashBridge.client().rpc("wallet_history", args,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            TL_stars.TL_payments_starsStatus res =
+                                    new TL_stars.TL_payments_starsStatus();
+                            res.balance = tonAmount(0);
+                            res.next_offset = "";
+                            JSONArray history = null;
+                            if (rows != null && rows.length() > 0) {
+                                history = rows.optJSONArray(0);
+                                if (history == null
+                                        && rows.optJSONObject(0) != null) {
+                                    history = rows;
+                                }
+                            }
+                            if (history != null) {
+                                for (int i = 0; i < history.length(); i++) {
+                                    JSONObject e =
+                                            history.optJSONObject(i);
+                                    if (e == null) continue;
+                                    TL_stars.TL_starsTransaction tx =
+                                            new TL_stars
+                                                    .TL_starsTransaction();
+                                    tx.id = e.optString("id", "");
+                                    tx.amount = tonAmount(
+                                            e.optLong("delta", 0));
+                                    tx.date = (int) FlashBridge
+                                            .epochSeconds(e.optString(
+                                                    "created_at", null));
+                                    tx.title = e.optString("comment", "");
+                                    tx.description =
+                                            e.optString("kind", "");
+                                    tx.peer = peerForKind(
+                                            e.optString("kind", ""));
+                                    res.history.add(tx);
+                                }
+                            }
+                            FlashBridge.ok(cb, res);
+                        }
+                        @Override public void onError(int code, String msg) {
+                            TL_stars.TL_payments_starsStatus res =
+                                    new TL_stars.TL_payments_starsStatus();
+                            res.balance = tonAmount(0);
+                            res.next_offset = "";
+                            FlashBridge.ok(cb, res);
+                        }
+                    });
+        } catch (Exception e) {
+            TL_stars.TL_payments_starsStatus res =
+                    new TL_stars.TL_payments_starsStatus();
+            res.balance = tonAmount(0);
+            res.next_offset = "";
+            FlashBridge.ok(cb, res);
+        }
+    }
+
     private static void starsStatus(RequestDelegate cb) {
         // Balance + history from flash_stars_history: when the user
         // enabled "hide channel name" in Privacy, the server already
@@ -516,9 +663,10 @@ public final class FlashEconomy {
                                                                 null));
                                         tx.title = entry.optString(
                                                 "title", "");
-                                        tx.description = "";
-                                        tx.peer = new TL_stars
-                                                .TL_starsTransactionPeerUnsupported();
+                                        tx.description = entry.optString(
+                                                "kind", "");
+                                        tx.peer = peerForKind(
+                                                entry.optString("kind", ""));
                                         res.history.add(tx);
                                     }
                                 }
