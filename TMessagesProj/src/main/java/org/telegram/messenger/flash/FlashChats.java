@@ -7222,7 +7222,11 @@ final class FlashChats {
                                 });
                     }
                     @Override public void onError(int c, String m) {
-                        FlashBridge.errSilent(cb, "FLASH_ERROR");
+                        // Never hang on Loading stats: answer with
+                        // the original stats screen (zeros) on any
+                        // transient server failure; reopening retries.
+                        buildStats(chatId, broadcast, new JSONArray(),
+                                new JSONArray(), cb);
                     }
                 });
     }
@@ -8184,6 +8188,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 
