@@ -793,7 +793,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             case VIEW_TYPE_HEADER_2:
                 HeaderCell cell = new HeaderCell(mContext, Theme.key_graySectionText, 16, 0, false);
                 cell.setHeight(32);
-                view = announcementCell;
+                view = cell;
                 view.setClickable(false);
                 break;
             case VIEW_TYPE_GRAY_SECTION:
