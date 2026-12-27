@@ -1349,6 +1349,11 @@
     <string name="WalletSendInstantly">إرسال فوري</string>
     <string name="WalletSendInstantlyInfo">تصل التحويلات الداخلية فورًا داخل Flash X.</string>
     <string name="WalletProfileOwnsNoGrams">لا يمتلك %1$s أي GRAM بعد.</string>
+    <string name="ThemeColors">ألوان السمة</string>
+    <string name="LiquidGlass">الزجاج السائل</string>
+    <string name="LiquidGlassSubtitle">زجاج للتنقل والعناوين وحقل الكتابة والأوراق والقوائم</string>
+    <string name="LiquidGlassPreview">الزجاج السائل</string>
+    <string name="LiquidGlassInfo">الشدة %1$d%%. تنطبق على التنقل والعناوين وحقل الكتابة والأوراق والقوائم. الإيقاف يعيد المظهر الأصلي.</string>
 </resources>
 
 

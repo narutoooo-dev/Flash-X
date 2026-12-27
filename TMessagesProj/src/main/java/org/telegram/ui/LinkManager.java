@@ -104,7 +104,7 @@ public class LinkManager {
         if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
             return handleHttp(uri);
 
-        if ("tg".equalsIgnoreCase(scheme))
+        if ("tg".equalsIgnoreCase(scheme) || "flashx".equalsIgnoreCase(scheme))
             return handleTg(uri);
 
         if ("ton".equalsIgnoreCase(scheme))
@@ -338,6 +338,11 @@ public class LinkManager {
         final String fourth = segments.size() > 3 ? segments.get(3) : null;
         final String fifth  = segments.size() > 4 ? segments.get(4) : null;
 
+        if ("theme-colors".equalsIgnoreCase(first)
+                || ("appearance".equalsIgnoreCase(first) && "theme-colors".equalsIgnoreCase(second))) {
+            presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC).highlightLiquidGlassRow());
+            return true;
+        }
         // legacy paths:
         if ("theme".equalsIgnoreCase(first) || "themes".equalsIgnoreCase(first)) { // open_settings = 2;
             presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC));

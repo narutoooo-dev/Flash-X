@@ -663,13 +663,29 @@ public class GlassEngine {
     private static void checkGlassSettings() {
         final boolean isBlurEnabled = LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR);
         final boolean isLiquidGlassEnabled = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
+        float intensity = 0.55f;
+        try {
+            android.content.SharedPreferences prefs =
+                    org.telegram.messenger.MessagesController.getGlobalMainSettings();
+            if (prefs != null) {
+                intensity = prefs.getFloat("flash_liquid_glass_"
+                        + org.telegram.messenger.UserConfig.selectedAccount
+                        + "_intensity", 0.55f);
+            }
+            int perf = org.telegram.messenger.SharedConfig.getDevicePerformanceClass();
+            float cap = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ? 0f
+                    : perf == org.telegram.messenger.SharedConfig.PERFORMANCE_CLASS_LOW ? 0.45f
+                    : perf == org.telegram.messenger.SharedConfig.PERFORMANCE_CLASS_AVERAGE ? 0.7f : 1f;
+            intensity = Math.max(0f, Math.min(cap, intensity));
+        } catch (Throwable ignored) {}
 
         final boolean glassSettingsInvalidated = glassSettings == null
             || glassSettings.isBlurEnabled != isBlurEnabled
-            || glassSettings.isLiquidGlassEnabled != isLiquidGlassEnabled;
+            || glassSettings.isLiquidGlassEnabled != isLiquidGlassEnabled
+            || Float.compare(glassSettings.intensity, intensity) != 0;
 
         if (glassSettingsInvalidated) {
-            glassSettings = new GlassSettings(isBlurEnabled, isLiquidGlassEnabled);
+            glassSettings = new GlassSettings(isBlurEnabled, isLiquidGlassEnabled, intensity);
             glassSettingsGenerationId++;
         }
     }

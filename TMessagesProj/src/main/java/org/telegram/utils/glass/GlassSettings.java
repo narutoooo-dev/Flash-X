@@ -6,10 +6,15 @@ public class GlassSettings {
 
     public final boolean isBlurEnabled;
     public final boolean isLiquidGlassEnabled;
+    public final float intensity;
 
     public GlassSettings(boolean isBlurEnabled, boolean isLiquidGlassEnabled) {
+        this(isBlurEnabled, isLiquidGlassEnabled, 0.55f);
+    }
+    public GlassSettings(boolean isBlurEnabled, boolean isLiquidGlassEnabled, float intensity) {
         this.isBlurEnabled = isBlurEnabled;
         this.isLiquidGlassEnabled = isLiquidGlassEnabled;
+        this.intensity = Math.max(0f, Math.min(1f, intensity));
     }
 
     @Override
@@ -23,11 +28,12 @@ public class GlassSettings {
 
         GlassSettings settings = (GlassSettings) object;
         return isBlurEnabled == settings.isBlurEnabled
-                && isLiquidGlassEnabled == settings.isLiquidGlassEnabled;
+                && isLiquidGlassEnabled == settings.isLiquidGlassEnabled
+                && Float.compare(intensity, settings.intensity) == 0;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(isBlurEnabled, isLiquidGlassEnabled);
+        return Objects.hash(isBlurEnabled, isLiquidGlassEnabled, intensity);
     }
 }

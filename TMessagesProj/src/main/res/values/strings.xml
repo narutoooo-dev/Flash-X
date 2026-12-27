@@ -12213,6 +12213,11 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
+    <string name="ThemeColors">Theme Colors</string>
+    <string name="LiquidGlass">Liquid Glass</string>
+    <string name="LiquidGlassSubtitle">Glass navigation, headers, composer, sheets and menus</string>
+    <string name="LiquidGlassPreview">Liquid Glass</string>
+    <string name="LiquidGlassInfo">Intensity %1$d%%. Applies to navigation, headers, composer, sheets and menus. Off restores the original appearance.</string>
 </resources>
 
 

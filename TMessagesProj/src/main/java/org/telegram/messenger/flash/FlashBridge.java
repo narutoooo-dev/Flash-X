@@ -4730,7 +4730,7 @@ public final class FlashBridge {
                             try {
                                 android.content.Intent intent = new android.content.Intent(
                                         android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse("tg://resolve?domain=" + bot
+                                        android.net.Uri.parse("flashx://resolve?domain=" + bot
                                                 + "&start=" + pendingCode[currentAccount()]));
                                 intent.setPackage("org.telegram.messenger");
                                 intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);

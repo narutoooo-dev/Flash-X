@@ -2426,8 +2426,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                     }
                                     break;
                                 }
+                                case "flashx":
                                 case "tg": {
-                                    String url = data.toString();
+                                    String url = data.toString().replaceFirst("(?i)^flashx:", "tg:");
                                     if (url.startsWith("tg:premium_offer") || url.startsWith("tg://premium_offer")) {
                                         String finalUrl = url.replace("tg:premium_offer", "tg://premium_offer");
                                         AndroidUtilities.runOnUIThread(() -> {
@@ -2696,8 +2697,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         if (intCode != 0) {
                                             code = "" + intCode;
                                         }
-                                    } else if (url.startsWith("tg:openmessage") || url.startsWith("tg://openmessage")) {
-                                        url = url.replace("tg:openmessage", "tg://telegram.org").replace("tg://openmessage", "tg://telegram.org");
+                                    } else if (url.startsWith("tg:openmessage") || url.startsWith("flashx://openmessage")) {
+                                        url = url.replace("tg:openmessage", "tg://telegram.org").replace("flashx://openmessage", "tg://telegram.org");
                                         data = Uri.parse(url);
 
                                         String userID = data.getQueryParameter("user_id");
@@ -2754,7 +2755,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         data = Uri.parse(url);
                                         theme = data.getQueryParameter("slug");
                                     } else if (url.startsWith("tg:settings") || url.startsWith("tg://settings")) {
-                                        if (url.contains("themes") || url.contains("theme")) {
+                                        if (url.contains("theme-colors")) {
+                                            open_settings = 26;
+                                        } else if (url.contains("themes") || url.contains("theme")) {
                                             open_settings = 2;
                                         } else if (url.contains("devices")) {
                                             open_settings = 3;
@@ -3304,6 +3307,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 boolean closePrevious = false;
                 if (open_settings == 1) {
                     fragment = new SettingsActivity();
+                } else if (open_settings == 26) {
+                    fragment = new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC).highlightLiquidGlassRow();
                 } else if (open_settings == 2) {
                     fragment = new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC);
                 } else if (open_settings == 3) {

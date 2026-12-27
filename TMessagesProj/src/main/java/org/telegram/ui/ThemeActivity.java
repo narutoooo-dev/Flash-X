@@ -64,6 +64,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.flash.FlashLiquidGlass;
 import org.telegram.messenger.time.SunDate;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
@@ -237,6 +238,11 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     @Keep
     private int liteModeRow;
     private int liteModeInfoRow;
+    @Keep private int liquidGlassHeaderRow;
+    @Keep private int liquidGlassPreviewRow;
+    @Keep private int liquidGlassRow;
+    @Keep private int liquidGlassIntensityRow;
+    @Keep private int liquidGlassInfoRow;
 
     private int appIconHeaderRow;
     @Keep
@@ -268,6 +274,11 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private boolean highlightSensitiveRow;
     public ThemeActivity highlightSensitiveRow() {
         this.highlightSensitiveRow = true;
+        return this;
+    }
+    private boolean highlightLiquidGlassRow;
+    public ThemeActivity highlightLiquidGlassRow() {
+        this.highlightLiquidGlassRow = true;
         return this;
     }
 
@@ -685,6 +696,11 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         otherSectionRow = -1;
         liteModeRow = -1;
         liteModeInfoRow = -1;
+        liquidGlassHeaderRow = -1;
+        liquidGlassPreviewRow = -1;
+        liquidGlassRow = -1;
+        liquidGlassIntensityRow = -1;
+        liquidGlassInfoRow = -1;
 
         textSizeRow = -1;
         backgroundRow = -1;
@@ -774,6 +790,12 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             bubbleRadiusHeaderRow = rowCount++;
             bubbleRadiusRow = rowCount++;
             bubbleRadiusInfoRow = rowCount++;
+
+            liquidGlassHeaderRow = rowCount++;
+            liquidGlassPreviewRow = rowCount++;
+            liquidGlassRow = rowCount++;
+            liquidGlassIntensityRow = rowCount++;
+            liquidGlassInfoRow = rowCount++;
 
             chatListHeaderRow = rowCount++;
             chatListRow = rowCount++;
@@ -1216,7 +1238,15 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         ((DefaultItemAnimator) listView.getItemAnimator()).setDelayAnimations(false);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         listView.setOnItemClickListener((view, position, x, y) -> {
-            if (position == enableAnimationsRow) {
+            if (position == liquidGlassRow) {
+                boolean enabled = !FlashLiquidGlass.isEnabled(currentAccount);
+                FlashLiquidGlass.setEnabled(currentAccount, enabled);
+                if (view instanceof TextCheckCell) {
+                    ((TextCheckCell) view).setChecked(enabled);
+                }
+                listAdapter.notifyItemChanged(liquidGlassPreviewRow);
+                listAdapter.notifyItemChanged(liquidGlassInfoRow);
+            } else if (position == enableAnimationsRow) {
                 SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                 boolean animations = preferences.getBoolean("view_animations", true);
                 SharedPreferences.Editor editor = preferences.edit();
@@ -1609,6 +1639,14 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             listView.setItemAnimator(itemAnimator);
         }
 
+        if (highlightLiquidGlassRow) {
+            updateRows(false);
+            highlightLiquidGlassRow = false;
+            listView.scrollToPosition(Math.max(0, liquidGlassHeaderRow));
+            AndroidUtilities.runOnUIThread(() -> {
+                listView.highlightRow(() -> liquidGlassRow);
+            }, 200);
+        }
         if (highlightSensitiveRow) {
             updateRows(false);
             highlightSensitiveRow = false;
@@ -2173,6 +2211,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         private final static int TYPE_SAVE_TO_GALLERY = 19;
         private final static int TYPE_APP_ICON = 20;
         private final static int TYPE_CHOOSE_COLOR = 21;
+        private final static int TYPE_LIQUID_GLASS_PREVIEW = 22;
 
         private Context mContext;
         private boolean first = true;
@@ -2357,6 +2396,17 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     view = new ThemedBrightnessControlCell(mContext, BrightnessControlCell.TYPE_DEFAULT) {
                         @Override
                         protected void didChangedValue(float value) {
+                            RecyclerView.ViewHolder self = listView.findContainingViewHolder(this);
+                            if (self != null && self.getAdapterPosition() == liquidGlassIntensityRow) {
+                                FlashLiquidGlass.setIntensity(currentAccount, value);
+                                RecyclerView.ViewHolder preview = listView.findViewHolderForAdapterPosition(liquidGlassPreviewRow);
+                                if (preview != null && preview.itemView instanceof LiquidGlassPreviewCell) {
+                                    ((LiquidGlassPreviewCell) preview.itemView).updatePreview();
+                                }
+                                RecyclerView.ViewHolder info = listView.findViewHolderForAdapterPosition(liquidGlassInfoRow);
+                                if (info != null) listAdapter.onBindViewHolder(info, liquidGlassInfoRow);
+                                return;
+                            }
                             int oldValue = (int) (Theme.autoNightBrighnessThreshold * 100);
                             int newValue = (int) (value * 100);
                             Theme.autoNightBrighnessThreshold = value;
@@ -2559,6 +2609,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     cell.setFocusable(false);
                     view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                     break;
+                case TYPE_LIQUID_GLASS_PREVIEW:
+                    view = new LiquidGlassPreviewCell(mContext);
+                    break;
                 case TYPE_SAVE_TO_GALLERY:
                     view = new RadioButtonCell(mContext);
                     break;
@@ -2635,6 +2688,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         cell.setText(getLocationSunString());
                     } else if (position == swipeGestureInfoRow) {
                         cell.setText(getString("ChatListSwipeGestureInfo", R.string.ChatListSwipeGestureInfo));
+                    } else if (position == liquidGlassInfoRow) {
+                        int percent = Math.round(FlashLiquidGlass.intensity(currentAccount) * 100);
+                        cell.setText(LocaleController.formatString(R.string.LiquidGlassInfo, percent));
                     } else if (position == liteModeInfoRow) {
                         cell.setText(getString("LiteModeInfo", R.string.LiteModeInfo));
                     } else {
@@ -2679,6 +2735,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         headerCell.setText(getString("TextSizeHeader", R.string.TextSizeHeader));
                     } else if (position == chatListHeaderRow) {
                         headerCell.setText(getString("ChatList", R.string.ChatList));
+                    } else if (position == liquidGlassHeaderRow) {
+                        headerCell.setText(getString(R.string.ThemeColors));
                     } else if (position == bubbleRadiusHeaderRow) {
                         headerCell.setText(getString("BubbleRadius", R.string.BubbleRadius));
                     } else if (position == swipeGestureHeaderRow) {
@@ -2696,12 +2754,16 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 }
                 case TYPE_BRIGHTNESS: {
                     BrightnessControlCell cell = (BrightnessControlCell) holder.itemView;
-                    cell.setProgress(Theme.autoNightBrighnessThreshold);
+                    cell.setProgress(position == liquidGlassIntensityRow
+                            ? FlashLiquidGlass.intensity(currentAccount)
+                            : Theme.autoNightBrighnessThreshold);
                     break;
                 }
                 case TYPE_TEXT_CHECK: {
                     TextCheckCell textCheckCell = (TextCheckCell) holder.itemView;
-                    if (position == scheduleLocationRow) {
+                    if (position == liquidGlassRow) {
+                        textCheckCell.setTextAndValueAndCheck(getString(R.string.LiquidGlass), getString(R.string.LiquidGlassSubtitle), FlashLiquidGlass.isEnabled(currentAccount), true, true);
+                    } else if (position == scheduleLocationRow) {
                         textCheckCell.setTextAndCheck(getString("AutoNightLocation", R.string.AutoNightLocation), Theme.autoNightScheduleByLocation, true);
                     } else if (position == enableAnimationsRow) {
                         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
@@ -2746,6 +2808,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     } else if (position == browserRow) {
                         checkCell.setTextAndValueAndIconAndCheck(getString(R.string.InappBrowser), getString(R.string.InappBrowserInfo), R.drawable.msg2_language, getMessagesController().isWebBrowserInAppEnabled(), 0, false, true);
                     }
+                    break;
+                }
+                case TYPE_LIQUID_GLASS_PREVIEW: {
+                    ((LiquidGlassPreviewCell) holder.itemView).updatePreview();
                     break;
                 }
                 case TYPE_THEME_LIST: {
@@ -2813,6 +2879,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     cell.updateDayNightMode();
                     break;
                 }
+                case TYPE_LIQUID_GLASS_PREVIEW:
+                    view = new LiquidGlassPreviewCell(mContext);
+                    break;
                 case TYPE_SAVE_TO_GALLERY: {
                     RadioButtonCell radioCell = (RadioButtonCell) holder.itemView;
                     if (position == saveToGalleryOption1Row) {
@@ -2845,7 +2914,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     position == contactsReimportRow || position == contactsSortRow ||
                     position == bluetoothScoRow || position == searchEngineRow) {
                 return TYPE_TEXT_SETTING;
-            } else if (position == automaticBrightnessInfoRow || position == scheduleLocationInfoRow || position == swipeGestureInfoRow || position == stickersInfoRow || position == liteModeInfoRow) {
+            } else if (position == automaticBrightnessInfoRow || position == scheduleLocationInfoRow || position == swipeGestureInfoRow || position == stickersInfoRow || position == liteModeInfoRow || position == liquidGlassInfoRow) {
                 return TYPE_TEXT_INFO_PRIVACY;
             } else if (position == themeInfoRow || position == nightTypeInfoRow || position == scheduleFromToInfoRow ||
                     position == settings2Row || position == newThemeInfoRow || position == chatListInfoRow || position == bubbleRadiusInfoRow ||
@@ -2857,14 +2926,14 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             } else if (position == scheduleHeaderRow || position == automaticHeaderRow || position == preferedHeaderRow ||
                     position == settingsRow || position == themeHeaderRow || position == textSizeHeaderRow ||
                     position == chatListHeaderRow || position == bubbleRadiusHeaderRow || position == swipeGestureHeaderRow ||
-                    position == selectThemeHeaderRow || position == appIconHeaderRow || position == mediaSoundHeaderRow ||
+                    position == selectThemeHeaderRow || position == appIconHeaderRow || position == mediaSoundHeaderRow || position == liquidGlassHeaderRow ||
                     position == otherHeaderRow) {
                 return TYPE_HEADER;
-            } else if (position == automaticBrightnessRow) {
+            } else if (position == automaticBrightnessRow || position == liquidGlassIntensityRow) {
                 return TYPE_BRIGHTNESS;
             } else if (position == scheduleLocationRow || position == sendByEnterRow ||
                     position == raiseToSpeakRow || position == raiseToListenRow || position == pauseOnRecordRow ||
-                    position == directShareRow || position == pauseOnMediaRow || position == nextMediaTapRow || position == sensitiveContentRow) {
+                    position == directShareRow || position == pauseOnMediaRow || position == nextMediaTapRow || position == sensitiveContentRow || position == liquidGlassRow) {
                 return TYPE_TEXT_CHECK;
             } else if (position == textSizeRow) {
                 return TYPE_TEXT_SIZE;
@@ -2891,10 +2960,48 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 return TYPE_SAVE_TO_GALLERY;
             } else if (position == appIconSelectorRow) {
                 return TYPE_APP_ICON;
+            } else if (position == liquidGlassPreviewRow) {
+                return TYPE_LIQUID_GLASS_PREVIEW;
             } else if (position == changeUserColor) {
                 return TYPE_CHOOSE_COLOR;
             }
             return TYPE_TEXT_SETTING;
+        }
+    }
+
+    private class LiquidGlassPreviewCell extends FrameLayout {
+        private final TextView pill;
+        private final View gradient;
+        LiquidGlassPreviewCell(Context context) {
+            super(context);
+            gradient = new View(context);
+            gradient.setBackground(new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF5B8CFF, 0xFF9B5BFF, 0xFFFF7AC6}));
+            addView(gradient, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 92, Gravity.TOP, 16, 8, 16, 8));
+            pill = new TextView(context);
+            pill.setText(getString(R.string.LiquidGlassPreview));
+            pill.setTextSize(15);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(18), dp(10), dp(18), dp(10));
+            addView(pill, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+            updatePreview();
+        }
+        void updatePreview() {
+            boolean enabled = FlashLiquidGlass.isEnabled(currentAccount);
+            float intensity = FlashLiquidGlass.intensity(currentAccount);
+            int base = Theme.getColor(Theme.key_windowBackgroundWhite);
+            int alpha = enabled ? Math.round(235 - 150 * intensity) : 255;
+            int color = (alpha << 24) | (base & 0x00FFFFFF);
+            pill.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            pill.setBackground(Theme.createRoundRectDrawable(dp(22), color));
+            pill.setAlpha(enabled ? 0.72f + 0.28f * intensity : 1f);
+            gradient.setAlpha(enabled ? 0.55f + 0.45f * intensity : 0.35f);
+            invalidate();
+        }
+        @Override protected void onMeasure(int w, int h) {
+            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(dp(108), MeasureSpec.EXACTLY));
         }
     }
 

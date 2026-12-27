@@ -420,16 +420,21 @@ public class GlassCaptureSourceCanvas {
                 int frostedGlassDownsample,
                 int normalizationDownsample
         ) {
-            if (this.glassDownsample != glassDownsample) {
+            float intensity = GlassEngine.getCurrentGlassSettings().intensity;
+            float glassScale = 0.35f + 1.3f * intensity;
+            float frostedScale = 0.5f + intensity;
+            if (this.glassDownsample != glassDownsample
+                    || Math.abs(glassRadius - blurRadiusForDownsample(dpf2(7) * glassScale, glassDownsample)) > 0.01f) {
                 this.glassDownsample = glassDownsample;
-                glassRadius = blurRadiusForDownsample(dpf2(7), glassDownsample);
+                glassRadius = blurRadiusForDownsample(dpf2(7) * glassScale, glassDownsample);
                 renderNode.setRenderEffect(RenderEffect.createBlurEffect(
                         glassRadius, glassRadius, Shader.TileMode.CLAMP));
             }
-            if (this.frostedGlassDownsample != frostedGlassDownsample) {
+            if (this.frostedGlassDownsample != frostedGlassDownsample
+                    || Math.abs(frostedGlassRadius - blurRadiusForDownsample(dpf2(36) * frostedScale, frostedGlassDownsample)) > 0.01f) {
                 this.frostedGlassDownsample = frostedGlassDownsample;
                 frostedGlassRadius = blurRadiusForDownsample(
-                        dpf2(36), frostedGlassDownsample);
+                        dpf2(36) * frostedScale, frostedGlassDownsample);
                 renderNodeGlassFrosted.setRenderEffect(RenderEffect.createBlurEffect(
                         frostedGlassRadius, frostedGlassRadius, Shader.TileMode.CLAMP));
                 renderNodeFrostedFiltered.setRenderEffect(RenderEffect.createBlurEffect(
