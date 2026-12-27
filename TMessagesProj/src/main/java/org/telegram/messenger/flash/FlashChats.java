@@ -7198,37 +7198,55 @@ final class FlashChats {
             FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
         }
+        // Parallel real-data load with a short total deadline: the
+        // old sequential selects could sit on "Loading stats..." for
+        // up to a minute (30 s deadline each). Both fire together;
+        // whichever answers paints the original stats screen, and a
+        // slow/failed leg answers with what arrived instead of
+        // hanging. Reopening retries for fresh numbers.
+        final JSONArray[] membersBox = {null};
+        final JSONArray[] messagesBox = {null};
+        final java.util.concurrent.atomic.AtomicBoolean answered =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Runnable finish = () -> {
+            if (membersBox[0] == null || messagesBox[0] == null) return;
+            if (!answered.compareAndSet(false, true)) return;
+            buildStats(chatId, broadcast, membersBox[0],
+                    messagesBox[0], cb);
+        };
         FlashBridge.client().select("chat_members",
                 "chat_id=eq." + chatId + "&select=user_id,is_muted",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray members) {
-                        FlashBridge.client().select("messages",
-                                "chat_id=eq." + chatId
-                                        + "&select=id,views_count,"
-                                        + "forwards_count,sender_id"
-                                        + "&order=created_at.desc&limit=50",
-                                new FlashSupabaseClient.Callback<JSONArray>() {
-                                    @Override public void onSuccess(
-                                            JSONArray messages) {
-                                        buildStats(chatId, broadcast,
-                                                members, messages, cb);
-                                    }
-                                    @Override public void onError(
-                                            int c, String m) {
-                                        buildStats(chatId, broadcast,
-                                                members, new JSONArray(),
-                                                cb);
-                                    }
-                                });
+                        membersBox[0] = members;
+                        finish.run();
                     }
                     @Override public void onError(int c, String m) {
-                        // Never hang on Loading stats: answer with
-                        // the original stats screen (zeros) on any
-                        // transient server failure; reopening retries.
-                        buildStats(chatId, broadcast, new JSONArray(),
-                                new JSONArray(), cb);
+                        membersBox[0] = new JSONArray();
+                        finish.run();
                     }
                 });
+        FlashBridge.client().select("messages",
+                "chat_id=eq." + chatId
+                        + "&select=id,views_count,forwards_count,sender_id"
+                        + "&order=created_at.desc&limit=50",
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray messages) {
+                        messagesBox[0] = messages;
+                        finish.run();
+                    }
+                    @Override public void onError(int c, String m) {
+                        messagesBox[0] = new JSONArray();
+                        finish.run();
+                    }
+                });
+        // Hard 8 s ceiling: answer with whatever arrived (real
+        // partial data beats an endless Loading screen).
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+            if (membersBox[0] == null) membersBox[0] = new JSONArray();
+            if (messagesBox[0] == null) messagesBox[0] = new JSONArray();
+            finish.run();
+        }, 8000);
     }
 
     private static void buildStats(String chatId, boolean broadcast,
@@ -8188,6 +8206,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 
