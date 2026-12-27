@@ -3733,6 +3733,13 @@ final class FlashExtra {
         // hides the whole gift catalog while it is true, so our server
         // must explicitly unblock it or no gift entry point shows gifts.
         addJsonBool(res, "stargifts_blocked", false);
+        // Stars purchase runs on our server (Admin packages + manual
+        // Vodafone Cash proof/Admin approve). AppGlobalConfig defaults
+        // stars_purchase_blocked=true, so every original buy entry
+        // (balance, gift sheet, giveaway, profile, settings) showed
+        // "no star purchases are available from your country" before
+        // reaching our checkout (2026-12-27). No country/store gate.
+        addJsonBool(res, "stars_purchase_blocked", false);
         // Server-driven updates: check hourly on open (realtime
         // app_config changes force an immediate check), not the
         // upstream 24 h Play-store cadence.
