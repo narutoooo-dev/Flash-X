@@ -1620,6 +1620,7 @@ public class MainActivity extends Activity {
         iconRow("حدود التطبيق (عادي / بريميوم)", R.drawable.msg_premium_limits, true, v -> showLimits());
         iconRow("ألبومات القصص المحفوظة", R.drawable.msg_archive, true, v -> showStoryAlbums());
         iconRow("إعدادات الأعمال والبريميوم", R.drawable.settings_business, true, v -> showBusiness());
+        iconRow("روابط الأعمال والمنشورات المقترحة", R.drawable.msg_link, true, v -> showBizLinksSuggested());
         iconRow("الحد الأدنى للإصدار", R.drawable.msg_info, true, v -> showMinVersion());
         iconRow("المكالمات واللايف والتفريغ والترجمة", R.drawable.msg_calls, true, v -> showCallsAi());
         iconRow("حالة السيرفر والإيرادات والتخزين", R.drawable.msg_recent, true, v -> showStatus());
@@ -2467,6 +2468,77 @@ public class MainActivity extends Activity {
                                                 obj("p_item", sticker.optString("id")))));
                     }
                     root = saved;
+                }));
+    }
+
+    private void showBizLinksSuggested() {
+        screen("روابط الأعمال والمنشورات المقترحة", true);
+        info("روابط محادثة الأعمال: إنشاء وتعديل وحذف من شاشة الأعمال الأصلية في التطبيق، والنقر يفتح المحادثة بالنص جاهزًا دون إرسال، وعدد النقرات يظهر لصاحب الرابط. المنشورات المقترحة: لا تُنشر إلا بعد موافقة الطرفين على الشروط النهائية. اضغط أي صف للتبديل أو التنقّل بين القيم.");
+        select("app_config",
+                "select=key,value&key=in.(business_links,suggested_posts,latest_version_name,latest_version_code,latest_admin_version)",
+                (rows, error) -> ui(() -> {
+                    JSONObject links = new JSONObject();
+                    JSONObject suggested = new JSONObject();
+                    if (rows != null) for (int i = 0; i < rows.length(); i++) {
+                        JSONObject c = rows.optJSONObject(i);
+                        if (c == null) continue;
+                        String k = c.optString("key");
+                        if ("business_links".equals(k)) links = c.optJSONObject("value");
+                        else if ("suggested_posts".equals(k)) suggested = c.optJSONObject("value");
+                        else detailRow(k, c.optString("value"), true, null);
+                    }
+                    final JSONObject fl = links == null ? new JSONObject() : links;
+                    final JSONObject fs = suggested == null ? new JSONObject() : suggested;
+                    shadow();
+                    header("روابط محادثة الأعمال");
+                    row("تفعيل الروابط (تبديل)",
+                            fl.optBoolean("enabled", true) ? "مفعّل" : "متوقف", true, v -> {
+                        try { fl.put("enabled", !fl.optBoolean("enabled", true)); }
+                        catch (Exception ignored) {}
+                        rpcDone("admin_set_app_config",
+                                obj("p_key", "business_links", "p_value", fl));
+                        showBizLinksSuggested();
+                    });
+                    row("الحد الأقصى للروابط",
+                            String.valueOf(fl.optInt("max_links", 20)), true, v -> {
+                        int[] opts = {5, 10, 20, 50};
+                        int cur = fl.optInt("max_links", 20);
+                        int next = opts[0];
+                        for (int o : opts) if (o > cur) { next = o; break; }
+                        try { fl.put("max_links", next); } catch (Exception ignored) {}
+                        rpcDone("admin_set_app_config",
+                                obj("p_key", "business_links", "p_value", fl));
+                        showBizLinksSuggested();
+                    });
+                    shadow();
+                    header("المنشورات المقترحة");
+                    row("تفعيل المنشورات المقترحة (تبديل)",
+                            fs.optBoolean("enabled", true) ? "مفعّل" : "متوقف", true, v -> {
+                        try { fs.put("enabled", !fs.optBoolean("enabled", true)); }
+                        catch (Exception ignored) {}
+                        rpcDone("admin_set_app_config",
+                                obj("p_key", "suggested_posts", "p_value", fs));
+                        showBizLinksSuggested();
+                    });
+                    row("السماح بالمدفوعة بالنجوم (تبديل)",
+                            fs.optBoolean("paid_enabled", true) ? "مفعّل" : "متوقف", true, v -> {
+                        try { fs.put("paid_enabled", !fs.optBoolean("paid_enabled", true)); }
+                        catch (Exception ignored) {}
+                        rpcDone("admin_set_app_config",
+                                obj("p_key", "suggested_posts", "p_value", fs));
+                        showBizLinksSuggested();
+                    });
+                    row("حصة القناة", fs.optInt("share_percent", 85) + "%", true, v -> {
+                        int[] opts = {50, 70, 85, 100};
+                        int cur = fs.optInt("share_percent", 85);
+                        int next = opts[0];
+                        for (int o : opts) if (o > cur) { next = o; break; }
+                        try { fs.put("share_percent", next); } catch (Exception ignored) {}
+                        rpcDone("admin_set_app_config",
+                                obj("p_key", "suggested_posts", "p_value", fs));
+                        showBizLinksSuggested();
+                    });
+                    shadow();
                 }));
     }
 
