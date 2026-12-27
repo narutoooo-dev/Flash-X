@@ -1956,6 +1956,16 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
     };
     private ImageReceiver rightImage = new ImageReceiver();
+    // Before/After fullscreen slider (original viewer, no new screen):
+    // centre image is Before, this receiver is After, clipped to the
+    // right of a draggable divider that springs back to the centre.
+    private final ImageReceiver beforeAfterImage = new ImageReceiver();
+    private String beforeAfterKey;
+    private float beforeAfterFraction = 0.5f;
+    private boolean beforeAfterDragging;
+    private ValueAnimator beforeAfterSpringAnimator;
+    private final Paint beforeAfterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint beforeAfterTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private BlurringShader.ThumbBlurer leftBlur = new BlurringShader.ThumbBlurer(1, this::invalidateBlur);
     private BlurringShader.ThumbBlurer centerBlur = new BlurringShader.ThumbBlurer(1, this::invalidateBlur);
     private BlurringShader.ThumbBlurer rightBlur = new BlurringShader.ThumbBlurer(1, this::invalidateBlur);
@@ -19090,6 +19100,13 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             return false;
         }
 
+        // Before/After divider drag wins over page swipe / drag-down
+        // only on the handle column; taps elsewhere keep the
+        // original viewer gestures (zoom, swipe, close).
+        if (checkBeforeAfterMotionEvent(ev)) {
+            return true;
+        }
+
         if (longVideoPlayerRewinder.rewindCount > 0) {
             if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) {
                 longVideoPlayerRewinder.cancelRewind();
@@ -20537,6 +20554,191 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         canvas.restore();
     }
 
+    private boolean ensureBeforeAfterImage() {
+        MessageObject message = currentMessageObject;
+        if (message == null || message.messageOwner == null
+                || message.messageOwner.params == null
+                || !"1".equals(message.messageOwner.params.get("before_after"))
+                || currentEditMode != EDIT_MODE_NONE
+                || sendPhotoType != 0 || isCurrentVideo) {
+            if (beforeAfterKey != null) {
+                beforeAfterKey = null;
+                beforeAfterDragging = false;
+                beforeAfterFraction = 0.5f;
+                beforeAfterImage.setImageBitmap((Bitmap) null);
+            }
+            return false;
+        }
+        String after = message.messageOwner.params.get("before_after_after");
+        String localPath = message.messageOwner.params.get("before_after_path");
+        String key = message.getId() + ":" + (after != null ? after : localPath);
+        if (key.equals(beforeAfterKey)) {
+            return true;
+        }
+        beforeAfterKey = null;
+        beforeAfterFraction = 0.5f;
+        try {
+            beforeAfterImage.setCurrentAccount(currentAccount);
+            if (after != null && !after.isEmpty()) {
+                org.json.JSONObject json = new org.json.JSONObject(
+                        java.net.URLDecoder.decode(after, "UTF-8"));
+                TLRPC.TL_photo photo = org.telegram.messenger.flash
+                        .FlashFiles.photo(json);
+                if (photo == null || photo.sizes.isEmpty()) return false;
+                TLRPC.PhotoSize size = photo.sizes.get(0);
+                for (TLRPC.PhotoSize candidate : photo.sizes) {
+                    if (candidate != null && candidate.w > size.w) {
+                        size = candidate;
+                    }
+                }
+                beforeAfterImage.setImage(
+                        ImageLocation.getForPhoto(size, photo),
+                        AndroidUtilities.getPhotoSize() + "_"
+                                + AndroidUtilities.getPhotoSize(),
+                        null, null, message, 0);
+            } else if (localPath != null && !localPath.isEmpty()) {
+                beforeAfterImage.setImage(
+                        ImageLocation.getForPath(localPath),
+                        AndroidUtilities.getPhotoSize() + "_"
+                                + AndroidUtilities.getPhotoSize(),
+                        null, null, message, 0);
+            } else {
+                return false;
+            }
+            beforeAfterKey = key;
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void drawBeforeAfterLabel(Canvas canvas, String text,
+            float edgeX, float top, boolean left, float unit) {
+        if (text == null || text.startsWith("LOC_ERR")) return;
+        float textW = beforeAfterTextPaint.measureText(text);
+        float pad = dp(7) * unit;
+        float boxW = textW + pad * 2;
+        float boxH = dp(22) * unit;
+        float boxX = left ? edgeX : edgeX - boxW;
+        beforeAfterPaint.setStyle(Paint.Style.FILL);
+        beforeAfterPaint.setColor(0x66000000);
+        canvas.drawRoundRect(boxX, top, boxX + boxW, top + boxH,
+                boxH / 2f, boxH / 2f, beforeAfterPaint);
+        beforeAfterTextPaint.setColor(0xFFFFFFFF);
+        beforeAfterTextPaint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText(text, boxX + boxW / 2f, top + dp(15.5f) * unit,
+                beforeAfterTextPaint);
+    }
+
+    private void drawBeforeAfter(Canvas canvas, float alpha) {
+        if (!ensureBeforeAfterImage()) return;
+        float x = centerImage.getImageX();
+        float y = centerImage.getImageY();
+        float w = centerImage.getImageWidth();
+        float h = centerImage.getImageHeight();
+        if (w <= 0 || h <= 0) return;
+        float divider = x + w * beforeAfterFraction;
+        float unit = 1f / Math.max(1f, scale);
+        beforeAfterImage.setImageCoords(x, y, (int) w, (int) h);
+        beforeAfterImage.setAlpha(alpha);
+        canvas.save();
+        canvas.clipRect(x, y, x + w, y + h);
+        canvas.clipRect(divider, y, x + w, y + h);
+        if (beforeAfterImage.hasBitmapImage()) {
+            beforeAfterImage.draw(canvas);
+        } else {
+            beforeAfterPaint.setStyle(Paint.Style.FILL);
+            beforeAfterPaint.setColor(0xFF1A1A1E);
+            canvas.drawRect(divider, y, x + w, y + h, beforeAfterPaint);
+        }
+        canvas.restore();
+        canvas.save();
+        canvas.clipRect(x, y, x + w, y + h);
+        beforeAfterPaint.setStyle(Paint.Style.FILL);
+        beforeAfterPaint.setColor(0xFFFFFFFF);
+        canvas.drawRect(divider - dp(1) * unit, y,
+                divider + dp(1) * unit, y + h, beforeAfterPaint);
+        canvas.drawCircle(divider, y + h / 2f, dp(16) * unit,
+                beforeAfterPaint);
+        beforeAfterTextPaint.setColor(0xFF000000);
+        beforeAfterTextPaint.setTextSize(dp(15) * unit);
+        beforeAfterTextPaint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText("\u2039 \u203a", divider,
+                y + h / 2f + dp(5) * unit, beforeAfterTextPaint);
+        beforeAfterTextPaint.setTextSize(dp(12) * unit);
+        drawBeforeAfterLabel(canvas, getString(R.string.BeforeAfterBefore),
+                x + dp(8) * unit, y + dp(8) * unit, true, unit);
+        drawBeforeAfterLabel(canvas, getString(R.string.BeforeAfterAfter),
+                x + w - dp(8) * unit, y + dp(8) * unit, false, unit);
+        canvas.restore();
+    }
+
+    private boolean checkBeforeAfterMotionEvent(MotionEvent ev) {
+        if (!ensureBeforeAfterImage() || scale > 1.01f || rotate != 0
+                || animationInProgress != 0) {
+            beforeAfterDragging = false;
+            return false;
+        }
+        int containerWidth = getContainerViewWidth();
+        int containerHeight = getContainerViewHeight();
+        int bitmapWidth = centerImage.getBitmapWidth();
+        int bitmapHeight = centerImage.getBitmapHeight();
+        if (bitmapWidth <= 0 || bitmapHeight <= 0) return false;
+        float fit = Math.min(containerWidth / (float) bitmapWidth,
+                containerHeight / (float) bitmapHeight);
+        float width = bitmapWidth * fit;
+        float height = bitmapHeight * fit;
+        float left = containerWidth / 2f + getAdditionX(currentEditMode)
+                + translationX - width / 2f;
+        float top = containerHeight / 2f + getAdditionY(currentEditMode)
+                + translationY - height / 2f;
+        float divider = left + width * beforeAfterFraction;
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (Math.abs(ev.getX() - divider) <= dp(32)
+                    && ev.getY() >= top && ev.getY() <= top + height) {
+                if (beforeAfterSpringAnimator != null) {
+                    beforeAfterSpringAnimator.cancel();
+                    beforeAfterSpringAnimator = null;
+                }
+                beforeAfterDragging = true;
+                AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
+                return true;
+            }
+            return false;
+        }
+        if (!beforeAfterDragging) return false;
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (ev.getPointerCount() > 1) {
+                beforeAfterDragging = false;
+                return false;
+            }
+            beforeAfterFraction = Math.max(0.05f, Math.min(0.95f,
+                    (ev.getX() - left) / Math.max(1f, width)));
+            if (containerView != null) containerView.invalidate();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+            beforeAfterDragging = false;
+            if (beforeAfterSpringAnimator != null) {
+                beforeAfterSpringAnimator.cancel();
+            }
+            beforeAfterSpringAnimator = ValueAnimator.ofFloat(
+                    beforeAfterFraction, 0.5f);
+            beforeAfterSpringAnimator.setDuration(320);
+            beforeAfterSpringAnimator.setInterpolator(
+                    new OvershootInterpolator(1.4f));
+            beforeAfterSpringAnimator.addUpdateListener(animation -> {
+                beforeAfterFraction = (float) animation.getAnimatedValue();
+                if (containerView != null) containerView.invalidate();
+            });
+            beforeAfterSpringAnimator.start();
+            return true;
+        }
+        return true;
+    }
+
     private void drawCenterImageInternal(Canvas canvas, float currentMirror, float alpha) {
         boolean mirror = false;
         if (!imagesArrLocals.isEmpty()) {
@@ -20565,6 +20767,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             stickerMakerView.drawOutline(canvas, false, containerView, switchingToMode != -1);
             centerImage.setAlpha(alpha);
             centerImage.draw(canvas);
+            drawBeforeAfter(canvas, alpha);
             stickerMakerView.drawOutline(canvas, true, containerView, switchingToMode != -1);
             stickerMakerView.drawSegmentBorderPath(canvas, centerImage, centerImageTransform, containerView);
             centerImageTransformLocked = true;

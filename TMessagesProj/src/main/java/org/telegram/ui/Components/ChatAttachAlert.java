@@ -8533,7 +8533,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                         attachButton.setTextAndIcon(LAYOUT_TYPE_EMOJI, getString(R.string.ChatEmoji), GlassTabView.TabAnimation.EMOJI);
                         attachButton.setTag(LAYOUT_TYPE_EMOJI);
                     } else if (position == beforeAfterButton) {
-                        attachButton.setTextAndIcon(LAYOUT_TYPE_BEFORE_AFTER, getString(R.string.BeforeAfterAttach), GlassTabView.TabAnimation.GALLERY);
+                        attachButton.setTextAndIcon(LAYOUT_TYPE_BEFORE_AFTER, getString(R.string.BeforeAfterTab), GlassTabView.TabAnimation.GALLERY);
                         attachButton.setTag(LAYOUT_TYPE_BEFORE_AFTER);
                         err = !checkPhotoAndCameraPermission(mContext);
                     } else if (position == richButton) {

@@ -3372,6 +3372,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return;
         }
         beforeAfterImage.setCurrentAccount(currentAccount);
+        // Self-heal old/locally cached pairs: a stale album grouped_id
+        // (from the two-photo selection) must never shrink the pair
+        // into an album tile, whatever path loaded the message.
+        messageObject.messageOwner.grouped_id = 0;
+        messageObject.localGroupId = 0;
+        messageObject.localSentGroupId = 0;
         String after = messageObject.messageOwner.params
                 .get("before_after_after");
         String localPath = messageObject.messageOwner.params
@@ -3383,6 +3389,27 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 TLRPC.TL_photo photo = org.telegram.messenger.flash
                         .FlashFiles.photo(json);
                 if (photo == null || photo.sizes.isEmpty()) return;
+                // Heal bogus before-photo dims on old rows / local
+                // cache (0x0 stored, or the 720x720 placeholder):
+                // the after photo carries the pair's real framing,
+                // so the bubble measures at the true aspect instead
+                // of a tiny/square screenshot-like tile.
+                int afterW = json.optInt("width", 0);
+                int afterH = json.optInt("height", 0);
+                if (afterW > 1 && afterH > 1
+                        && messageObject.photoThumbs != null) {
+                    for (TLRPC.PhotoSize thumb
+                            : messageObject.photoThumbs) {
+                        if (thumb != null && (thumb.w <= 1
+                                || thumb.h <= 1
+                                || (thumb.w == 720
+                                        && thumb.h == 720
+                                        && afterW != afterH))) {
+                            thumb.w = afterW;
+                            thumb.h = afterH;
+                        }
+                    }
+                }
                 TLRPC.PhotoSize size = photo.sizes.get(0);
                 for (TLRPC.PhotoSize candidate : photo.sizes) {
                     if (candidate != null && candidate.w > size.w) {
@@ -3440,7 +3467,15 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         // image receiver's own coords do during recycling.
         canvas.clipRect(x, y, x + w, y + h);
         canvas.clipRect(divider, y, x + w, y + h);
-        beforeAfterImage.draw(canvas);
+        if (beforeAfterImage.hasBitmapImage()) {
+            beforeAfterImage.draw(canvas);
+        } else {
+            // After half still loading: never show the before photo
+            // under the After label.
+            beforeAfterPaint.setStyle(Paint.Style.FILL);
+            beforeAfterPaint.setColor(0xFF1A1A1E);
+            canvas.drawRect(divider, y, x + w, y + h, beforeAfterPaint);
+        }
         canvas.restore();
         canvas.save();
         canvas.clipRect(x, y, x + w, y + h);
@@ -3450,7 +3485,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         beforeAfterPaint.setShadowLayer(dp(2), 0, dp(1), 0x66000000);
         canvas.drawRect(divider - dp(1), y, divider + dp(1), y + h,
                 beforeAfterPaint);
-        canvas.drawCircle(divider, y + h / 2f, dp(16), beforeAfterPaint);
+        canvas.drawCircle(divider, y + h / 2f, dp(15), beforeAfterPaint);
         beforeAfterPaint.clearShadowLayer();
         beforeAfterTextPaint.setColor(0xFF000000);
         beforeAfterTextPaint.setTextSize(dp(15));
@@ -3460,7 +3495,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         // Labels: before (left) / after (right), Fusha, inside bubble.
         // On a narrow bubble the two pills would collide/overflow:
         // skip them, the divider handle still reads as a slider.
-        if (w >= dp(150)) {
+        if (w >= dp(110)) {
             beforeAfterTextPaint.setTextSize(dp(12));
             drawBeforeAfterLabel(canvas, getString(R.string.BeforeAfterBefore),
                     x + dp(8), y + dp(8), true);
@@ -3503,7 +3538,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (action == MotionEvent.ACTION_DOWN) {
             // Only the handle starts a drag: taps elsewhere keep the
             // original open-photo, long-press and swipe-to-reply.
-            if (Math.abs(x - divider) <= dp(28)
+            if (Math.abs(x - divider) <= dp(32)
                     && y >= imgY && y <= imgY + imgH) {
                 if (beforeAfterSpringAnimator != null) {
                     beforeAfterSpringAnimator.cancel();
@@ -9397,7 +9432,16 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                     messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW ||
                                     messageObject.type == MessageObject.TYPE_VIDEO ||
                                     messageObject.type == MessageObject.TYPE_GIF
-                                ) && currentPhotoObject.w >= currentPhotoObject.h
+                                ) && (currentPhotoObject.w >= currentPhotoObject.h
+                                    // Before/After is a comparison: it
+                                    // always takes the original
+                                    // full-width photo bubble, even
+                                    // for portrait screenshots. The
+                                    // portrait path (0.7 width, then
+                                    // height cap) squeezed it into a
+                                    // tiny nested tile with cramped
+                                    // labels/divider.
+                                    || beforeAfterActive)
                             ) {
                                 photoWidth = Math.min(getParentWidth(), AndroidUtilities.displaySize.y) - dp(64 + (checkNeedDrawShareButton(messageObject) ? 10 : 0));
                                 useFullWidth = true;
@@ -9574,6 +9618,33 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     int timeWidthTotal = timeWidth + dp((SharedConfig.bubbleRadius >= 10 ? 22 : 18) + (messageObject.isOutOwner() ? 20 : 0));
                     if (w < timeWidthTotal) {
                         w = timeWidthTotal;
+                    }
+
+                    if (beforeAfterActive && currentMessagesGroup == null
+                            && messageObject.type == MessageObject.TYPE_PHOTO) {
+                        // Full-size original photo bubble: width is
+                        // the full-width photo width above; height
+                        // follows the pair aspect, clamped to
+                        // [w/2, 4w/3] so a tall screenshot pair is
+                        // centre-cropped (halves clipped to the
+                        // bubble, full frame in the viewer) instead
+                        // of shrinking to a narrow tile, and a
+                        // panorama never becomes a thin strip.
+                        // backgroundWidth/caption/totalHeight all
+                        // derive from w/h below, so neighbouring
+                        // bubbles (e.g. a gift card) never overlap.
+                        float aspect = currentPhotoObject != null
+                                && currentPhotoObject.w > 0
+                                && currentPhotoObject.h > 0
+                                ? currentPhotoObject.w
+                                        / (float) currentPhotoObject.h
+                                : 0.75f;
+                        w = Math.max(w, photoWidth);
+                        h = Math.round(w / aspect);
+                        h = Math.max(w / 2, Math.min(h, w * 4 / 3));
+                        if (h < dp(120)) {
+                            h = dp(120);
+                        }
                     }
 
                     if (messageObject.isRoundVideo()) {

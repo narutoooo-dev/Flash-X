@@ -3323,7 +3323,10 @@ public final class FlashBridge {
                     JSONObject row = rows != null && rows.length() > 0
                             ? rows.optJSONObject(0) : null;
                     if (row == null) {
-                        beforeAfterEnabled[currentAccount()] = false;
+                        // No flag row: owner order is Before/After ON
+                        // in every variant (clip menu + tab). Only an
+                        // existing disabled/0% row turns sending off;
+                        // a missing row must not hide the entry.
                         return;
                     }
                     int rollout = row.optInt("rollout_percent", 0);
