@@ -57,7 +57,7 @@ public final class FlashEconomy {
             return true;
         }
         if (request instanceof TL_stars.TL_payments_getStarsStatus) {
-            starsStatus(cb);
+            starsStatus(0, 50, cb);
             return true;
         }
         if (request instanceof TL_stars.TL_payments_getStarsTransactions) {
@@ -67,8 +67,11 @@ public final class FlashEconomy {
             // listed Star amounts with a '?' icon).
             TL_stars.TL_payments_getStarsTransactions req =
                     (TL_stars.TL_payments_getStarsTransactions) request;
-            if (req.ton) gramTransactions(cb);
-            else starsStatus(cb);
+            int txOffset = 0;
+            try { txOffset = Math.max(0, Integer.parseInt(req.offset)); } catch (Exception ignored) {}
+            int txLimit = Math.max(1, Math.min(50, req.limit));
+            if (req.ton) gramTransactions(txOffset, txLimit, cb);
+            else starsStatus(txOffset, txLimit, cb);
             return true;
         }
         if (request instanceof TLRPC.TL_payments_getStarsRevenueWithdrawalUrl) {
@@ -550,9 +553,9 @@ public final class FlashEconomy {
     }
 
     /** GRAM wallet ledger for the Monetization GRAM tab. */
-    private static void gramTransactions(RequestDelegate cb) {
+    private static void gramTransactions(int offset, int limit, RequestDelegate cb) {
         try {
-            JSONObject args = new JSONObject().put("p_limit", 50);
+            JSONObject args = new JSONObject().put("p_limit", limit).put("p_offset", offset);
             FlashBridge.client().rpc("wallet_history", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
@@ -590,6 +593,9 @@ public final class FlashEconomy {
                                     res.history.add(tx);
                                 }
                             }
+                            res.next_offset = res.history.size() >= limit
+                                    ? String.valueOf(offset + res.history.size())
+                                    : null;
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int code, String msg) {
@@ -609,7 +615,7 @@ public final class FlashEconomy {
         }
     }
 
-    private static void starsStatus(RequestDelegate cb) {
+    private static void starsStatus(int offset, int limit, RequestDelegate cb) {
         // Balance + history from flash_stars_history: when the user
         // enabled "hide channel name" in Privacy, the server already
         // replaced channel/post titles with the generic "Channel"
@@ -617,7 +623,7 @@ public final class FlashEconomy {
         // render the real name.
         try {
             JSONObject args = new JSONObject()
-                    .put("p_limit", 50).put("p_offset", 0);
+                    .put("p_limit", limit).put("p_offset", offset);
             FlashBridge.client().rpc("flash_stars_history", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
@@ -671,6 +677,9 @@ public final class FlashEconomy {
                                     }
                                 }
                             }
+                            res.next_offset = res.history.size() >= limit
+                                    ? String.valueOf(offset + res.history.size())
+                                    : null;
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int code, String msg) {
@@ -4589,4 +4598,5 @@ public final class FlashEconomy {
     }
 
 }
+
 
