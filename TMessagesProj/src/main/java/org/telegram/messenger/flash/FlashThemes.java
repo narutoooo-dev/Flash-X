@@ -707,6 +707,9 @@ final class FlashThemes {
                                         // used to depend on the
                                         // realtime echo landing.
                                         if (messageUuid != null) {
+                                            FlashBridge
+                                                    .markPaidReactionEcho(
+                                                            messageUuid);
                                             FlashBridge.reactionUpdate(
                                                     chatUuid, messageUuid,
                                                     peer, req.msg_id, cb);
