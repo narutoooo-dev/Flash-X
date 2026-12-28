@@ -225,7 +225,8 @@ public final class FlashSupabaseClient {
         // history used to queue behind get_dialogs_full (119 KB
         // payload) on the 4-thread priority lane.
         if ("flash_chat_history".equals(label)
-                || "flash_history_page".equals(label)) return 2;
+                || "flash_history_page".equals(label)
+                || "flash_thread_history".equals(label)) return 2;
         if ("flash_bootstrap".equals(label)
                 || "get_dialogs_full".equals(label)
                 || "mark_read_seq".equals(label)
@@ -751,8 +752,20 @@ public final class FlashSupabaseClient {
     }
 
     private static boolean isTransientCode(int code) {
-        return code == -1 || code == 429
-                || code == 502 || code == 503 || code == 504;
+        return isTransientCode(code, null);
+    }
+
+    private static boolean isTransientCode(int code, String label) {
+        if (code == -1 || code == 429
+                || code == 502 || code == 503 || code == 504) {
+            return true;
+        }
+        // PostgREST surfaces a statement timeout on a read RPC as
+        // 500; history reads are idempotent, so one bounded retry
+        // beats a stuck spinner. Writes keep the old classification.
+        return code == 500 && ("flash_chat_history".equals(label)
+                || "flash_history_page".equals(label)
+                || "flash_thread_history".equals(label));
     }
 
     private static String truncateForLog(String msg) {
@@ -841,7 +854,8 @@ public final class FlashSupabaseClient {
                     boolean readRpc = "flash_bootstrap".equals(label)
                             || "get_dialogs_full".equals(label)
                             || "flash_chat_history".equals(label)
-                            || "flash_history_page".equals(label);
+                            || "flash_history_page".equals(label)
+                            || "flash_thread_history".equals(label);
                     if (stillValid && readRpc) {
                         // Paint first: a still-valid token serves
                         // this read now; renewal runs in parallel
@@ -922,7 +936,7 @@ public final class FlashSupabaseClient {
                         return;
                     }
                 }
-                if (transientRetriesLeft > 1 && isTransientCode(e.code)) {
+                if (transientRetriesLeft > 1 && isTransientCode(e.code, label)) {
                     scheduleTransientRetry(method, url, body,
                             effectiveCallback, transientRetriesLeft,
                             label, e.code, e.getMessage());
@@ -1517,6 +1531,7 @@ public final class FlashSupabaseClient {
                 || "get_dialogs_full".equals(fn)
                 || "flash_chat_history".equals(fn)
                 || "flash_history_page".equals(fn)
+                || "flash_thread_history".equals(fn)
                 // Idempotent writes: read cursor is monotonic,
                 // delete is tombstone-idempotent, presence is a
                 // heartbeat stamp. One blip used to lose the read
@@ -1537,12 +1552,21 @@ public final class FlashSupabaseClient {
         boolean walletRead = "wallet_me".equals(fn)
                 || "wallet_history".equals(fn) || "wallet_peer".equals(fn)
                 || "gram_earnings_status".equals(fn);
+        // History pages are scroll-blocking: a 45 s deadline with
+        // 4 attempts read as a hung chat. 20 s / 3 attempts with
+        // the bridge watchdog + screen retry keeps the spinner
+        // bounded while still riding out a slow server.
+        boolean historyRead = "flash_chat_history".equals(fn)
+                || "flash_history_page".equals(fn)
+                || "flash_thread_history".equals(fn);
         long deadlineMs = "send_message".equals(fn) ? 75_000
                 : "wallet_transfer".equals(fn) ? 45_000
                 : walletRead ? 12_000
+                : historyRead ? 20_000
                 : idempotent || retryableRead ? 45_000 : 30_000;
         int attempts = "wallet_transfer".equals(fn) ? 4
                 : walletRead ? 2
+                : historyRead ? 3
                 : idempotent ? 7 : retryableRead ? 4 : 0;
         FileLog.d("FlashSupabaseClient rpc start " + fn
                 + " account=" + account + " attempts=" + attempts);

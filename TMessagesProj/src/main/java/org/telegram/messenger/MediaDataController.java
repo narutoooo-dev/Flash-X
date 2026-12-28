@@ -7682,6 +7682,60 @@ public class MediaDataController extends BaseController {
 
         CharSequence cs = message[0];
         if (entities == null) entities = new ArrayList<>();
+        // Internal flashx:// routes (tg:// compatibility only) must
+        // always leave the sender with an url entity: the linkify
+        // pass above only runs for Spannable composer text, so
+        // share/edit/forward/caption paths stored them entity-less
+        // and receivers rendered plain, unclickable text.
+        try {
+            String plain = cs.toString();
+            Matcher internal = Pattern.compile(
+                    "(?i)(?<![A-Za-z0-9_/])(?:flashx|tg):(?://)?"
+                            + "[A-Za-z][A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]*")
+                    .matcher(plain);
+            while (internal.find()) {
+                int offset = internal.start();
+                int end = internal.end();
+                while (end > offset && ".,;:!?\\]}\\\'\"".indexOf(
+                        plain.charAt(end - 1)) >= 0) {
+                    end--;
+                }
+                while (end > offset && plain.charAt(end - 1) == ')'
+                        && plain.substring(offset, end).indexOf('(') < 0) {
+                    end--;
+                }
+                int length = end - offset;
+                if (length <= 0) {
+                    continue;
+                }
+                boolean covered = false;
+                for (TLRPC.MessageEntity entity : entities) {
+                    if (entity.offset < offset + length
+                            && entity.offset + entity.length > offset
+                            && (entity instanceof TLRPC.TL_messageEntityUrl
+                            || entity instanceof TLRPC.TL_messageEntityTextUrl
+                            || entity instanceof TLRPC.TL_messageEntityCode
+                            || entity instanceof TLRPC.TL_messageEntityPre
+                            || entity instanceof TLRPC.TL_messageEntitySpoiler
+                            || entity instanceof TLRPC.TL_messageEntityMention
+                            || entity instanceof TLRPC.TL_messageEntityEmail
+                            || entity instanceof TLRPC.TL_messageEntityPhone
+                            || entity instanceof TLRPC.TL_messageEntityCustomEmoji)) {
+                        covered = true;
+                        break;
+                    }
+                }
+                if (covered) {
+                    continue;
+                }
+                TLRPC.TL_messageEntityUrl entity =
+                        new TLRPC.TL_messageEntityUrl();
+                entity.offset = offset;
+                entity.length = length;
+                entity.url = plain.substring(offset, end);
+                entities.add(entity);
+            }
+        } catch (Exception ignored) {}
         addTonAddressEntities(cs, entities);
         if (parseMarkdown) {
             cs = parsePattern(cs, BOLD_PATTERN, entities, obj -> new TLRPC.TL_messageEntityBold());
@@ -10484,4 +10538,5 @@ public class MediaDataController extends BaseController {
         });
     }
 }
+
 

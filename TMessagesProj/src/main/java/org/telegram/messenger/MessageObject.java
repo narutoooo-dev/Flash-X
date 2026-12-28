@@ -8358,6 +8358,89 @@ public class MessageObject {
     public static final int ENTITIES_ALL = 0;
     public static final int ENTITIES_ONLY_HASHTAGS = 1;
 
+
+    // Flash X internal links (flashx://settings/theme-colors and every
+    // other internal route; tg:// kept as compatibility only). The
+    // original client relies on the server to create url entities and
+    // only linkifies manually for old/secret/unsent messages, so a
+    // stored or locally cached message whose entities lack the link
+    // (server rows created before flashx existed, announcements,
+    // forwards, edits) rendered it as plain, unclickable text even
+    // though LinkifyPort, Browser.isInternalUri, the manifest scheme
+    // and LaunchActivity already handle flashx. Heal at render time:
+    // add the same URLSpanBrowser an url entity would have produced,
+    // unless an existing link span or a code/pre/spoiler/text-url/
+    // custom-emoji entity already covers the range.
+    private static final Pattern FLASHX_LINK_PATTERN = Pattern.compile(
+            "(?i)(?<![A-Za-z0-9_/])(?:flashx|tg):(?://)?"
+                    + "[A-Za-z][A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]*");
+
+    public static boolean addInternalLinks(Spannable spannable,
+            ArrayList<TLRPC.MessageEntity> entities) {
+        if (spannable == null || spannable.length() == 0) {
+            return false;
+        }
+        String text = spannable.toString();
+        if (!text.contains("flashx:") && !text.contains("Flashx:")
+                && !text.contains("FLASHX:") && !text.contains("tg:")
+                && !text.contains("Tg:") && !text.contains("TG:")) {
+            return false;
+        }
+        boolean added = false;
+        Matcher matcher = FLASHX_LINK_PATTERN.matcher(text);
+        while (matcher.find()) {
+            int start = matcher.start();
+            int end = matcher.end();
+            while (end > start && ".,;:!?\\]}\\\'\"".indexOf(
+                    text.charAt(end - 1)) >= 0) {
+                end--;
+            }
+            while (end > start && text.charAt(end - 1) == ')'
+                    && text.substring(start, end).indexOf('(') < 0) {
+                end--;
+            }
+            if (end <= start) {
+                continue;
+            }
+            boolean covered = false;
+            URLSpan[] existing = spannable.getSpans(start, end,
+                    URLSpan.class);
+            if (existing != null) {
+                for (URLSpan span : existing) {
+                    if (spannable.getSpanStart(span) < end
+                            && spannable.getSpanEnd(span) > start) {
+                        covered = true;
+                        break;
+                    }
+                }
+            }
+            if (!covered && entities != null) {
+                for (TLRPC.MessageEntity entity : entities) {
+                    if (entity == null || entity.offset >= end
+                            || entity.offset + entity.length <= start) {
+                        continue;
+                    }
+                    if (entity instanceof TLRPC.TL_messageEntityCode
+                            || entity instanceof TLRPC.TL_messageEntityPre
+                            || entity instanceof TLRPC.TL_messageEntitySpoiler
+                            || entity instanceof TLRPC.TL_messageEntityTextUrl
+                            || entity instanceof TLRPC.TL_messageEntityCustomEmoji) {
+                        covered = true;
+                        break;
+                    }
+                }
+            }
+            if (covered) {
+                continue;
+            }
+            spannable.setSpan(new URLSpanBrowser(
+                    text.substring(start, end)),
+                    start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            added = true;
+        }
+        return added;
+    }
+
     public static boolean addEntitiesToText(CharSequence text, ArrayList<TLRPC.MessageEntity> entities, boolean out, boolean usernames, boolean photoViewer, boolean useManualParse) {
         return addEntitiesToText(text, entities, out, usernames, photoViewer, useManualParse, ENTITIES_ALL);
     }
@@ -8371,6 +8454,9 @@ public class MessageObject {
         URLSpan[] spans = spannable.getSpans(0, text.length(), URLSpan.class);
         boolean hasUrls = spans != null && spans.length > 0;
         if (entities == null || entities.isEmpty()) {
+            if (allowed == ENTITIES_ALL) {
+                hasUrls |= addInternalLinks(spannable, entities);
+            }
             return hasUrls;
         }
 
@@ -8663,6 +8749,9 @@ public class MessageObject {
                 final int end = entity.offset + entity.length;
                 spannable.setSpan(new SquigglyLinesSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
+        }
+        if (allowed == ENTITIES_ALL) {
+            hasUrls |= addInternalLinks(spannable, entities);
         }
         return hasUrls;
     }
@@ -14012,4 +14101,5 @@ public class MessageObject {
         return total;
     }
 }
+
 

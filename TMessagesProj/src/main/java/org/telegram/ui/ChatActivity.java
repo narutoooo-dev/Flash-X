@@ -1000,6 +1000,13 @@ public class ChatActivity extends BaseFragment implements
     private boolean first = true;
     private int first_unread_id;
     private boolean loadingForward;
+    // Flash history repair (2026-12-28): a failed history load used
+    // to leave loading=true forever (the original handler only
+    // special-cases FROZEN_METHOD_INVALID), so the top spinner never
+    // cleared and scroll paging was gated off until re-entry.
+    private int flashHistoryRetryAttempt;
+    private int flashLastDuplicateCursor;
+    private long flashLastDuplicateAt;
     private MessageObject unreadMessageObject;
     private MessageObject scrollToMessage;
     public int highlightMessageId = Integer.MAX_VALUE;
@@ -14630,7 +14637,13 @@ public class ChatActivity extends BaseFragment implements
 
         AndroidUtilities.runOnUIThread(() -> {
             if (totalItemCount - firstVisibleItemFinal - visibleItemCountFinal <= checkLoadCount && !loading) {
-                if (!endReached[0]) {
+                if (!endReached[0]
+                        && maxMessageId[0] == flashLastDuplicateCursor
+                        && System.currentTimeMillis()
+                                - flashLastDuplicateAt < 3000) {
+                    // Duplicate-page cooldown (see messagesDidLoad):
+                    // do not storm the server with the same cursor.
+                } else if (!endReached[0]) {
                     loading = true;
                     waitingForLoad.add(lastLoadIndex);
                     if (messagesByDays.size() != 0) {
@@ -22030,6 +22043,7 @@ public class ChatActivity extends BaseFragment implements
         }
 
         loadsCount++;
+        flashHistoryRetryAttempt = 0;
         long did = (Long) args[0];
         int loadIndex = did == dialog_id ? 0 : 1;
         int count = (Integer) args[1];
@@ -22490,6 +22504,15 @@ public class ChatActivity extends BaseFragment implements
             }
             messagesDict[loadIndex].put(messageId, obj);
             ArrayList<MessageObject> dayArray = messagesByDays.get(obj.dateKey);
+            if (dayArray == null) {
+                // Same day already has a date separator under a
+                // different dateKey string (cache vs server page):
+                // reuse it instead of painting the date twice.
+                dayArray = messagesByDaysSorted.get(obj.dateKeyInt);
+                if (dayArray != null) {
+                    messagesByDays.put(obj.dateKey, dayArray);
+                }
+            }
 
             final boolean addDateObjects = !isQuickRepliesOrWelcomeMessagesMode();// && chatMode != MODE_SCHEDULED;
             if (dayArray == null) {
@@ -22812,6 +22835,22 @@ public class ChatActivity extends BaseFragment implements
                 } else if (load_type != 2 || messArr.size() == 0 && messages.isEmpty()) {
                     endReached[loadIndex] = true;
                 }
+            }
+            if (!isCache && isEnd && load_type == 0) {
+                // Server said this page reaches the first message
+                // (has_more=false), even when the page is full:
+                // stop here instead of one more empty-page spinner.
+                endReached[loadIndex] = true;
+                cacheEndReached[loadIndex] = true;
+            }
+            if (!isCache && load_type == 0 && newRowsCount == 0
+                    && !messArr.isEmpty()) {
+                // Whole page was already on screen (cache/server
+                // race): remember the cursor so checkScrollForLoad
+                // does not immediately refire the identical request
+                // in a loop; the next real scroll retries it.
+                flashLastDuplicateCursor = maxMessageId[loadIndex];
+                flashLastDuplicateAt = System.currentTimeMillis();
             }
             loading = false;
             if (onChatMessagesLoaded != null) {
@@ -23191,6 +23230,34 @@ public class ChatActivity extends BaseFragment implements
                     finishFragment();
                     AccountFrozenAlert.show(currentAccount);
                     return;
+                }
+            }
+            if ((Integer) args[0] == classGuid) {
+                // Flash history repair: never leave the loading
+                // spinner stuck on a failed page. Clear the flags,
+                // keep every cached message on screen, and retry
+                // the same cursor with backoff while this chat is
+                // open (the bridge coalesces with any request that
+                // is still in flight server-side).
+                loading = false;
+                loadingForward = false;
+                if (!messages.isEmpty()) {
+                    showProgressView(false);
+                }
+                if (chatAdapter != null) {
+                    chatAdapter.updateRowsSafe();
+                }
+                if (flashHistoryRetryAttempt < 3 && !paused
+                        && !endReached[0]) {
+                    flashHistoryRetryAttempt++;
+                    long delay = flashHistoryRetryAttempt == 1 ? 2000
+                            : flashHistoryRetryAttempt == 2 ? 5000
+                            : 10000;
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (!paused && !loading && !endReached[0]) {
+                            checkScrollForLoad(true);
+                        }
+                    }, delay);
                 }
             }
         } else if (id == NotificationCenter.customStickerCreated) {

@@ -422,6 +422,9 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
         stringBuilder = new SpannableStringBuilder(oldText);
         accessibilityText = null;
         MessageObject.addLinks(false, stringBuilder, false, false, !parseLinks);
+        // Internal flashx:// routes stay clickable in bio/description
+        // even when external bio links are gated (non-premium).
+        MessageObject.addInternalLinks(stringBuilder, null);
         Emoji.replaceEmoji(stringBuilder, Theme.profile_aboutTextPaint.getFontMetricsInt(), false);
         if (lastMaxWidth <= 0) {
             lastMaxWidth = AndroidUtilities.displaySize.x - dp(18 + 18);
@@ -884,3 +887,4 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
         this.moreButtonDisabled = moreButtonDisabled;
     }
 }
+

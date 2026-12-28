@@ -9762,17 +9762,30 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (dialogId < 0 && max_id != 0) {
                             if (ChatObject.isChannel(chat)) {
                                 req.add_offset = -1;
-                                req.limit += 1;
+                                req.limit = count + 1;
                             }
                         }
                     }
-                    req.limit = count;
+                    if (req.limit == 0) {
+                        req.limit = count;
+                    }
                     req.offset_id = max_id;
                     req.offset_date = offset_date;
                     int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
                         if (response != null) {
                             TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
                             removeDeletedMessagesFromArray(dialogId, res.messages);
+                            // Channel cursor page includes the
+                            // cursor row: drop that exact row, not
+                            // blindly the newest (a gap if the
+                            // server page is strict-cursor).
+                            for (int a = res.messages.size() - 1;
+                                    a >= 0; a--) {
+                                if (res.messages.get(a).id == max_id) {
+                                    res.messages.remove(a);
+                                    break;
+                                }
+                            }
                             if (res.messages.size() > count) {
                                 res.messages.remove(0);
                             }
@@ -9821,17 +9834,26 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (dialogId < 0 && max_id != 0) {
                         if (ChatObject.isChannel(chat)) {
                             req.add_offset = -1;
-                            req.limit += 1;
+                            req.limit = count + 1;
                         }
                     }
                 }
-                req.limit = count;
+                if (req.limit == 0) {
+                    req.limit = count;
+                }
                 req.offset_id = max_id;
                 req.hash = hash;
                 long time = System.currentTimeMillis();
                 int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
                     if (response != null) {
                         TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+                        for (int a = res.messages.size() - 1;
+                                a >= 0; a--) {
+                            if (res.messages.get(a).id == max_id) {
+                                res.messages.remove(a);
+                                break;
+                            }
+                        }
                         if (res.messages.size() > count) {
                             res.messages.remove(0);
                         }
@@ -9948,11 +9970,13 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (dialogId < 0 && max_id != 0) {
                         if (ChatObject.isChannel(chat)) {
                             req.add_offset = -1;
-                            req.limit += 1;
+                            req.limit = count + 1;
                         }
                     }
                 }
-                req.limit = count;
+                if (req.limit == 0) {
+                    req.limit = count;
+                }
                 req.offset_id = max_id;
                 req.offset_date = offset_date;
 //                req.hash = hash;
@@ -9960,6 +9984,13 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (response != null) {
                         TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
                         removeDeletedMessagesFromArray(dialogId, res.messages);
+                        for (int a = res.messages.size() - 1;
+                                a >= 0; a--) {
+                            if (res.messages.get(a).id == max_id) {
+                                res.messages.remove(a);
+                                break;
+                            }
+                        }
                         if (res.messages.size() > count) {
                             res.messages.remove(0);
                         }
@@ -10380,6 +10411,15 @@ public class MessagesController extends BaseController implements NotificationCe
         }
 
         Timer.done(t1);
+        // Flash history: a server page whose count fits inside the
+        // page itself reaches the first message (bridge encodes
+        // has_more=false as count == page size). Surface that as
+        // isEnd so the original screen stops paging at the top
+        // instead of fetching one more empty page.
+        final boolean serverEnd = isEnd || (!isCache
+                && (load_type == 0 || load_type == 2)
+                && messagesRes.count > 0
+                && messagesRes.count <= messagesRes.messages.size());
         Timer.Task t2 = Timer.start(loaderLogger, "processLoadedMessages: runOnUIThread");
         AndroidUtilities.runOnUIThread(() -> {
             Timer.done(t2);
@@ -10417,13 +10457,13 @@ public class MessagesController extends BaseController implements NotificationCe
                 getMediaDataController().loadReplyMessagesForMessages(objects, dialogId, mode, threadMessageId, () -> {
                     Timer.done(t5);
                     if (!needProcess) {
-                        getNotificationCenter().postNotificationName(NotificationCenter.messagesDidLoadWithoutProcess, classGuid, resCount, isCache, isEnd, last_message_id);
+                        getNotificationCenter().postNotificationName(NotificationCenter.messagesDidLoadWithoutProcess, classGuid, resCount, isCache, serverEnd, last_message_id);
                     } else {
-                        getNotificationCenter().postNotificationName(NotificationCenter.messagesDidLoad, dialogId, count, objects, isCache, finalFirst_unread_final, last_message_id, unread_count, last_date, load_type, isEnd, classGuid, loadIndex, max_id, mentionsCount, mode);
+                        getNotificationCenter().postNotificationName(NotificationCenter.messagesDidLoad, dialogId, count, objects, isCache, finalFirst_unread_final, last_message_id, unread_count, last_date, load_type, serverEnd, classGuid, loadIndex, max_id, mentionsCount, mode);
                     }
                 }, classGuid, loaderLogger);
             } else {
-                getNotificationCenter().postNotificationName(NotificationCenter.messagesDidLoad, dialogId, count, objects, isCache, first_unread_final, last_message_id, unread_count, last_date, load_type, isEnd, classGuid, loadIndex, max_id, mentionsCount, mode);
+                getNotificationCenter().postNotificationName(NotificationCenter.messagesDidLoad, dialogId, count, objects, isCache, first_unread_final, last_message_id, unread_count, last_date, load_type, serverEnd, classGuid, loadIndex, max_id, mentionsCount, mode);
             }
 
             if (!messagesToReload.isEmpty()) {

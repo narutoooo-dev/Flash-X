@@ -1066,6 +1066,15 @@ public final class FlashBridge {
     private static final Map<String,
             java.util.List<java.util.function.Consumer<JSONObject>>>
             historyFetchWaiters[] = perAccountMaps();
+    // History RPC single-flight (2026-12-28 scroll hang): identical
+    // in-flight history pages (scroll trigger + cache reload + retry
+    // after the watchdog) share ONE server request; every waiter
+    // still builds its own TL page from the shared JSON, so no TL
+    // object is ever shared between two loads. Key includes chat,
+    // cursor and window, so different pages never coalesce.
+    private static final Map<String,
+            java.util.List<java.util.function.Consumer<JSONObject>>>
+            historyRpcWaiters[] = perAccountMaps();
     private static final JSONObject[] giftsHomeCaches = new JSONObject[4];
     private static final JSONObject[] bootstrapCaches = new JSONObject[4];
     private static final boolean[] bootstrapLoaded = new boolean[4];
@@ -4238,6 +4247,24 @@ public final class FlashBridge {
                 loadHistory(req.peer, req.limit <= 0 ? 50 : req.limit,
                         req.offset_id, req.add_offset, req.min_id,
                         req.max_id, cb);
+            } else if (object instanceof TLRPC.TL_messages_getReplies) {
+                // Channel comments / forum topic history. This was
+                // unhandled: the original screen got FLASH_UNSUPPORTED,
+                // its loading flag never cleared and the thread spun
+                // forever (2026-12-28).
+                TLRPC.TL_messages_getReplies req =
+                        (TLRPC.TL_messages_getReplies) object;
+                loadThreadHistory(req.peer, req.msg_id,
+                        req.limit <= 0 ? 50 : req.limit, req.offset_id,
+                        req.add_offset, cb);
+            } else if (object instanceof TLRPC.TL_messages_getSavedHistory) {
+                // Saved-by-peer / channel direct-message thread.
+                // Same unhandled-request hang as getReplies.
+                TLRPC.TL_messages_getSavedHistory req =
+                        (TLRPC.TL_messages_getSavedHistory) object;
+                loadSavedHistory(req.peer, req.parent_peer,
+                        req.limit <= 0 ? 50 : req.limit, req.offset_id,
+                        req.add_offset, cb);
             } else if (FlashBusiness.handleQuickReplySend(object, cb)) {
                 // quick-reply template creation (shortcut set)
             } else if (object instanceof TL_ephemeral.TL_sendMessage) {
@@ -6635,6 +6662,39 @@ public final class FlashBridge {
             // TL_chat has no banned_rights/access_hash/username fields
             // on the wire; migrated_to stays null with flag 6 clear.
         }
+        // Same internal-link heal as messages, for text-with-entities
+        // surfaces (polls, todos, notes) stored without url entities.
+        try {
+            java.util.regex.Matcher internal = java.util.regex.Pattern
+                    .compile("(?i)(?<![A-Za-z0-9_/])(?:flashx|tg):(?://)?"
+                            + "[A-Za-z][A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]*")
+                    .matcher(result.text);
+            while (internal.find()) {
+                int offset = internal.start();
+                int end = internal.end();
+                while (end > offset && ".,;:!?\\]}\\\'\"".indexOf(
+                        result.text.charAt(end - 1)) >= 0) {
+                    end--;
+                }
+                while (end > offset && result.text.charAt(end - 1) == ')'
+                        && result.text.substring(offset, end)
+                                .indexOf('(') < 0) {
+                    end--;
+                }
+                int length = end - offset;
+                if (length <= 0 || entityOverlaps(
+                        result.entities, offset, length, false)) {
+                    continue;
+                }
+                TLRPC.TL_messageEntityUrl entity =
+                        new TLRPC.TL_messageEntityUrl();
+                entity.offset = offset;
+                entity.length = length;
+                result.entities.add(entity);
+            }
+            result.entities.sort((a, b) -> Integer.compare(
+                    a.offset, b.offset));
+        } catch (Exception ignored) {}
         return result;
     }
 
@@ -7786,6 +7846,36 @@ public final class FlashBridge {
                 entity.length = length;
                 message.entities.add(entity);
             }
+            // Internal flashx:// routes (tg:// compatibility only):
+            // rows stored without an url entity for them rendered as
+            // plain text, because the original client does not
+            // linkify normal sent/received messages by itself.
+            java.util.regex.Matcher internal = java.util.regex.Pattern
+                    .compile("(?i)(?<![A-Za-z0-9_/])(?:flashx|tg):(?://)?"
+                            + "[A-Za-z][A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]*")
+                    .matcher(text);
+            while (internal.find()) {
+                int offset = internal.start();
+                int end = internal.end();
+                while (end > offset && ".,;:!?\\]}\\\'\"".indexOf(
+                        text.charAt(end - 1)) >= 0) {
+                    end--;
+                }
+                while (end > offset && text.charAt(end - 1) == ')'
+                        && text.substring(offset, end).indexOf('(') < 0) {
+                    end--;
+                }
+                int length = end - offset;
+                if (length <= 0 || entityOverlaps(
+                        message.entities, offset, length, false)) {
+                    continue;
+                }
+                TLRPC.TL_messageEntityUrl entity =
+                        new TLRPC.TL_messageEntityUrl();
+                entity.offset = offset;
+                entity.length = length;
+                message.entities.add(entity);
+            }
             java.util.regex.Matcher urls = java.util.regex.Pattern
                     .compile("(?i)(?:https?://)?(?:www\\.)?"
                             + "flash\\.deltadev\\.me/"
@@ -7824,6 +7914,7 @@ public final class FlashBridge {
             }
             if (entity instanceof TLRPC.TL_messageEntityCode
                     || entity instanceof TLRPC.TL_messageEntityPre
+                    || entity instanceof TLRPC.TL_messageEntitySpoiler
                     || entity instanceof TLRPC.TL_messageEntityTextUrl
                     || entity instanceof TLRPC.TL_messageEntityCustomEmoji) {
                 return true;
@@ -9707,6 +9798,83 @@ public final class FlashBridge {
         }
     }
 
+    /** Overall history deadline: whichever stage stalls (resolve,
+     *  RPC, fallback chain, profile/chat joins), the original screen
+     *  gets exactly one answer within 15 s instead of a spinner that
+     *  never clears. The underlying request keeps running and a
+     *  retry joins it through historyRpc single-flight, so a slow
+     *  server still delivers the page on the retry. */
+    private static RequestDelegate historyWatchdog(RequestDelegate cb) {
+        if (cb == null) return null;
+        java.util.concurrent.atomic.AtomicBoolean delivered =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        FlashGuard.delayed("history-watchdog", 15_000, () -> {
+            if (delivered.compareAndSet(false, true)) {
+                err(cb, 500, "FLASH_HISTORY_TIMEOUT");
+            }
+        });
+        return (res, error) -> {
+            if (delivered.compareAndSet(false, true)) {
+                cb.run(res, error);
+            }
+        };
+    }
+
+    /** One in-flight history RPC per key; waiters share the JSON
+     *  result (null on error) and build their own TL page. */
+    private static void historyRpc(String key, String fn, JSONObject args,
+            java.util.function.Consumer<JSONObject> done) {
+        java.util.List<java.util.function.Consumer<JSONObject>> waiters =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.List<java.util.function.Consumer<JSONObject>> existing =
+                historyRpcWaiters[currentAccount()]
+                        .putIfAbsent(key, waiters);
+        if (existing != null) {
+            synchronized (existing) {
+                if (historyRpcWaiters[currentAccount()].get(key)
+                        == existing) {
+                    existing.add(done);
+                    return;
+                }
+            }
+            // Drained between putIfAbsent and the lock: retry once.
+            historyRpc(key, fn, args, done);
+            return;
+        }
+        waiters.add(done);
+        java.util.function.Consumer<JSONObject> drain = result -> {
+            historyRpcWaiters[currentAccount()].remove(key, waiters);
+            java.util.List<java.util.function.Consumer<JSONObject>> copy;
+            synchronized (waiters) {
+                copy = new ArrayList<>(waiters);
+                waiters.clear();
+            }
+            for (java.util.function.Consumer<JSONObject> waiter : copy) {
+                try {
+                    waiter.accept(result);
+                } catch (Throwable e) {
+                    if (e instanceof VirtualMachineError) {
+                        throw (VirtualMachineError) e;
+                    }
+                    FileLog.e(e);
+                }
+            }
+        };
+        try {
+            client().rpc(fn, args,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                @Override public void onSuccess(JSONArray rows) {
+                    drain.accept(rpcObject(rows));
+                }
+                @Override public void onError(int code, String msg) {
+                    drain.accept(null);
+                }
+            });
+        } catch (Exception e) {
+            drain.accept(null);
+        }
+    }
+
     static void loadHistory(TLRPC.InputPeer input, int limit,
                             RequestDelegate cb) {
         loadHistory(input, limit, 0, 0, 0, 0, cb);
@@ -9735,7 +9903,8 @@ public final class FlashBridge {
      */
     static void loadHistory(TLRPC.InputPeer input, int limit, int offsetId,
                             int addOffset, int minId, int maxId,
-                            RequestDelegate cb) {
+                            RequestDelegate rawCb) {
+        final RequestDelegate cb = historyWatchdog(rawCb);
         // Never-talked direct chat opens instantly (Naruto
         // 2026-12-25: no stuck loading on a new chat). When there
         // is no local dialog with messages and no cached direct
@@ -9933,14 +10102,21 @@ public final class FlashBridge {
                                          int offsetId,
                                          RequestDelegate cb) {
         try {
+            // p_before_seq must be present (JSON null on the first
+            // page): omitting it made PostgREST 404 every first page
+            // and prefetch against the no-default wrapper, forcing
+            // the slow fallback chain (2026-12-28 root cause).
             JSONObject args = new JSONObject()
                     .put("p_chat", chatUuid)
-                    .put("p_limit", limit);
-            if (offsetId > 0) args.put("p_before_seq", offsetId);
-            client().rpc("flash_chat_history", args,
-                    new FlashSupabaseClient.Callback<JSONArray>() {
-                @Override public void onSuccess(JSONArray rows) {
-                    JSONObject result = rpcObject(rows);
+                    .put("p_limit", limit)
+                    .put("p_before_seq", offsetId > 0
+                            ? (Object) offsetId : JSONObject.NULL);
+            historyRpc("h|" + chatUuid + "|" + offsetId + "|" + limit,
+                    "flash_chat_history", args, result -> {
+                    if (result == null && offsetId == 0
+                            && buildCachedHistory(chatUuid, peer, cb)) {
+                        return;
+                    }
                     JSONArray pageMsgs = result == null ? null
                             : result.optJSONArray("messages");
                     if (result == null || pageMsgs == null
@@ -9958,16 +10134,9 @@ public final class FlashBridge {
                         historyPrefetchAt[currentAccount()].put(chatUuid,
                                 System.currentTimeMillis());
                     }
-                    buildEmbeddedHistory(chatUuid, peer, result, cb);
-                }
-                @Override public void onError(int code, String msg) {
-                    if (offsetId == 0 && buildCachedHistory(chatUuid, peer, cb)) {
-                        return;
-                    }
-                    windowHistory(chatUuid, peer, limit, offsetId,
-                            0, 0, 0, cb);
-                }
-            });
+                    buildEmbeddedHistory(chatUuid, peer, result, offsetId,
+                            cb);
+                });
         } catch (Exception e) {
             if (offsetId == 0 && buildCachedHistory(chatUuid, peer, cb)) {
                 return;
@@ -9994,16 +10163,15 @@ public final class FlashBridge {
                                       int addOffset, int minId, int maxId,
                                       RequestDelegate cb) {
         try {
-            client().rpc("flash_history_page", new JSONObject()
+            historyRpc("w|" + chatUuid + "|" + offsetId + "|" + addOffset
+                            + "|" + limit + "|" + minId + "|" + maxId,
+                    "flash_history_page", new JSONObject()
                     .put("p_chat", chatUuid)
                     .put("p_offset_seq", offsetId)
                     .put("p_add_offset", addOffset)
                     .put("p_limit", limit)
                     .put("p_min_seq", minId)
-                    .put("p_max_seq", maxId),
-                    new FlashSupabaseClient.Callback<JSONArray>() {
-                @Override public void onSuccess(JSONArray rows) {
-                    JSONObject result = rpcObject(rows);
+                    .put("p_max_seq", maxId), result -> {
                     JSONArray messages = result == null ? null
                             : result.optJSONArray("messages");
                     if (messages == null) {
@@ -10017,12 +10185,11 @@ public final class FlashBridge {
                                     (int) result.optLong(
                                             "read_inbox_seq", -1),
                                     (int) result.optLong(
-                                            "read_outbox_seq", -1)));
-                }
-                @Override public void onError(int code, String msg) {
-                    legacyHistory(chatUuid, peer, limit, offsetId, cb);
-                }
-            });
+                                            "read_outbox_seq", -1),
+                                    result.has("has_more")
+                                            && result.optBoolean(
+                                                    "has_more", true)));
+                });
         } catch (Exception e) {
             legacyHistory(chatUuid, peer, limit, offsetId, cb);
         }
@@ -10035,6 +10202,151 @@ public final class FlashBridge {
                 offsetId > 0 ? (long) offsetId : 0, null, null, cb);
     }
 
+    /** Comments / forum topic history (messages.getReplies): one
+     *  flash_thread_history page with the same strict seq cursor and
+     *  visibility filters as ordinary history. Before the server RPC
+     *  lands (or if it errors), a direct select on thread_root_id /
+     *  topic_seq serves the plain cursor page, so the original
+     *  thread screen never waits on an unhandled request. */
+    private static void loadThreadHistory(TLRPC.InputPeer input,
+                                          int rootSeq, int limit,
+                                          int offsetId, int addOffset,
+                                          RequestDelegate rawCb) {
+        final RequestDelegate cb = historyWatchdog(rawCb);
+        resolveChat(input, new ChatResolver() {
+            @Override public void onChat(String chatUuid,
+                                         TLRPC.Peer peer) {
+                try {
+                    historyRpc("t|" + chatUuid + "|" + rootSeq + "|"
+                                    + offsetId + "|" + addOffset + "|"
+                                    + limit,
+                            "flash_thread_history", new JSONObject()
+                            .put("p_chat", chatUuid)
+                            .put("p_root_seq", rootSeq)
+                            .put("p_offset_seq", offsetId)
+                            .put("p_add_offset", addOffset)
+                            .put("p_limit", limit), result -> {
+                        JSONArray messages = result == null ? null
+                                : result.optJSONArray("messages");
+                        if (messages == null) {
+                            threadHistoryFallback(chatUuid, peer,
+                                    rootSeq, limit, offsetId, cb);
+                            return;
+                        }
+                        ensureMembers(chatUuid, () ->
+                                buildHistoryResult(chatUuid, peer,
+                                        messages, null, cb,
+                                        (int) result.optLong(
+                                                "count", 0),
+                                        -1, -1,
+                                        !result.has("has_more")
+                                                || result.optBoolean(
+                                                        "has_more",
+                                                        true)));
+                    });
+                } catch (Exception e) {
+                    threadHistoryFallback(chatUuid, peer, rootSeq,
+                            limit, offsetId, cb);
+                }
+            }
+            @Override public void onError() {
+                err(cb, 400, "PEER_ID_INVALID");
+            }
+        });
+    }
+
+    private static void threadHistoryFallback(String chatUuid,
+                                              TLRPC.Peer peer,
+                                              int rootSeq, int limit,
+                                              int offsetId,
+                                              RequestDelegate cb) {
+        String rootUuid = uuidForInt(rootSeq);
+        String filter = rootUuid != null
+                ? "or=(thread_root_id.eq." + rootUuid
+                        + ",topic_seq.eq." + rootSeq + ")"
+                : "topic_seq=eq." + rootSeq;
+        String query = "chat_id=eq." + chatUuid + "&" + filter
+                + "&deleted_at=is.null"
+                + (offsetId > 0 ? "&seq=lt." + offsetId : "")
+                + "&order=seq.desc&limit=" + limit
+                + "&select=*,message_attachments(*)";
+        client().select("messages", query,
+                new FlashSupabaseClient.Callback<JSONArray>() {
+            @Override public void onSuccess(JSONArray rows) {
+                ensureMembers(chatUuid, () ->
+                        buildHistoryResult(chatUuid, peer, rows, null,
+                                cb, 0, -1, -1,
+                                rows.length() >= limit));
+            }
+            @Override public void onError(int code, String msg) {
+                err(cb, 500, "FLASH_ERROR");
+            }
+        });
+    }
+
+    /** Saved-by-peer / channel direct-message thread
+     *  (messages.getSavedHistory). With a parent peer this is the
+     *  monoforum thread with that user; without one it is the Saved
+     *  Messages slice forwarded from / sent by that peer. Strict seq
+     *  cursor, original screen, one bounded page. */
+    private static void loadSavedHistory(TLRPC.InputPeer input,
+                                         TLRPC.InputPeer parent,
+                                         int limit, int offsetId,
+                                         int addOffset,
+                                         RequestDelegate rawCb) {
+        final RequestDelegate cb = historyWatchdog(rawCb);
+        long peerLong = input == null ? 0
+                : input.user_id != 0 ? input.user_id
+                : input.chat_id != 0 ? input.chat_id
+                : input.channel_id;
+        String peerUuid = peerLong == 0 ? null : uuidForLong(peerLong);
+        TLRPC.InputPeer host = parent != null ? parent
+                : new TLRPC.TL_inputPeerSelf();
+        resolveChat(host, new ChatResolver() {
+            @Override public void onChat(String chatUuid,
+                                         TLRPC.Peer peer) {
+                StringBuilder query = new StringBuilder()
+                        .append("chat_id=eq.").append(chatUuid)
+                        .append("&deleted_at=is.null");
+                if (peerUuid != null
+                        && !peerUuid.equals(client().getUserId())) {
+                    if (parent != null) {
+                        // Monoforum thread: that user's messages.
+                        // Own replies are linked by reply_to and are
+                        // not widened to every DM in the monoforum.
+                        query.append("&sender_id=eq.").append(peerUuid);
+                    } else {
+                        query.append("&or=(sender_id.eq.")
+                                .append(peerUuid)
+                                .append(",forward_from_chat_id.eq.")
+                                .append(peerUuid).append(")");
+                    }
+                }
+                if (offsetId > 0 && addOffset == 0) {
+                    query.append("&seq=lt.").append(offsetId);
+                }
+                query.append("&order=seq.desc&limit=").append(limit)
+                        .append("&select=*,message_attachments(*)");
+                client().select("messages", query.toString(),
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        ensureMembers(chatUuid, () ->
+                                buildHistoryResult(chatUuid, peer,
+                                        rows, null, cb, 0, -1, -1,
+                                        rows.length() >= limit));
+                    }
+                    @Override public void onError(int code,
+                                                  String msg) {
+                        err(cb, 500, "FLASH_ERROR");
+                    }
+                });
+            }
+            @Override public void onError() {
+                err(cb, 400, "PEER_ID_INVALID");
+            }
+        });
+    }
+
     /** Build the original history answer from one flash_chat_history
      *  payload: no follow-up requests for members/profiles/reactions/
      *  polls/receipts/markers. Bot senders (not in profiles) and a
@@ -10044,9 +10356,26 @@ public final class FlashBridge {
                                              TLRPC.Peer peer,
                                              JSONObject result,
                                              RequestDelegate cb) {
+        buildEmbeddedHistory(chatUuid, peer, result, 0, cb);
+    }
+
+    private static void buildEmbeddedHistory(String chatUuid,
+                                             TLRPC.Peer peer,
+                                             JSONObject result,
+                                             int offsetId,
+                                             RequestDelegate cb) {
         JSONArray rows = result.optJSONArray("messages");
         ArrayList<JSONObject> sorted = sortMessageRows(
                 rows == null ? new JSONArray() : rows);
+        if (offsetId > 0) {
+            // Strict cursor: a row at/after the cursor is already on
+            // screen; keeping it makes the page look full of
+            // duplicates and the scroll cursor never advances.
+            sorted.removeIf(row -> {
+                long seq = row.optLong("seq", 0);
+                return seq > 0 && seq >= offsetId;
+            });
+        }
         JSONArray members = result.optJSONArray("members");
         if (members != null) registerMembers(chatUuid, members);
         boolean channelPeer = peer instanceof TLRPC.TL_peerChannel;
@@ -10094,7 +10423,14 @@ public final class FlashBridge {
             if (me != null) senderIds.add(me);
         }
         ensureUsers(res.users, new ArrayList<>(senderIds));
-        res.count = total > 0 ? total : res.messages.size();
+        // has_more=false means this page reaches the first message:
+        // report count == page size so the original loader marks
+        // end-of-history instead of fetching one more empty page
+        // (the extra spinner flash at the top of every chat).
+        boolean hasMore = !result.has("has_more")
+                || result.optBoolean("has_more", true);
+        res.count = !hasMore ? res.messages.size()
+                : total > 0 ? total : res.messages.size();
         if (channelPeer) {
             res.pts = res.messages.isEmpty() ? 0 : res.messages.get(0).id;
             if (peer instanceof TLRPC.TL_peerChannel) {
@@ -10227,7 +10563,8 @@ public final class FlashBridge {
         historyPrefetchAt[currentAccount()].put(chatUuid, System.currentTimeMillis());
         try {
             client().rpc("flash_chat_history", new JSONObject()
-                    .put("p_chat", chatUuid).put("p_limit", 50),
+                    .put("p_chat", chatUuid).put("p_limit", 50)
+                    .put("p_before_seq", JSONObject.NULL),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                 @Override public void onSuccess(JSONArray rows) {
                     JSONObject result = rpcObject(rows);
@@ -10554,6 +10891,17 @@ public final class FlashBridge {
                                            RequestDelegate cb,
                                            int totalCount, int inboxPreset,
                                            int outboxPreset) {
+        buildHistoryResult(chatUuid, peer, rows, excludeUuid, cb,
+                totalCount, inboxPreset, outboxPreset, true);
+    }
+
+    private static void buildHistoryResult(String chatUuid, TLRPC.Peer peer,
+                                           JSONArray rows,
+                                           String excludeUuid,
+                                           RequestDelegate cb,
+                                           int totalCount, int inboxPreset,
+                                           int outboxPreset,
+                                           boolean hasMore) {
         ArrayList<JSONObject> sorted = sortMessageRows(rows);
         // Reply targets outside this page: register their seq ids so
         // reply headers point at the real message, not a hash fallback.
@@ -10575,18 +10923,18 @@ public final class FlashBridge {
                             }
                             finishHistoryResult(chatUuid, peer, sorted,
                                     excludeUuid, cb, totalCount,
-                                    inboxPreset, outboxPreset);
+                                    inboxPreset, outboxPreset, hasMore);
                         }
                         @Override public void onError(int code, String msg) {
                             finishHistoryResult(chatUuid, peer, sorted,
                                     excludeUuid, cb, totalCount,
-                                    inboxPreset, outboxPreset);
+                                    inboxPreset, outboxPreset, hasMore);
                         }
                     });
             return;
         }
         finishHistoryResult(chatUuid, peer, sorted, excludeUuid, cb,
-                totalCount, inboxPreset, outboxPreset);
+                totalCount, inboxPreset, outboxPreset, hasMore);
     }
 
     private static void finishHistoryResult(String chatUuid, TLRPC.Peer peer,
@@ -10594,7 +10942,8 @@ public final class FlashBridge {
                                             String excludeUuid,
                                             RequestDelegate cb,
                                             int totalCount, int inboxPreset,
-                                            int outboxPreset) {
+                                            int outboxPreset,
+                                            boolean hasMore) {
         // Channels/megagroups must answer TL_messages_channelMessages
         // (pts-bearing); a plain TL_messages_messages made the original
         // channel entry path skip dialog/pts setup. Non-channel pages
@@ -10645,6 +10994,7 @@ public final class FlashBridge {
                 res.messages.add(toMessage(msg, peer));
             }
             res.count = res.messages.isEmpty() ? 0
+                    : !hasMore ? res.messages.size()
                     : Math.max(effectiveTotal, res.messages.size());
             if (channelPeer) {
                 res.pts = res.messages.isEmpty() ? 0
