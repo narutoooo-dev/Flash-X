@@ -46,12 +46,12 @@ public class FlashAnnouncementCell extends FrameLayout {
 
     public FlashAnnouncementCell(Context context) {
         super(context);
-        setPadding(dp(9), dp(4), dp(9), dp(6));
+        setPadding(dp(10), dp(6), dp(10), dp(8));
 
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(10), dp(8), dp(6), dp(8));
+        card.setPadding(dp(12), dp(10), dp(6), dp(10));
         card.setBackground(Theme.createRoundRectDrawable(dp(16), dp(16),
                 Theme.getColor(Theme.key_windowBackgroundGray)));
         card.setClickable(true);
@@ -68,15 +68,13 @@ public class FlashAnnouncementCell extends FrameLayout {
         titleView = new TextView(context);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        titleView.setSingleLine(true);
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setSingleLine(false);
         ThemeBind.textColor(titleView, Theme.key_windowBackgroundWhiteBlackText);
         texts.addView(titleView, LayoutHelper.createLinear(
                 LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         bodyView = new TextView(context);
         bodyView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        bodyView.setMaxLines(2);
-        bodyView.setEllipsize(TextUtils.TruncateAt.END);
+        bodyView.setSingleLine(false);
         ThemeBind.textColor(bodyView, Theme.key_windowBackgroundWhiteGrayText);
         texts.addView(bodyView, LayoutHelper.createLinear(
                 LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
@@ -148,7 +146,19 @@ public class FlashAnnouncementCell extends FrameLayout {
         drawable.setColor(Theme.getColor(Theme.key_avatar_backgroundBlue));
         drawable.setText(targetTitle.isEmpty()
                 ? banner.optString("title", "F") : targetTitle);
-        avatarView.setImageDrawable(drawable);
+        String avatarUrl = banner.optString("avatar_url", "");
+        if (avatarUrl.startsWith("http")) {
+            avatarView.setImage(avatarUrl, "80_80", drawable);
+        } else if (!avatarUrl.isEmpty() && !"null".equals(avatarUrl)) {
+            String path = avatarUrl.replaceFirst("^/+", "")
+                    .replaceFirst("^avatars/", "");
+            avatarView.setImage(
+                    org.telegram.messenger.flash.FlashServerConfig.STORAGE_URL
+                            + "/object/public/avatars/" + path,
+                    "80_80", drawable);
+        } else {
+            avatarView.setImageDrawable(drawable);
+        }
     }
 }
 
