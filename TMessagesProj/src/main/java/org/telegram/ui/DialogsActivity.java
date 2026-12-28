@@ -1,4 +1,3 @@
-{"status": 200, "sha": "55d2a0069638c9280163f272318cb6642062cae4", "path": "TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java"}
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -14675,4 +14674,5 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         keys.add(Theme.key_actionBarDefaultSubmenuBackground);
     }
 }
+
 
