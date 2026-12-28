@@ -6853,7 +6853,17 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 }
             }
         }
-        boolean hasGifts = giftsContainer != null && (loadedGifts > 0 || userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
+        // Own profile always carries the original Gifts tab (its
+        // page has the original empty state + Send gift button):
+        // gating it on a count/list that a slow or failed load had
+        // not delivered yet left Posts/Archived Posts only, with
+        // worn gifts visible around the avatar (2026-12-28,
+        // 13.4.24). Other users/channels keep the original rule:
+        // tab only when displayed gifts exist.
+        boolean hasGifts = giftsContainer != null && (isSelf()
+                || loadedGifts > 0
+                || userInfo != null && userInfo.stargifts_count > 0
+                || info != null && info.stargifts_count > 0);
         final TLRPC.ProfileTab main_tab = info != null ? info.main_tab : userInfo != null ? userInfo.main_tab : null;
         int changed = 0;
         if (wasReordering != scrollSlidingTextTabStrip.isReordering()) {
@@ -13536,5 +13546,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         colors.add(Theme.key_chat_mediaTimeBackground);
     }
 }
+
 
 

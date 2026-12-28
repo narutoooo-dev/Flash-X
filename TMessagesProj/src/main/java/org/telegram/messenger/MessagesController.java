@@ -351,6 +351,9 @@ public class MessagesController extends BaseController implements NotificationCe
     public boolean dialogsLoaded;
     private SparseIntArray nextDialogsCacheOffset = new SparseIntArray();
     private SparseBooleanArray loadingDialogs = new SparseBooleanArray();
+    // Flash X: consecutive dialogs-load failures per folder, for the
+    // bounded retry below. Reset on any successful page.
+    private SparseIntArray dialogsLoadFailures = new SparseIntArray();
     private SparseBooleanArray dialogsEndReached = new SparseBooleanArray();
     private SparseBooleanArray serverDialogsEndReached = new SparseBooleanArray();
 
@@ -10793,14 +10796,31 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             getConnectionsManager().sendRequest(req, (response, error) -> {
                 if (error == null) {
+                    dialogsLoadFailures.put(folderId, 0);
                     TLRPC.messages_Dialogs dialogsRes = (TLRPC.messages_Dialogs) response;
                     processLoadedDialogs(dialogsRes, null, null, folderId, 0, count, 0, false, false, false);
                     if (onEmptyCallback != null && dialogsRes.dialogs.isEmpty()) {
                         AndroidUtilities.runOnUIThread(onEmptyCallback);
                     }
                 } else {
+                    // Flash X (2026-12-28, chats missing on 13.4.24
+                    // while the server DB timed out): un-wedge and
+                    // repaint the cache (already here), AND retry
+                    // with capped backoff while signed in. Without
+                    // a retry this loader depended entirely on the
+                    // bridge's internal resync; if that path was
+                    // wedged the empty/skeleton list never healed
+                    // after the server recovered. No banner:
+                    // cached chats stay on screen untouched.
                     loadingDialogs.put(folderId, false);
                     getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+                    if (getUserConfig().isClientActivated()) {
+                        int failures = dialogsLoadFailures.get(folderId) + 1;
+                        dialogsLoadFailures.put(folderId, failures);
+                        long delay = Math.min(60_000L, 5_000L * failures);
+                        AndroidUtilities.runOnUIThread(
+                                () -> loadDialogs(folderId, 0, count, false), delay);
+                    }
                 }
             });
         }

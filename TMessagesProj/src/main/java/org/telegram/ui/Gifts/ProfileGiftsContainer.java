@@ -1844,7 +1844,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             if (loaded > 0) return loaded;
         }
         if (dialogId >= 0) {
-            final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
+            // Own profile may be keyed 0; the cached userFull is
+            // keyed by the client user id.
+            final long fullId = dialogId == 0
+                    ? UserConfig.getInstance(currentAccount)
+                            .getClientUserId()
+                    : dialogId;
+            final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(fullId);
             return userFull != null ? userFull.stargifts_count : 0;
         } else {
             final TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
@@ -2164,4 +2170,5 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         });
     }
 }
+
 

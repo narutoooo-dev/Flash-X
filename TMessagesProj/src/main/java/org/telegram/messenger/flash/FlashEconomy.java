@@ -2,7 +2,9 @@ package org.telegram.messenger.flash;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLoader;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.RequestDelegate;
@@ -1385,104 +1387,20 @@ public final class FlashEconomy {
                     || !answered.compareAndSet(false, true)) {
                 return;
             }
-            if (failure[0] != null) {
-                FlashBridge.err(cb,
-                        "FLASH_ERROR".equals(failure[0]) ? 500 : 400,
-                        failure[0]);
-                return;
-            }
-            JSONArray rows = rowsBox[0] == null
-                    ? new JSONArray() : rowsBox[0];
-            ArrayList<String> collectionOrder = orderBox[0];
-            TL_stars.TL_payments_savedStarGifts res =
-                    new TL_stars.TL_payments_savedStarGifts();
-            ArrayList<String> fromIds = new ArrayList<>();
-            for (int i = 0; i < rows.length(); i++) {
-                JSONObject row = rows.optJSONObject(i);
-                if (row == null || savedGiftExcluded(req, row)) {
-                    continue;
-                }
-                String ownershipId = row.optString("id", "");
-                if (collectionOrder != null
-                        && !collectionOrder.contains(ownershipId)) {
-                    continue;
-                }
-                TL_stars.TL_savedStarGift savedGift = toSavedGift(row);
-                ArrayList<Integer> collectionIds =
-                        memberships.get(ownershipId);
-                if (collectionIds != null && !collectionIds.isEmpty()) {
-                    savedGift.collection_id.addAll(collectionIds);
-                    savedGift.flags |= 1 << 15;
-                }
-                res.gifts.add(savedGift);
-                String from = row.optString("acquired_from", "");
-                fromIds.add(!from.isEmpty() && !"null".equals(from)
-                        && !row.optBoolean("name_hidden", false)
-                        ? from : "");
-            }
-            if (collectionOrder != null) {
-                java.util.Collections.sort(res.gifts,
-                        (a, b) -> Integer.compare(
-                                collectionOrder.indexOf(
-                                        FlashBridge.uuidForLong(a.saved_id)),
-                                collectionOrder.indexOf(
-                                        FlashBridge.uuidForLong(b.saved_id))));
-            } else if (req != null && req.sort_by_value) {
-                java.util.Collections.sort(res.gifts,
-                        (a, b) -> Long.compare(giftValue(b), giftValue(a)));
-            }
-            // Real pagination: count is the filtered total, the
-            // page is sliced by the numeric offset the client
-            // echoes back as next_offset. Ignoring offset/limit
-            // returned every gift on every page (and truncated
-            // silently at the old 200-row select cap).
-            final int total = res.gifts.size();
-            int offset = 0;
+            // Any throw in the join used to be swallowed by the
+            // Supabase callback guard: the request never answered,
+            // the client list stayed loading=true forever and the
+            // Gifts tab never appeared (2026-12-28, 13.4.24).
+            // Answer exactly once, with a retryable error.
             try {
-                offset = req == null || req.offset == null
-                        || req.offset.isEmpty()
-                        ? 0 : Integer.parseInt(req.offset);
-            } catch (Exception ignored) {
-                offset = 0;
-            }
-            final int from = Math.max(0, Math.min(offset, total));
-            final int pageLimit = Math.max(1, Math.min(
-                    req == null || req.limit <= 0 ? 30 : req.limit, 100));
-            final int to = Math.min(total, from + pageLimit);
-            ArrayList<TL_stars.SavedStarGift> page =
-                    new ArrayList<>(res.gifts.subList(from, to));
-            res.gifts.clear();
-            res.gifts.addAll(page);
-            res.count = total;
-            res.next_offset = to < total ? String.valueOf(to) : null;
-            if (chatPeer && chatNotify[0]) {
-                res.flags |= 2;
-                res.chat_notifications_enabled = chatNotify[1];
-            }
-            prefetchGiftArtwork(null, rows);
-            ArrayList<String> userIds = new ArrayList<>();
-            if (collectionOrder == null
-                    && !(req != null && req.sort_by_value)) {
-                for (int i = from; i < to && i < fromIds.size(); i++) {
-                    String fromId = fromIds.get(i);
-                    if (!fromId.isEmpty() && !userIds.contains(fromId)) {
-                        userIds.add(fromId);
-                    }
+                joinSavedStarGifts(req, cb, memberships, orderBox[0],
+                        rowsBox[0], chatPeer, chatNotify, failure[0]);
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) e;
                 }
-            } else {
-                for (String fromId : fromIds) {
-                    if (!fromId.isEmpty() && !userIds.contains(fromId)) {
-                        userIds.add(fromId);
-                    }
-                }
-            }
-            if (userIds.isEmpty()) {
-                FlashBridge.ok(cb, res);
-            } else {
-                FlashBridge.loadProfiles(userIds, users -> {
-                    res.users.addAll(users);
-                    FlashBridge.ok(cb, res);
-                });
+                FileLog.e("savedStarGifts join", e);
+                FlashBridge.err(cb, 500, "FLASH_ERROR");
             }
         };
         try {
@@ -1610,6 +1528,131 @@ public final class FlashEconomy {
             join.run();
         }
     }
+
+
+    private static void joinSavedStarGifts(
+            TL_stars.getSavedStarGifts req, RequestDelegate cb,
+            java.util.HashMap<String, ArrayList<Integer>> memberships,
+            ArrayList<String> collectionOrderIn, JSONArray rowsIn,
+            boolean chatPeer, boolean[] chatNotify, String failure) {
+        if (failure != null) {
+            FlashBridge.err(cb,
+                    "FLASH_ERROR".equals(failure) ? 500 : 400, failure);
+            return;
+        }
+        JSONArray rows = rowsIn == null ? new JSONArray() : rowsIn;
+        ArrayList<String> collectionOrder = collectionOrderIn;
+        TL_stars.TL_payments_savedStarGifts res =
+                new TL_stars.TL_payments_savedStarGifts();
+        ArrayList<String> fromIds = new ArrayList<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null || savedGiftExcluded(req, row)) {
+                continue;
+            }
+            String ownershipId = row.optString("id", "");
+            if (collectionOrder != null
+                    && !collectionOrder.contains(ownershipId)) {
+                continue;
+            }
+            TL_stars.TL_savedStarGift savedGift;
+            try {
+                savedGift = toSavedGift(row);
+            } catch (Throwable e) {
+                // One unmappable row must not kill the whole list
+                // (and with it the Gifts tab): skip it, log it.
+                if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+                FileLog.e("savedStarGifts row", e);
+                continue;
+            }
+            ArrayList<Integer> collectionIds =
+                    memberships.get(ownershipId);
+            if (collectionIds != null && !collectionIds.isEmpty()) {
+                savedGift.collection_id.addAll(collectionIds);
+                savedGift.flags |= 1 << 15;
+            }
+            res.gifts.add(savedGift);
+            String from = row.optString("acquired_from", "");
+            fromIds.add(!from.isEmpty() && !"null".equals(from)
+                    && !row.optBoolean("name_hidden", false)
+                    ? from : "");
+        }
+        if (collectionOrder != null) {
+            java.util.Collections.sort(res.gifts,
+                    (a, b) -> Integer.compare(
+                            collectionOrder.indexOf(
+                                    FlashBridge.uuidForLong(a.saved_id)),
+                            collectionOrder.indexOf(
+                                    FlashBridge.uuidForLong(b.saved_id))));
+        } else if (req != null && req.sort_by_value) {
+            java.util.Collections.sort(res.gifts,
+                    (a, b) -> Long.compare(giftValue(b), giftValue(a)));
+        }
+        // Real pagination: count is the filtered total, the
+        // page is sliced by the numeric offset the client
+        // echoes back as next_offset. Ignoring offset/limit
+        // returned every gift on every page (and truncated
+        // silently at the old 200-row select cap).
+        final int total = res.gifts.size();
+        int offset = 0;
+        try {
+            offset = req == null || req.offset == null
+                    || req.offset.isEmpty()
+                    ? 0 : Integer.parseInt(req.offset);
+        } catch (Exception ignored) {
+            offset = 0;
+        }
+        final int from = Math.max(0, Math.min(offset, total));
+        final int pageLimit = Math.max(1, Math.min(
+                req == null || req.limit <= 0 ? 30 : req.limit, 100));
+        final int to = Math.min(total, from + pageLimit);
+        ArrayList<TL_stars.SavedStarGift> page =
+                new ArrayList<>(res.gifts.subList(from, to));
+        res.gifts.clear();
+        res.gifts.addAll(page);
+        res.count = total;
+        res.next_offset = to < total ? String.valueOf(to) : null;
+        if (chatPeer && chatNotify[0]) {
+            res.flags |= 2;
+            res.chat_notifications_enabled = chatNotify[1];
+        }
+        prefetchGiftArtwork(null, rows);
+        ArrayList<String> userIds = new ArrayList<>();
+        if (collectionOrder == null
+                && !(req != null && req.sort_by_value)) {
+            for (int i = from; i < to && i < fromIds.size(); i++) {
+                String fromId = fromIds.get(i);
+                if (!fromId.isEmpty() && !userIds.contains(fromId)) {
+                    userIds.add(fromId);
+                }
+            }
+        } else {
+            for (String fromId : fromIds) {
+                if (!fromId.isEmpty() && !userIds.contains(fromId)) {
+                    userIds.add(fromId);
+                }
+            }
+        }
+        if (userIds.isEmpty()) {
+            FlashBridge.ok(cb, res);
+        } else {
+            // Sender profiles are decoration on the gift rows:
+            // never hold the whole list (and the Gifts tab) hostage
+            // to that wave. Answer exactly once, profiles or not.
+            java.util.concurrent.atomic.AtomicBoolean answeredProfiles =
+                    new java.util.concurrent.atomic.AtomicBoolean(false);
+            Runnable answer = () -> {
+                if (answeredProfiles.compareAndSet(false, true)) {
+                    FlashBridge.ok(cb, res);
+                }
+            };
+            AndroidUtilities.runOnUIThread(answer, 8_000L);
+            FlashBridge.loadProfiles(userIds, users -> {
+                res.users.addAll(users);
+                answer.run();
+            });
+        }
+        }
 
     private static long giftValue(TL_stars.SavedStarGift saved) {
         if (saved == null || saved.gift == null) return 0;
@@ -4656,6 +4699,7 @@ public final class FlashEconomy {
     }
 
 }
+
 
 
 

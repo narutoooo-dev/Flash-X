@@ -960,7 +960,9 @@ public final class FlashBridge {
                     || (knownNames != null && knownNames.length() > 0));
         boolean fresh = System.currentTimeMillis()
                 - lastSelfProfileFetchAt[currentAccount()] < 60_000;
-        if (me == null || (complete && fresh)) {
+        boolean forced = forceSelfProfileFetch[currentAccount()];
+        forceSelfProfileFetch[currentAccount()] = false;
+        if (me == null || (!forced && complete && fresh)) {
             if (done != null) done.run();
             return;
         }
@@ -977,17 +979,12 @@ public final class FlashBridge {
                             // stale single username after an Admin
                             // grant until a full restart.
                             try {
-                                TLRPC.TL_user self = toUser(profile, true);
-                                if (self.id != 0) {
-                                    UserConfig config = UserConfig
-                                            .getInstance(
-                                                    currentAccount());
-                                    config.setCurrentUser(self);
-                                    config.saveConfig(true);
-                                    MessagesController.getInstance(
-                                            currentAccount())
-                                            .putUser(self, true);
-                                }
+                                // Publish, not just cache: dict
+                                // replacement + repaint or the
+                                // healed photo stays a letter.
+                                publishSelfUser(
+                                        toUser(profile, true),
+                                        profile.has("avatar_url"));
                             } catch (Throwable e) {
                                 if (e instanceof VirtualMachineError) {
                                     throw (VirtualMachineError) e;
@@ -1007,6 +1004,142 @@ public final class FlashBridge {
                     }
                 });
     }
+    // photo-n-regression (13.4.24 device report): the previous round
+    // healed the profile DATA but never PUBLISHED it. Every self
+    // path called MessagesController.putUser(self, true) -- upstream
+    // that boolean is fromCache, and fromCache=true with an existing
+    // user is a NO-OP, so the poisoned empty-photo TL_user stayed in
+    // the users dict (profile header) forever. setCurrentUser posts
+    // no identity notification, and the bottom-nav avatar repaints
+    // only on NotificationCenter.mainUserInfoChanged, which no Flash
+    // path ever posted: healed currentUser, letter "N" on screen
+    // until background/resume. publishSelfUser below is now the ONE
+    // door every self identity goes through.
+    private static final boolean[] forceSelfProfileFetch =
+            new boolean[4];
+
+    private static long photoIdOf(TLRPC.User user) {
+        return user != null && user.photo
+                instanceof TLRPC.TL_userProfilePhoto
+                ? ((TLRPC.TL_userProfilePhoto) user.photo).photo_id
+                : 0;
+    }
+
+    /** Versioned upgrade self-heal: installs poisoned before
+     *  13.4.24 carry an empty-photo currentUser AND an avatar-less
+     *  self_profile cache, so nothing local can repaint the photo.
+     *  Force ONE authoritative profile fetch on cold start until a
+     *  fetch answers avatar_url (real path or explicit "" removal);
+     *  the flag commits only on that answer, so a slow/offline
+     *  first open retries next cold start. Session/data untouched. */
+    static void maybeForceSelfPhotoHeal() {
+        try {
+            String me = client().getUserId();
+            if (me == null) return;
+            TLRPC.User current = UserConfig
+                    .getInstance(currentAccount()).getCurrentUser();
+            if (photoIdOf(current) != 0) return;
+            if (idMapBool("photo_heal_v1_" + me, false)) return;
+            forceSelfProfileFetch[currentAccount()] = true;
+            lastSelfProfileFetchAt[currentAccount()] = 0;
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) {
+                throw (VirtualMachineError) e;
+            }
+            FileLog.e(e);
+        }
+    }
+
+    private static void markSelfPhotoHealed() {
+        try {
+            String me = client().getUserId();
+            if (me == null) return;
+            if (!idMapBool("photo_heal_v1_" + me, false)) {
+                idMap().edit()
+                        .putBoolean("photo_heal_v1_" + me, true)
+                        .apply();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** Publish a mapped self user to every original surface:
+     *  UserConfig currentUser (Settings, bottom nav source),
+     *  MessagesController users dict (profile header, chat list;
+     *  fromCache=false or upstream discards the replacement),
+     *  the local users DB (next cold start), and the original
+     *  repaint notifications (mainUserInfoChanged is the ONLY
+     *  bottom-nav avatar trigger; updateInterfaces AVATAR/NAME
+     *  repaints headers/lists). A partial row that never answered
+     *  avatar_url must not downgrade a known photo to the letter;
+     *  an answered empty avatar_url is a real removal and does. */
+    static void publishSelfUser(TLRPC.TL_user self,
+            boolean avatarAnswered) {
+        if (self == null || self.id == 0) return;
+        try {
+            int account = currentAccount();
+            UserConfig config = UserConfig.getInstance(account);
+            TLRPC.User current = config.getCurrentUser();
+            TLRPC.User dictUser = null;
+            try {
+                dictUser = MessagesController.getInstance(account)
+                        .getUser(self.id);
+            } catch (Exception ignored) {}
+            if (!avatarAnswered && photoIdOf(self) == 0) {
+                TLRPC.User known = photoIdOf(current) != 0
+                        ? current : dictUser;
+                if (photoIdOf(known) != 0) self.photo = known.photo;
+            }
+            boolean unchanged = current != null
+                    && current.id == self.id
+                    && photoIdOf(current) == photoIdOf(self)
+                    && photoIdOf(dictUser) == photoIdOf(self)
+                    && java.util.Objects.equals(
+                            current.first_name, self.first_name)
+                    && java.util.Objects.equals(
+                            current.last_name, self.last_name)
+                    && java.util.Objects.equals(
+                            current.username, self.username);
+            // An answered avatar_url (path or explicit removal)
+            // completes the upgrade heal even when nothing changed,
+            // or a genuinely photo-less account would force one
+            // fetch on every cold start forever.
+            if (avatarAnswered) markSelfPhotoHealed();
+            // Presence heartbeats land here via realtime: an
+            // unchanged identity rewrites nothing and posts nothing.
+            if (unchanged) return;
+            config.setCurrentUser(self);
+            config.saveConfig(true);
+            MessagesController.getInstance(account)
+                    .putUser(self, false);
+            try {
+                ArrayList<TLRPC.User> users = new ArrayList<>();
+                users.add(self);
+                MessagesStorage.getInstance(account)
+                        .putUsersAndChats(users, null, false, true);
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) e;
+                }
+                FileLog.e(e);
+            }
+            AndroidUtilitiesRun(() -> {
+                NotificationCenter center =
+                        NotificationCenter.getInstance(account);
+                center.postNotificationName(
+                        NotificationCenter.mainUserInfoChanged);
+                center.postNotificationName(
+                        NotificationCenter.updateInterfaces,
+                        MessagesController.UPDATE_MASK_AVATAR
+                                | MessagesController.UPDATE_MASK_NAME);
+            });
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) {
+                throw (VirtualMachineError) e;
+            }
+            FileLog.e(e);
+        }
+    }
+
     /** Apply a fresh self profile row to the original current-user
      *  object (profile header, Settings, bottom-nav avatar all read
      *  UserConfig.getCurrentUser()). Caching alone left those
@@ -1016,36 +1149,13 @@ public final class FlashBridge {
         try {
             rememberViewerRole(profile);
             JSONObject merged = selfProfile();
-            TLRPC.TL_user self = toUser(
-                    merged != null ? merged : profile, true);
-            if (self.id == 0) return;
-            UserConfig config = UserConfig.getInstance(currentAccount());
-            // Presence heartbeats also land here via realtime:
-            // only rewrite the saved identity when it changed.
-            TLRPC.User current = config.getCurrentUser();
-            long newPhotoId = self.photo instanceof
-                    TLRPC.TL_userProfilePhoto
-                    ? ((TLRPC.TL_userProfilePhoto) self.photo).photo_id
-                    : 0;
-            long oldPhotoId = current != null && current.photo
-                    instanceof TLRPC.TL_userProfilePhoto
-                    ? ((TLRPC.TL_userProfilePhoto) current.photo).photo_id
-                    : 0;
-            boolean unchanged = current != null
-                    && current.id == self.id
-                    && newPhotoId == oldPhotoId
-                    && java.util.Objects.equals(
-                            current.first_name, self.first_name)
-                    && java.util.Objects.equals(
-                            current.last_name, self.last_name)
-                    && java.util.Objects.equals(
-                            current.username, self.username);
-            if (!unchanged) {
-                config.setCurrentUser(self);
-                config.saveConfig(true);
-            }
-            MessagesController.getInstance(currentAccount())
-                    .putUser(self, true);
+            JSONObject source = merged != null ? merged : profile;
+            // avatarAnswered from the ROW that arrived, not the
+            // merge: a partial realtime record inheriting the
+            // cached path must not mark the heal done, and an
+            // answered removal (explicit "") must publish empty.
+            publishSelfUser(toUser(source, true),
+                    profile.has("avatar_url"));
         } catch (Throwable e) {
             if (e instanceof VirtualMachineError) {
                 throw (VirtualMachineError) e;
@@ -2378,6 +2488,20 @@ public final class FlashBridge {
                 updates.updates.add(statusUpdate);
                 if (user.self) applySelfUser(record);
                 pushUpdates(updates);
+                // Photo change/delete has no TL update type: the
+                // users-array replacement alone left chat-list /
+                // header avatars on the old photo (or letter)
+                // until the row was recycled. Original repaint.
+                AndroidUtilitiesRun(() ->
+                        NotificationCenter.getInstance(
+                                currentAccount())
+                                .postNotificationName(
+                                        NotificationCenter
+                                                .updateInterfaces,
+                                        MessagesController
+                                                .UPDATE_MASK_AVATAR
+                                                | MessagesController
+                                                .UPDATE_MASK_NAME));
                 if (record.has("bio") || record.isNull("bio")) {
                     applyUserAbout(user.id,
                             cleanText(record.optString("bio", null)),
@@ -3058,6 +3182,16 @@ public final class FlashBridge {
                                 } else if (giftOwnerId != null) {
                                     controller.invalidateProfileGifts(
                                             longId(giftOwnerId));
+                                    // Own profile's list may be keyed
+                                    // 0 (main-tab profile) instead of
+                                    // the self id: invalidate both
+                                    // aliases or a gift received
+                                    // while it is open never adds
+                                    // the Gifts tab live.
+                                    if (giftOwnerId.equals(
+                                            client().getUserId())) {
+                                        controller.invalidateProfileGifts(0);
+                                    }
                                 }
                             });
                 }
@@ -4196,6 +4330,21 @@ public final class FlashBridge {
                 config.clearCurrentUser();
                 saved = null;
             }
+            if (saved != null && photoIdOf(saved) == 0) {
+                // Install-over poison: saved identity is this
+                // account but photo-less, while the durable self
+                // profile may already know the real path. Repaint
+                // from it synchronously, before the first frame;
+                // if it does not, maybeForceSelfPhotoHeal below
+                // forces the authoritative fetch this cold start.
+                JSONObject cached = cachedSelfProfile();
+                String avatar = cached == null ? null : cleanText(
+                        cached.optString("avatar_url", null));
+                if (avatar != null) {
+                    publishSelfUser(toUser(cached, true), true);
+                    saved = config.getCurrentUser();
+                }
+            }
             if (saved == null) {
                 JSONObject cached = cachedSelfProfile();
                 TLRPC.TL_user self = toUser(cached, true);
@@ -4209,16 +4358,10 @@ public final class FlashBridge {
                     client().ensureFreshSession();
                     return false;
                 }
-                config.setCurrentUser(self);
-                config.saveConfig(true);
-                try {
-                    MessagesController.getInstance(account)
-                            .putUser(self, true);
-                } catch (Throwable e) {
-                    if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
-                    FileLog.e(e);
-                }
+                publishSelfUser(self, cached != null
+                        && cached.has("avatar_url"));
             }
+            maybeForceSelfPhotoHeal();
             if (hasSession()) {
                 startupSync();
             } else {
@@ -4582,10 +4725,16 @@ public final class FlashBridge {
                 dialogsLoadInFlight[currentAccount()] = true;
             }
         }
-        FlashGuard.delayed("bootstrap-watchdog", 8_000, () -> {
+        // Watchdog past the RPC deadline (45 s): a callback that
+        // never lands retries the dialogs load instead of leaving
+        // the cached/empty list wedged. The old 8 s watchdog freed
+        // the in-flight flag mid-flight (concurrent merges) and
+        // scheduled no retry at all.
+        FlashGuard.delayed("bootstrap-watchdog", 50_000, () -> {
             if (bootstrapInFlight[currentAccount()]) {
                 bootstrapInFlight[currentAccount()] = false;
-                finishDialogsLoad();
+                FileLog.e("flash_bootstrap watchdog: callback lost, retrying dialogs");
+                onDialogsLoadError(null);
             }
         });
         try {
@@ -4602,41 +4751,66 @@ public final class FlashBridge {
                                     return;
                                 }
                                 bootstrapCaches[currentAccount()] = boot;
-                                // Seed the settings cache from the
-                                // bootstrap row: settings/profile
-                                // screens then paint without their
-                                // own user_settings round trip.
-                                FlashExtra.seedSettingsCache(
-                                        boot.optJSONObject("settings"));
-                                JSONObject me = boot.optJSONObject("me");
-                                if (me != null && hasSession()) {
-                                    rememberViewerRole(me);
-                                    TLRPC.TL_user self = toUser(me, true);
-                                    if (self.id != 0) {
-                                        UserConfig config = UserConfig.getInstance(
-                                                currentAccount());
-                                        config.setCurrentUser(self);
-                                        config.saveConfig(true);
-                                        MessagesController.getInstance(
-                                                currentAccount())
-                                                .putUser(self, true);
-                                    }
-                                }
-                                Object freeze = boot.opt("freeze");
-                                if (freeze instanceof JSONArray) {
-                                    JSONArray f = (JSONArray) freeze;
-                                    setSelfFreeze(f.length() > 0
-                                            ? f.optJSONObject(0) : null);
-                                    lastFreezeLoadAt[currentAccount()] = System.currentTimeMillis();
-                                } else if (freeze instanceof JSONObject) {
-                                    setSelfFreeze((JSONObject) freeze);
-                                    lastFreezeLoadAt[currentAccount()] = System.currentTimeMillis();
-                                }
+                                // Dialogs FIRST, isolated: a throw
+                                // mapping me/settings/freeze (the
+                                // green-N profile round) used to
+                                // skip processDialogsRows entirely
+                                // and the chat list never appeared,
+                                // with no retry. Each section now
+                                // fails alone; chats always land.
                                 JSONArray dialogs = boot.optJSONArray("dialogs");
                                 if (dialogs != null) {
                                     processDialogsRows(dialogs, null, null);
                                 } else {
-                                    finishDialogsLoad();
+                                    onDialogsLoadError(null);
+                                }
+                                try {
+                                    // Seed the settings cache from
+                                    // the bootstrap row:
+                                    // settings/profile screens then
+                                    // paint without their own
+                                    // user_settings round trip.
+                                    FlashExtra.seedSettingsCache(
+                                            boot.optJSONObject("settings"));
+                                } catch (Throwable e) {
+                                    if (e instanceof VirtualMachineError) {
+                                        throw (VirtualMachineError) e;
+                                    }
+                                    FileLog.e(e);
+                                }
+                                try {
+                                    JSONObject me = boot.optJSONObject("me");
+                                    if (me != null && hasSession()) {
+                                        rememberViewerRole(me);
+                                        // Partial "me" (no avatar_url
+                                        // key) publishes name/username
+                                        // but never downgrades a known
+                                        // photo to the initial.
+                                        publishSelfUser(toUser(me, true),
+                                                me.has("avatar_url"));
+                                    }
+                                } catch (Throwable e) {
+                                    if (e instanceof VirtualMachineError) {
+                                        throw (VirtualMachineError) e;
+                                    }
+                                    FileLog.e(e);
+                                }
+                                try {
+                                    Object freeze = boot.opt("freeze");
+                                    if (freeze instanceof JSONArray) {
+                                        JSONArray f = (JSONArray) freeze;
+                                        setSelfFreeze(f.length() > 0
+                                                ? f.optJSONObject(0) : null);
+                                        lastFreezeLoadAt[currentAccount()] = System.currentTimeMillis();
+                                    } else if (freeze instanceof JSONObject) {
+                                        setSelfFreeze((JSONObject) freeze);
+                                        lastFreezeLoadAt[currentAccount()] = System.currentTimeMillis();
+                                    }
+                                } catch (Throwable e) {
+                                    if (e instanceof VirtualMachineError) {
+                                        throw (VirtualMachineError) e;
+                                    }
+                                    FileLog.e(e);
                                 }
                                 // Bootstrap me now carries usernames;
                                 // still refresh the full self profile
@@ -4649,8 +4823,11 @@ public final class FlashBridge {
                                 if (e instanceof VirtualMachineError) {
                                     throw (VirtualMachineError) e;
                                 }
+                                // Never just finish: a bootstrap
+                                // mapping throw left chats missing
+                                // with nothing scheduled to heal.
                                 FileLog.e(e);
-                                finishDialogsLoad();
+                                onDialogsLoadError(null);
                             }
                         }
                         @Override public void onError(int code, String msg) {
@@ -6658,7 +6835,17 @@ public final class FlashBridge {
 
     static void loadBots(ArrayList<String> ids, UsersCallback callback) {
         ArrayList<TLRPC.User> result = new ArrayList<>();
-        if (ids == null || ids.isEmpty()) { callback.onUsers(result); return; }
+        // Exactly-once answer: a throw mapping one bot row was
+        // swallowed by safeSuccess and every caller waiting on this
+        // callback (chat list included) hung forever.
+        java.util.concurrent.atomic.AtomicBoolean answered =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        UsersCallback safeCallback = users -> {
+            if (answered.compareAndSet(false, true)) {
+                callback.onUsers(users);
+            }
+        };
+        if (ids == null || ids.isEmpty()) { safeCallback.onUsers(result); return; }
         // Bot rows cached 60 s (incl. negative answers): loadProfiles
         // calls this for every sender batch, bot or not.
         long nowMs = System.currentTimeMillis();
@@ -6670,10 +6857,17 @@ public final class FlashBridge {
         if (allFresh) {
             ensureSelfProfile(() -> {
                 for (String id : ids) {
-                    JSONObject bot = botRowCache[currentAccount()].get(id);
-                    if (bot != null) result.add(botUser(bot));
+                    try {
+                        JSONObject bot = botRowCache[currentAccount()].get(id);
+                        if (bot != null) result.add(botUser(bot));
+                    } catch (Throwable e) {
+                        if (e instanceof VirtualMachineError) {
+                            throw (VirtualMachineError) e;
+                        }
+                        FileLog.e("loadBots cached row skipped", e);
+                    }
                 }
-                callback.onUsers(result);
+                safeCallback.onUsers(result);
             });
             return;
         }
@@ -6691,7 +6885,14 @@ public final class FlashBridge {
                         for (int i = 0; i < rows.length(); i++) {
                             JSONObject bot = rows.optJSONObject(i);
                             if (bot != null) {
-                                result.add(botUser(bot));
+                                try {
+                                    result.add(botUser(bot));
+                                } catch (Throwable e) {
+                                    if (e instanceof VirtualMachineError) {
+                                        throw (VirtualMachineError) e;
+                                    }
+                                    FileLog.e("loadBots row skipped", e);
+                                }
                                 botRowCache[currentAccount()].put(bot.optString("id"), bot);
                                 found.add(bot.optString("id"));
                             }
@@ -6701,10 +6902,10 @@ public final class FlashBridge {
                             botRowCacheAt[currentAccount()].put(id, at);
                             if (!found.contains(id)) botRowCache[currentAccount()].remove(id);
                         }
-                        callback.onUsers(result);
+                        safeCallback.onUsers(result);
                     }
                     @Override public void onError(int code, String msg) {
-                        callback.onUsers(result);
+                        safeCallback.onUsers(result);
                     }
                 }));
     }
@@ -9434,6 +9635,7 @@ public final class FlashBridge {
     private static final boolean[] dialogsLoadInFlight = new boolean[4];
     private static final boolean[] dialogsLoadPending = new boolean[4];
     private static final int[] dialogsLoadRetries = new int[4];
+    private static final int[] dialogsEmptyStreak = new int[4];
     private static final long[] lastUnsentCheckAt = new long[4];
     private static final long[] dialogsDebounceUntil = new long[4];
     private static final boolean[] dialogsDebounceArmed = new boolean[4];
@@ -9474,10 +9676,21 @@ public final class FlashBridge {
                 }
                 dialogsLoadInFlight[currentAccount()] = true;
             }
-            // Watchdog: a callback that never lands must not block
-            // every future resync for the life of the process.
-            FlashGuard.delayed("dialogs-load-watchdog", 8_000, () -> {
-                if (dialogsLoadInFlight[currentAccount()]) finishDialogsLoad();
+            // Watchdog past the RPC deadline (45 s): a callback
+            // that never lands must not block every future resync
+            // for the life of the process, and must RETRY, not
+            // just free the flag. The old 8 s watchdog also freed
+            // the flag mid-flight, letting concurrent merges race.
+            // A late success after this retry merges idempotently
+            // by dialog id, so no duplicates.
+            final int loadAccount = currentAccount();
+            FlashGuard.delayed("dialogs-load-watchdog", 50_000, () -> {
+                FlashSupabaseClient.withAccount(loadAccount, () -> {
+                    if (dialogsLoadInFlight[loadAccount]) {
+                        FileLog.e("dialogs watchdog: callback lost, retrying");
+                        onDialogsLoadError(null);
+                    }
+                });
             });
         }
         // Cold start: ONE flash_bootstrap call (dialogs + me/settings/
@@ -9587,6 +9800,12 @@ public final class FlashBridge {
                             ArrayList<String> syncTopChats =
                                     new ArrayList<>();
                             for (int i = 0; i < dialogs.length(); i++) {
+                              // One unmappable row must not kill
+                              // the whole chat list (safeSuccess
+                              // swallows the throw, nothing
+                              // retried, chats never appeared).
+                              int dialogsBeforeRow = res.dialogs.size();
+                              try {
                                 JSONObject entry = dialogs.optJSONObject(i);
                                 if (entry == null) continue;
                                 JSONObject chat = entry.optJSONObject("chat");
@@ -9990,6 +10209,15 @@ public final class FlashBridge {
                                     res.chats.add(toChat(chat,
                                             members == null ? 0 : members.length()));
                                 }
+                              } catch (Throwable rowError) {
+                                if (rowError instanceof VirtualMachineError) {
+                                    throw (VirtualMachineError) rowError;
+                                }
+                                while (res.dialogs.size() > dialogsBeforeRow) {
+                                    res.dialogs.remove(res.dialogs.size() - 1);
+                                }
+                                FileLog.e("processDialogsRows row skipped", rowError);
+                              }
                             }
                             res.users.addAll(users.values());
                             res.count = res.dialogs.size();
@@ -10026,6 +10254,12 @@ public final class FlashBridge {
                                 ensureUsers(allUsers, peerUserIds);
                                 res.users.clear();
                                 res.users.addAll(allUsers);
+                                // Complete-list size before any
+                                // page/folder/pinned filtering: the
+                                // empty-list guard below must only
+                                // fire on a truly empty server list,
+                                // never on a legit empty page.
+                                int totalDialogsBeforeFilter = res.dialogs.size();
                                 if (req != null) {
                                     // Honor the original request shape:
                                     // getDialogs(exclude_pinned=true) must
@@ -10074,10 +10308,61 @@ public final class FlashBridge {
                                 // forever. The server dialog values just
                                 // built are the truth; overwrite the maps
                                 // before the original loader max()es them.
-                                healDialogReadMarkers(res);
+                                // Enrichment must never hold the
+                                // chat list hostage: a throw here
+                                // was swallowed by safeSuccess and
+                                // the dialogs were never delivered.
+                                try { healDialogReadMarkers(res); }
+                                catch (Throwable e) {
+                                    if (e instanceof VirtualMachineError) {
+                                        throw (VirtualMachineError) e;
+                                    }
+                                    FileLog.e(e);
+                                }
                                 dialogsSynced[currentAccount()] = true;
-                                prefetchSyncCaches(syncTopChats);
-                                FlashCommunities.refresh(false);
+                                try { prefetchSyncCaches(syncTopChats); }
+                                catch (Throwable e) {
+                                    if (e instanceof VirtualMachineError) {
+                                        throw (VirtualMachineError) e;
+                                    }
+                                    FileLog.e(e);
+                                }
+                                try { FlashCommunities.refresh(false); }
+                                catch (Throwable e) {
+                                    if (e instanceof VirtualMachineError) {
+                                        throw (VirtualMachineError) e;
+                                    }
+                                    FileLog.e(e);
+                                }
+                                // Empty server list + non-empty
+                                // cache = suspicious (auth/RLS/
+                                // choking server), never proof the
+                                // user has no chats. Keep the
+                                // cached list, skip the merge and
+                                // reconcile-deletes, retry with
+                                // backoff. A truly empty account
+                                // has an empty cache too and
+                                // settles normally below.
+                                if (totalDialogsBeforeFilter > 0) {
+                                    dialogsEmptyStreak[currentAccount()] = 0;
+                                }
+                                // Cap: 10 consecutive empty answers
+                                // (~5 min of retries) is a real
+                                // delete-everything elsewhere, not
+                                // a transient fault; accept it then.
+                                if (totalDialogsBeforeFilter == 0
+                                        && ++dialogsEmptyStreak[currentAccount()] <= 10
+                                        && !MessagesController.getInstance(
+                                                currentAccount())
+                                                .dialogs_dict.isEmpty()) {
+                                    FileLog.e("dialogs empty from server but cache non-empty; keeping cache, retrying");
+                                    if (cb == null) {
+                                        onDialogsLoadError(null);
+                                    } else {
+                                        err(cb, 500, "FLASH_ERROR");
+                                    }
+                                    return;
+                                }
                                 if (cb == null) {
                                     // Internal refresh (create/join/leave/
                                     // realtime resync/startup): feed the
@@ -10125,17 +10410,40 @@ public final class FlashBridge {
                                                     .postNotificationName(
                                                             NotificationCenter
                                                                     .dialogsNeedReload);
-                                        } catch (Exception e) {
+                                        } catch (Throwable e) {
+                                            if (e instanceof VirtualMachineError) {
+                                                throw (VirtualMachineError) e;
+                                            }
+                                            // Merge throw: repaint
+                                            // cache and retry, never
+                                            // leave skeleton/empty.
                                             FileLog.e(e);
+                                            NotificationCenter.getInstance(
+                                                    currentAccount())
+                                                    .postNotificationName(
+                                                            NotificationCenter
+                                                                    .dialogsNeedReload);
+                                            onDialogsLoadError(null);
                                         }
                                     });
                                 } else {
                                     ok(cb, res);
                                 }
                             });
-                        } catch (Exception e) {
+                        } catch (Throwable e) {
+                            if (e instanceof VirtualMachineError) {
+                                throw (VirtualMachineError) e;
+                            }
+                            // Processing throw on the internal
+                            // path used to err(null) -- a no-op --
+                            // with no retry: chats missing until
+                            // something else happened to resync.
                             FileLog.e(e);
-                            err(cb, 500, "FLASH_ERROR");
+                            if (cb == null) {
+                                onDialogsLoadError(null);
+                            } else {
+                                err(cb, 500, "FLASH_ERROR");
+                            }
                         }
     }
 
@@ -10154,7 +10462,7 @@ public final class FlashBridge {
             TLRPC.TL_messages_dialogs res) {
         try {
             String me = client().getUserId();
-            if (me == null || res == null) return;
+            if (me == null || res == null || res.dialogs.isEmpty()) return;
             String key = "dialogs_owner_" + currentAccount();
             String recorded = idMapString(key);
             if (me.equals(recorded)) return;
@@ -10198,7 +10506,8 @@ public final class FlashBridge {
             MessagesController controller,
             TLRPC.TL_messages_dialogs res) {
         try {
-            if (controller == null || res == null) return;
+            if (controller == null || res == null
+                    || res.dialogs.isEmpty()) return;
             java.util.HashSet<Long> serverIds = new java.util.HashSet<>();
             for (TLRPC.Dialog dialog : res.dialogs) {
                 if (dialog != null) serverIds.add(dialog.id);

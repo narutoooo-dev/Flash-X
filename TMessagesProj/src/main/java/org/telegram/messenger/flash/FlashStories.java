@@ -944,11 +944,24 @@ public final class FlashStories {
                                 if (row != null) page.put(row);
                             }
                             loadViewsAndReactions(page, () -> {
+                                // A mapping throw here was swallowed
+                                // by the Supabase callback guard:
+                                // the request never answered and
+                                // Posts/Archived kept the skeleton
+                                // grid forever (2026-12-28,
+                                // 13.4.24). Skip a bad row, always
+                                // answer exactly once.
                                 TL_stories.TL_stories_stories res =
                                         new TL_stories.TL_stories_stories();
                                 for (int i = page.length() - 1; i >= 0; i--) {
                                     JSONObject row = page.optJSONObject(i);
-                                    if (row != null) res.stories.add(toStory(row));
+                                    if (row == null) continue;
+                                    try {
+                                        res.stories.add(toStory(row));
+                                    } catch (Throwable e) {
+                                        if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+                                        FileLog.e("stories list row", e);
+                                    }
                                 }
                                 res.count = total;
                                 FlashBridge.ok(cb, res);
@@ -2115,6 +2128,7 @@ public final class FlashStories {
         }
     }
 }
+
 
 
 

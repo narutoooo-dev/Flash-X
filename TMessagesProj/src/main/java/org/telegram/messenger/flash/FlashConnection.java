@@ -141,7 +141,17 @@ public final class FlashConnection {
             return ConnectionsManager.ConnectionStateWaitingForNetwork;
         }
         long now = System.currentTimeMillis();
-        if (realtimeOpen[slot]) {
+        // A transport/gateway failure newer than the last reached
+        // answer, inside 30 s, means OUR server is choking even on
+        // validated internet (auth/realtime planes can stay up
+        // while Postgres times out). Original "Connecting..." is
+        // the truthful state then -- never WaitingForNetwork,
+        // which would falsely blame the user's internet.
+        boolean serverChoking = lastTransportFailureAt[slot] > 0
+                && now - lastTransportFailureAt[slot] <= 30_000
+                && lastTransportFailureAt[slot]
+                        > lastHttpReachedAt[slot];
+        if (realtimeOpen[slot] && !serverChoking) {
             return ConnectionsManager.ConnectionStateConnected;
         }
         if (lastHttpReachedAt[slot] > 0
@@ -164,10 +174,7 @@ public final class FlashConnection {
         // server keeps refreshing the failure stamp, while one
         // transient failure no longer paints Connecting for 20 s
         // on validated internet.
-        boolean recentFailure = lastTransportFailureAt[slot] > 0
-                && now - lastTransportFailureAt[slot] <= 8_000
-                && lastTransportFailureAt[slot] > lastHttpReachedAt[slot];
-        if (networkValidated && !recentFailure) {
+        if (networkValidated && !serverChoking) {
             return ConnectionsManager.ConnectionStateConnected;
         }
         if (networkHasInternet) {
@@ -229,7 +236,10 @@ public final class FlashConnection {
                         continue;
                     }
                     if (reached) {
-                        lastHttpReachedAt[a] = System.currentTimeMillis();
+                        // Auth-plane health only: GoTrue answering
+                        // while Postgres times out must not stamp
+                        // "server reached" and mask a choking DB
+                        // behind a false Connected header.
                     } else {
                         lastTransportFailureAt[a] =
                                 System.currentTimeMillis();
@@ -250,14 +260,25 @@ public final class FlashConnection {
         publishedState[slot] = -1;
     }
 
+    private static volatile boolean publishTrailingQueued;
+
     private static void publish() {
         // Coalesce: onHttpReached fires per request; repainting
         // the header state more than ~4x/s is invisible churn.
-        // The 5 s timer and network/realtime events still publish
-        // (they land outside this window or after it), and a state
-        // change is at most 250 ms late.
+        // Trailing edge: a transition inside the window is
+        // republished 260 ms later instead of waiting for the
+        // 5 s timer (airplane on/off must repaint at once).
         long nowMs = System.currentTimeMillis();
-        if (nowMs - lastPublishMs < 250) return;
+        if (nowMs - lastPublishMs < 250) {
+            if (!publishTrailingQueued) {
+                publishTrailingQueued = true;
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    publishTrailingQueued = false;
+                    publish();
+                }, 260);
+            }
+            return;
+        }
         lastPublishMs = nowMs;
         try {
             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -332,6 +353,7 @@ public final class FlashConnection {
                             onNetworkRestored();
                         }
                         @Override public void onLost(Network network) {
+                            capsAtMs = 0; // bypass 2 s caps cache
                             refreshCaps();
                             publish();
                         }
@@ -371,6 +393,7 @@ public final class FlashConnection {
         }, 15_000);
     }
 }
+
 
 
 

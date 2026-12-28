@@ -1564,6 +1564,14 @@ final class FlashExtra {
                             getFullBot(userId, cb);
                             return;
                         }
+                        // Own profile open is a heal surface too:
+                        // publish the scrubbed self row so bottom
+                        // nav/Settings repaint even when bootstrap
+                        // and ensureSelfProfile both failed/slow.
+                        if (userId.equals(FlashBridge.client()
+                                .getUserId())) {
+                            FlashBridge.applySelfUser(profile);
+                        }
                         ArrayList<String> ids = new ArrayList<>();
                         ids.add(userId);
                         FlashBridge.loadVisiblePhones(ids, () -> {
@@ -2719,6 +2727,15 @@ final class FlashExtra {
                             } catch (Exception e) {
                                 res.photo = new TLRPC.TL_photoEmpty();
                             }
+                            if (framePath != null) {
+                                try {
+                                    FlashBridge.applySelfUser(
+                                            new JSONObject()
+                                                    .put("id", me)
+                                                    .put("avatar_url",
+                                                            framePath));
+                                } catch (Exception ignored) {}
+                            }
                             FlashBridge.ok(cb, res);
                             FlashBridge.loadDialogs(null);
                         }
@@ -2779,8 +2796,18 @@ final class FlashExtra {
                                     ? rows.optJSONObject(0) : null;
                             // Bottom nav/Settings read currentUser:
                             // apply now, not on next dialogs reload.
+                            // No returned row must not skip the
+                            // repaint: publish the known change.
                             if (profile != null) {
                                 FlashBridge.applySelfUser(profile);
+                            } else if (!fallback) {
+                                try {
+                                    FlashBridge.applySelfUser(
+                                            new JSONObject()
+                                                    .put("id", me)
+                                                    .put("avatar_url",
+                                                            path));
+                                } catch (Exception ignored) {}
                             }
                             TLRPC.TL_photos_photo res = new TLRPC.TL_photos_photo();
                             res.photo = FlashFiles.photo(FlashFiles.mediaJson(
@@ -2855,6 +2882,16 @@ final class FlashExtra {
                                     ? rows.optJSONObject(0) : null;
                             if (profile != null) {
                                 FlashBridge.applySelfUser(profile);
+                            } else if (!fallback) {
+                                // Answered removal: publish empty
+                                // so no surface keeps the old photo.
+                                try {
+                                    FlashBridge.applySelfUser(
+                                            new JSONObject()
+                                                    .put("id", me)
+                                                    .put("avatar_url",
+                                                            ""));
+                                } catch (Exception ignored) {}
                             }
                             TLRPC.TL_photos_photo res =
                                     new TLRPC.TL_photos_photo();
@@ -2927,6 +2964,21 @@ final class FlashExtra {
                                                             org.telegram.tgnet
                                                                     .Vector.Long
                                                                     ::TLDeserialize);
+                                            // Deleting the main
+                                            // photo must repaint
+                                            // bottom nav/profile
+                                            // now, not resurrect
+                                            // from the dict cache.
+                                            if (patch.has(
+                                                    "avatar_url")) {
+                                                try {
+                                                    FlashBridge
+                                                            .applySelfUser(
+                                                                    new JSONObject()
+                                                                            .put("id", me)
+                                                                            .put("avatar_url", ""));
+                                                } catch (Exception ignored) {}
+                                            }
                                             FlashBridge.ok(cb, empty);
                                             FlashBridge.loadDialogs(null);
                                         }
@@ -4227,6 +4279,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

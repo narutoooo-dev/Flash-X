@@ -3974,24 +3974,60 @@ public class StoriesController {
                 } else {
                     AndroidUtilities.runOnUIThread(() -> {
                         loading = false;
-                        error = true;
-                        lastErrorTime = System.currentTimeMillis();
-                        if (!errorRetryScheduled && errorRetries < 4) {
-                            errorRetries++;
-                            errorRetryScheduled = true;
-                            AndroidUtilities.runOnUIThread(() -> {
-                                errorRetryScheduled = false;
-                                if (error && !done) {
-                                    load(false, 30);
-                                }
-                            }, 15_000L);
-                        }
-
+                        onLoadError();
                         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesListUpdated, StoriesList.this, false);
                     });
                 }
             });
+            scheduleLoadWatchdog(reqId);
             return true;
+        }
+
+        // Retryable error with backoff while the list is linked to
+        // a screen. Scheduling at exactly the 15s load() throttle
+        // raced it: load() refused, error stayed set and no retry
+        // was ever scheduled again, so Posts/Archived kept the
+        // skeleton/empty state until reopen (2026-12-28, 13.4.24).
+        // Clearing the throttle stamp before the retry and
+        // delaying past it closes that hole; giving up after 4
+        // tries left a slow server unhealed, so backoff caps at
+        // 60s and continues while linked.
+        private void onLoadError() {
+            error = true;
+            lastErrorTime = System.currentTimeMillis();
+            if (!errorRetryScheduled && !links.isEmpty()) {
+                errorRetries++;
+                errorRetryScheduled = true;
+                final long delay = Math.min(60_000L,
+                        15_000L << Math.min(2, errorRetries - 1));
+                AndroidUtilities.runOnUIThread(() -> {
+                    errorRetryScheduled = false;
+                    if (error && !done && !links.isEmpty()) {
+                        lastErrorTime = 0;
+                        load(false, 30);
+                    }
+                }, delay + 1_000L);
+            }
+        }
+
+        // A request whose callback never arrives (handler throw
+        // swallowed upstream, lost request) wedged loading=true:
+        // endless Posts skeleton, no error, no retry. Settle it
+        // as a retryable error after 25s; a late real answer
+        // still applies its rows and clears the error state.
+        private void scheduleLoadWatchdog(final int requestId) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (!loading || reqId != requestId) return;
+                ConnectionsManager.getInstance(currentAccount)
+                        .cancelRequest(requestId, true);
+                reqId = -1;
+                loading = false;
+                onLoadError();
+                NotificationCenter.getInstance(currentAccount)
+                        .postNotificationName(
+                                NotificationCenter.storiesListUpdated,
+                                StoriesList.this, false);
+            }, 25_000L);
         }
 
         public void reload() {
@@ -5361,4 +5397,5 @@ public class StoriesController {
         }));
     }
 }
+
 

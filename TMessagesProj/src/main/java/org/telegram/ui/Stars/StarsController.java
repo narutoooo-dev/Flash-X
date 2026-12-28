@@ -3866,12 +3866,68 @@ public class StarsController {
                 currentRequestId = -1;
             }
             loading = false;
-            gifts.clear();
+            // Keep the loaded rows/total until the reload answers:
+            // clearing here (container ctor + realtime invalidate)
+            // made getGiftsCount() drop to the stale full-info count
+            // and the Gifts tab vanish for the whole reload -- on a
+            // slow server that read as "no Gifts tab" even with worn
+            // gifts on screen (2026-12-28, 13.4.24). A filtered list
+            // still clears, its rows no longer match the filter; the
+            // first successful page replaces rows either way.
+            if (hasFilters()) {
+                gifts.clear();
+                totalCount = 0;
+            }
             lastOffset = null;
             endReached = false;
             lastErrorTime = 0;
             errorRetries = 0;
             if (load || shown) load();
+        }
+
+        // A load whose callback never arrives (handler throw
+        // swallowed by the Supabase callback guard, lost request)
+        // used to wedge loading=true forever: no error, no retry,
+        // no Gifts tab. The watchdog settles it as a retryable
+        // error; a late real answer is dropped by the reqId check.
+        private void scheduleLoadWatchdog(final int requestId) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (!loading || currentRequestId != requestId) return;
+                ConnectionsManager.getInstance(currentAccount)
+                        .cancelRequest(requestId, true);
+                loading = false;
+                currentRequestId = -1;
+                onLoadError();
+                NotificationCenter.getInstance(currentAccount)
+                        .postNotificationName(
+                                NotificationCenter.starUserGiftsLoaded,
+                                dialogId, GiftsList.this);
+            }, 25_000L);
+        }
+
+        private void onLoadError() {
+            lastErrorTime = System.currentTimeMillis();
+            endReached = false;
+            if (shown && !errorRetryScheduled) {
+                errorRetries++;
+                errorRetryScheduled = true;
+                // Backoff 15s -> 30s -> 60s cap, retrying while the
+                // profile is shown instead of giving up after 4: a
+                // choking server must heal the tab by itself. The
+                // delay is past the 15s load() throttle and the
+                // throttle stamp is cleared first -- scheduling at
+                // exactly 15s raced the throttle, load() refused,
+                // and no further retry was ever scheduled.
+                final long delay = Math.min(60_000L,
+                        15_000L << Math.min(2, errorRetries - 1));
+                AndroidUtilities.runOnUIThread(() -> {
+                    errorRetryScheduled = false;
+                    if (shown && !endReached && !loading) {
+                        lastErrorTime = 0;
+                        load();
+                    }
+                }, delay + 1_000L);
+            }
         }
 
         private long craftingGiftId = 0;
@@ -3959,28 +4015,13 @@ public class StarsController {
                     }
                 } else {
                     // A transient failure must not settle as "no
-                    // gifts": endReached=true here hid the Gifts tab
-                    // for the whole profile session (count stayed 0)
-                    // even though the gifts exist (2026-12-28 own
-                    // profile, worn gifts visible, no Gifts tab).
-                    // Keep the loaded rows, throttle, and retry once
-                    // while shown; reopening also retries via
-                    // invalidateProfileGifts in the container ctor.
-                    lastErrorTime = System.currentTimeMillis();
-                    endReached = false;
-                    if (shown && !errorRetryScheduled && errorRetries < 4) {
-                        errorRetries++;
-                        errorRetryScheduled = true;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            errorRetryScheduled = false;
-                            if (shown && !endReached) {
-                                load();
-                            }
-                        }, 15_000L);
-                    }
+                    // gifts": keep rows, throttle, retry with
+                    // backoff while shown (see onLoadError).
+                    onLoadError();
                 }
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
             }));
+            scheduleLoadWatchdog(reqId[0]);
         }
 
         public void cancel() {
@@ -4766,5 +4807,6 @@ public class StarsController {
         return balance.asNano() >= amount.asNano();
     }
 }
+
 
 

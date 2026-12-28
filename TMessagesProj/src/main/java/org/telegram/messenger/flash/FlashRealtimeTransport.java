@@ -86,6 +86,7 @@ public final class FlashRealtimeTransport {
     private volatile WebSocket socket;
     private volatile boolean running;
     private volatile boolean everConnected;
+    private volatile long lastFrameAtMs;
     private int ref;
     private int backoffMs = 300;
     private volatile boolean connecting;
@@ -218,8 +219,12 @@ public final class FlashRealtimeTransport {
                         // WebSocket thread: an uncaught throw here kills
                         // the process right after reopen/reconnect.
                         try {
-                            FlashConnection.onRealtimeOpen(client.account);
-                            backoffMs = 300;
+                            // Socket open is not joined: Connected
+                            // + backoff reset wait for the inbox
+                            // phx_reply ack, else a join rejected
+                            // by a choking DB reconnect-loops every
+                            // 300 ms behind a false Connected.
+                            lastFrameAtMs = System.currentTimeMillis();
                             sendJoinInbox();
                             for (String chatId : joinedChats) sendJoinChat(chatId);
                             if (everConnected) {
@@ -276,10 +281,10 @@ public final class FlashRealtimeTransport {
         // "internet off" for 1-2 s), then 1/2/4/8 s + jitter.
         // Foreground start() already reconnects immediately;
         // this bounds the background case.
-        int delay = backoffMs
+        int delay = backoffMs / 2
                 + java.util.concurrent.ThreadLocalRandom.current()
-                        .nextInt(300);
-        backoffMs = Math.min(Math.max(backoffMs * 2, 1000), 8000);
+                        .nextInt(backoffMs / 2 + 300);
+        backoffMs = Math.min(Math.max(backoffMs * 2, 1000), 30000);
         try {
             reconnectFuture = scheduler.schedule(() -> {
                 reconnectScheduled.set(false);
@@ -294,6 +299,21 @@ public final class FlashRealtimeTransport {
 
     private void heartbeat() {
         try {
+            // Half-open socket (network switch, frozen process):
+            // no frame for 75 s despite 30 s heartbeats means the
+            // socket is dead though isOpen() says otherwise.
+            // Disconnect so scheduleReconnect + resync heal it
+            // without an app restart.
+            if (socket != null && socket.isOpen()
+                    && lastFrameAtMs > 0
+                    && System.currentTimeMillis() - lastFrameAtMs
+                            > 75_000) {
+                FileLog.e("FlashRealtime heartbeat watchdog: no frame"
+                        + " for 75s, reconnecting");
+                lastFrameAtMs = System.currentTimeMillis();
+                reconnectAfterChannelError("heartbeat watchdog");
+                return;
+            }
             FlashSupabaseClient.withAccount(client.account,
                     FlashBridge::presenceHeartbeatTick);
             send(frame("phoenix", "heartbeat", new JSONObject()));
@@ -387,6 +407,7 @@ public final class FlashRealtimeTransport {
     }
 
     private void handleFrame(String text) {
+        lastFrameAtMs = System.currentTimeMillis();
         try {
             JSONObject json = FlashSupabaseClient.stripNulls(new JSONObject(text));
             String topic = json.optString("topic");
@@ -398,6 +419,10 @@ public final class FlashRealtimeTransport {
                     reconnectAfterChannelError(topic + " "
                             + payload.optJSONObject("response"));
                     return;
+                }
+                if (topic.startsWith("realtime:inbox:")) {
+                    backoffMs = 300;
+                    FlashConnection.onRealtimeOpen(client.account);
                 }
                 String ackedChat = joinRefChat.remove(
                         json.optString("ref"));
@@ -454,6 +479,7 @@ public final class FlashRealtimeTransport {
         }
     }
 }
+
 
 
 
