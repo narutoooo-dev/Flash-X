@@ -2879,9 +2879,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     cell.updateDayNightMode();
                     break;
                 }
-                case TYPE_LIQUID_GLASS_PREVIEW:
-                    view = new LiquidGlassPreviewCell(mContext);
-                    break;
                 case TYPE_SAVE_TO_GALLERY: {
                     RadioButtonCell radioCell = (RadioButtonCell) holder.itemView;
                     if (position == saveToGalleryOption1Row) {

@@ -9837,7 +9837,7 @@ public final class FlashBridge {
         } catch (Exception ignored) {}
     }
 
-    private static JSONObject rpcObject(JSONArray rows) {
+    static JSONObject rpcObject(JSONArray rows) {
         if (rows == null || rows.length() == 0) return null;
         JSONObject obj = rows.optJSONObject(0);
         if (obj != null) return obj;
