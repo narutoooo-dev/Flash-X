@@ -1907,22 +1907,25 @@ public class Bulletin {
                 private void showTaggedReactionToast(ReactionsLayoutInBubble.VisibleReaction visibleReaction, int currentAccount, int messageId, boolean addViewButton) {
                     AndroidUtilities.runOnUIThread(() -> {
                         BaseFragment baseFragment = LaunchActivity.getLastFragment();
-                        TLRPC.Document document;
+                        TLRPC.Document document = null;
                         if (visibleReaction.documentId == 0) {
                             TLRPC.TL_availableReaction availableReaction = MediaDataController.getInstance(UserConfig.selectedAccount).getReactionsMap().get(visibleReaction.emojicon);
-                            if (availableReaction == null) {
-                                return;
+                            if (availableReaction != null) {
+                                document = availableReaction.activate_animation;
                             }
-                            document = availableReaction.activate_animation;
                         } else {
                             document = AnimatedEmojiDrawable.findDocument(UserConfig.selectedAccount, visibleReaction.documentId);
                         }
 
-                        if (document == null || baseFragment == null) {
+                        if (baseFragment == null) {
                             return;
                         }
 
-                        BulletinFactory.of(baseFragment).createMessagesTaggedBulletin(messagesCount, document, addViewButton ? () -> {
+                        // Toast always shows the tag (emoji/name
+                        // fallback when no animated document is
+                        // cached, e.g. custom emoji tag).
+                        String tagName = org.telegram.messenger.MessagesController.getInstance(currentAccount).getSavedTagName(visibleReaction);
+                        BulletinFactory.of(baseFragment).createMessagesTaggedBulletin(messagesCount, document, visibleReaction.emojicon, tagName, addViewButton ? () -> {
                             Bundle args = new Bundle();
                             args.putLong("user_id", UserConfig.getInstance(currentAccount).getClientUserId());
                             args.putInt("message_id", messageId);
@@ -2703,4 +2706,5 @@ public class Bulletin {
         }
     }
 }
+
 

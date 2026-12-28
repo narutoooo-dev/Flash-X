@@ -1717,6 +1717,14 @@ public final class FlashBridge {
                 () -> FlashSupabaseClient.withAccount(account, r));
     }
 
+    private static void AndroidUtilitiesRunDelayed(Runnable r,
+                                                   long delayMs) {
+        final int account = currentAccount();
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(
+                () -> FlashSupabaseClient.withAccount(account, r),
+                delayMs);
+    }
+
     /** Original SendMessageAction shapes by TL class name (typing,
      *  recording voice, uploading photo, ...): the broadcast carries
      *  the class name so the original header shows the exact action,
@@ -2447,6 +2455,14 @@ public final class FlashBridge {
                                     new TLRPC.TL_updates();
                             updates.updates.add(update);
                             pushUpdates(updates);
+                            if (isSelfPeer(peer)) {
+                                // Tag added/removed on another
+                                // device: counts in the tag bar
+                                // follow server truth, not only
+                                // the local delta (which needs
+                                // the message in the local DB).
+                                pushSavedTagsUpdate();
+                            }
                         });
                     });
                 });
@@ -2800,6 +2816,14 @@ public final class FlashBridge {
                                             .profileMusicUpdated);
                 } catch (Throwable ignored) {}
                 loadDialogs(null);
+            } else if ("saved_reaction_tags".equals(table)) {
+                // Tag renamed/unnamed on another device: original
+                // updateSavedReactionTags refetches names+counts
+                // into the tag bar / chip titles live. This table
+                // was not even subscribed (transport TABLES), and
+                // the handler only reloaded dialogs, so a rename
+                // never appeared until re-entering Saved Messages.
+                pushSavedTagsUpdate();
             } else if ("reports".equals(table)
                     || "user_settings".equals(table)
                     || "sticker_packs".equals(table)
@@ -2811,7 +2835,6 @@ public final class FlashBridge {
                     || "feed_post_reactions".equals(table)
                     || "story_hidden_peers".equals(table)
                     || "story_read_state".equals(table)
-                    || "saved_reaction_tags".equals(table)
                     || "forum_topic_members".equals(table)
                     || "group_call_rooms".equals(table)
                     || "message_attachments".equals(table)) {
@@ -3317,19 +3340,23 @@ public final class FlashBridge {
 
 
     /**
-     * Saved Messages Tags, exactly the original surface
-     * (2026-12-24): the original screens render the tag bar, the
-     * preset emoji list with Premium locks, filtering by tag and
-     * tag naming; they only need messages.getSavedReactionTags /
+     * Saved Messages Tags, exactly the original surface: the
+     * original screens render the tag bar, preset/custom emoji
+     * picker, multi-tag add/remove, naming, filtering and search;
+     * they need messages.getSavedReactionTags /
      * messages.updateSavedReactionTag answered from Naruto's
-     * server. Tags ARE the emoji reactions on Saved Messages
-     * (counts come from message_reactions in the self chat);
-     * naming a tag is Premium in the original and is enforced
-     * server-side in flash_update_saved_tag, so a free account
-     * keeps the preset tags and sees the locks, while Premium /
-     * the owner can name and use them all. Reflection keeps this
-     * compiling against the generated TL classes without a
-     * hand-copied schema. No new screens, no substitute emoji.
+     * server. Tags ARE my reactions in the self chat (counts from
+     * message_reactions, names from saved_reaction_tags, both
+     * persisted server-side and cached by the original local DB).
+     *
+     * The previous handler reflected on class names that do not
+     * exist (TL_messages_savedReactionTags /
+     * TL_messages_savedReactionTag; the real TL classes are
+     * TL_messages_savedReactionsTags / TL_savedReactionTag), so
+     * EVERY tag-list load threw ClassNotFoundException and was
+     * answered FLASH_ERROR: no counts, no names, no tag bar data,
+     * ever. It also ignored the saved-dialog peer (per-dialog tag
+     * counts returned the global list) and the hash.
      */
     static void pushDialogFiltersUpdate() {
         try {
@@ -3339,83 +3366,163 @@ public final class FlashBridge {
         } catch (Throwable ignored) {}
     }
 
+    /** True when this chat is Saved Messages (direct chat with
+     *  myself). Peer cache is fed by dialogs/history/search
+     *  resolution before reactions are aggregated. */
+    static boolean isSelfChat(String chatUuid) {
+        if (chatUuid == null) return false;
+        TLRPC.Peer peer = peerCache[currentAccount()].get(chatUuid);
+        return peer instanceof TLRPC.TL_peerUser
+                && peer.user_id == longId(client().getUserId());
+    }
+
+    static boolean isSelfPeer(TLRPC.Peer peer) {
+        return peer instanceof TLRPC.TL_peerUser
+                && peer.user_id == longId(client().getUserId());
+    }
+
+    // Coalesced updateSavedReactionTags: a bulk tag add/remove or
+    // a realtime burst must refetch the tag list once, not per
+    // message (MessagesController force-refetches on this update).
+    private static final long[] savedTagsPushAt = new long[4];
+    private static final boolean[] savedTagsPushPending =
+            new boolean[4];
+
+    static void pushSavedTagsUpdate() {
+        final int account = currentAccount();
+        long now = System.currentTimeMillis();
+        synchronized (savedTagsPushAt) {
+            if (now - savedTagsPushAt[account] < 800) {
+                if (savedTagsPushPending[account]) return;
+                savedTagsPushPending[account] = true;
+                AndroidUtilitiesRunDelayed(() -> {
+                    synchronized (savedTagsPushAt) {
+                        savedTagsPushPending[account] = false;
+                    }
+                    pushSavedTagsUpdateNow(account);
+                }, 850);
+                return;
+            }
+        }
+        pushSavedTagsUpdateNow(account);
+    }
+
+    private static void pushSavedTagsUpdateNow(int account) {
+        synchronized (savedTagsPushAt) {
+            savedTagsPushAt[account] = System.currentTimeMillis();
+        }
+        try {
+            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            updates.updates.add(
+                    new TL_update.TL_updateSavedReactionTags());
+            pushUpdates(updates);
+        } catch (Throwable ignored) {}
+    }
+
     private static boolean handleSavedTags(TLObject object,
                                            RequestDelegate cb) {
-        String name = object.getClass().getSimpleName();
-        if ("TL_messages_getSavedReactionTags".equals(name)) {
-            client().rpc("flash_saved_tags", new JSONObject(),
-                    new FlashSupabaseClient.Callback<JSONArray>() {
-                @Override public void onSuccess(JSONArray rows) {
-                    try {
-                        JSONArray tags = rows != null && rows.length() > 0
-                                && rows.optJSONArray(0) != null
-                                ? rows.optJSONArray(0) : new JSONArray();
-                        Class<?> resCls = Class.forName(
-                                "org.telegram.tgnet.TLRPC$"
-                                + "TL_messages_savedReactionTags");
-                        TLObject res = (TLObject) resCls
-                                .getDeclaredConstructor().newInstance();
-                        @SuppressWarnings("unchecked")
-                        java.util.ArrayList<Object> list =
-                                (java.util.ArrayList<Object>) resCls
-                                        .getField("tags").get(res);
-                        Class<?> tagCls = Class.forName(
-                                "org.telegram.tgnet.TLRPC$"
-                                + "TL_messages_savedReactionTag");
-                        long hash = 0;
-                        for (int i = 0; i < tags.length(); i++) {
-                            JSONObject row = tags.optJSONObject(i);
-                            if (row == null) continue;
-                            Object tag = tagCls.getDeclaredConstructor()
-                                    .newInstance();
-                            tagCls.getField("reaction").set(tag,
-                                    reactionOf(row.optString("emoji", "")));
-                            String title = cleanText(
-                                    row.optString("title", null));
-                            if (title != null) {
-                                try {
-                                    tagCls.getField("title").set(tag, title);
-                                } catch (NoSuchFieldException ignored) {}
-                                try {
-                                    java.lang.reflect.Field flags =
-                                            tagCls.getField("flags");
-                                    flags.setInt(tag, flags.getInt(tag) | 1);
-                                } catch (NoSuchFieldException ignored) {}
-                            }
-                            tagCls.getField("count").setInt(tag,
-                                    row.optInt("count", 0));
-                            list.add(tag);
-                            hash = hash * 31 + row.optString("emoji", "")
-                                    .hashCode() + row.optInt("count", 0);
-                        }
-                        try {
-                            resCls.getField("hash").setLong(res, hash);
-                        } catch (NoSuchFieldException ignored) {}
-                        ok(cb, res);
-                    } catch (Throwable e) {
-                        if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
-                        FileLog.e(e);
-                        errSilent(cb, "FLASH_ERROR");
+        if (object instanceof TLRPC.TL_messages_getSavedReactionTags) {
+            TLRPC.TL_messages_getSavedReactionTags req =
+                    (TLRPC.TL_messages_getSavedReactionTags) object;
+            // Saved-dialog scope: peer = original dialog whose
+            // forwarded messages are being viewed (topic_id in the
+            // original screens). Anonymous forwarded-from is the
+            // special 2666000 user. No peer = global tag list
+            // (includes named tags with count 0, original).
+            String peerUuid = null;
+            boolean isSelf = false;
+            boolean anonymous = false;
+            if ((req.flags & 1) != 0 && req.peer != null) {
+                long peerLong = req.peer.user_id != 0
+                        ? req.peer.user_id
+                        : req.peer.chat_id != 0 ? req.peer.chat_id
+                        : req.peer.channel_id;
+                if (peerLong == 2666000L) {
+                    anonymous = true;
+                } else if (peerLong != 0) {
+                    peerUuid = uuidForLong(peerLong);
+                    isSelf = peerUuid != null && peerUuid.equals(
+                            client().getUserId());
+                    if (peerUuid == null) {
+                        // Unmapped peer: an empty scoped list is
+                        // truthful; the global list here showed
+                        // other dialogs' tags/counts in this one.
+                        TLRPC.TL_messages_savedReactionsTags empty =
+                                new TLRPC
+                                        .TL_messages_savedReactionsTags();
+                        empty.hash = 0;
+                        ok(cb, empty);
+                        return true;
                     }
                 }
+            }
+            final boolean scoped = peerUuid != null || anonymous;
+            final boolean global = !scoped;
+            JSONObject args = new JSONObject();
+            try {
+                args.put("p_peer", peerUuid == null
+                        ? JSONObject.NULL : peerUuid)
+                        .put("p_is_self", isSelf)
+                        .put("p_anonymous", anonymous);
+            } catch (Exception ignored) {}
+            client().rpc("flash_saved_tags_peer", args,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                @Override public void onSuccess(JSONArray rows) {
+                    savedTagsResult(rows, req.hash, global, cb);
+                }
                 @Override public void onError(int code, String msg) {
-                    errSilent(cb, "FLASH_ERROR");
+                    if (global && rpcMissing(code, msg)) {
+                        // Pre-migration server: global list only.
+                        client().rpc("flash_saved_tags",
+                                new JSONObject(),
+                                new FlashSupabaseClient
+                                        .Callback<JSONArray>() {
+                            @Override public void onSuccess(
+                                    JSONArray rows) {
+                                savedTagsResult(rows, req.hash,
+                                        true, cb);
+                            }
+                            @Override public void onError(
+                                    int c, String m) {
+                                errSilent(cb, "FLASH_ERROR");
+                            }
+                        });
+                    } else if (rpcMissing(code, msg)) {
+                        // Scoped counts need the migration; empty
+                        // beats leaking the global list here.
+                        TLRPC.TL_messages_savedReactionsTags empty =
+                                new TLRPC
+                                        .TL_messages_savedReactionsTags();
+                        ok(cb, empty);
+                    } else {
+                        errSilent(cb, "FLASH_ERROR");
+                    }
                 }
             });
             return true;
         }
-        if ("TL_messages_updateSavedReactionTag".equals(name)) {
+        if (object instanceof TLRPC.TL_messages_updateSavedReactionTag) {
+            TLRPC.TL_messages_updateSavedReactionTag req =
+                    (TLRPC.TL_messages_updateSavedReactionTag) object;
+            String emoji = req.reaction == null ? ""
+                    : storedKeyOf(req.reaction);
+            // No title flag (or blank) removes the name, original.
+            String title = (req.flags & 1) != 0 ? req.title : null;
+            if (title != null) {
+                title = title.trim();
+                if (title.isEmpty()) title = null;
+                // Original cap is 12 chars (rename dialog); the
+                // server truncates to the same bound so the local
+                // optimistic name and the persisted name agree.
+                if (title != null && title.length() > 12) {
+                    title = title.substring(0, 12);
+                }
+            }
+            if (emoji.isEmpty() || "paid".equals(emoji)) {
+                err(cb, 400, "REACTION_INVALID");
+                return true;
+            }
             try {
-                Object reaction = object.getClass()
-                        .getField("reaction").get(object);
-                String emoji = reaction instanceof TLRPC.Reaction
-                        ? storedKeyOf((TLRPC.Reaction) reaction) : "";
-                String title = null;
-                try {
-                    Object t = object.getClass().getField("title")
-                            .get(object);
-                    title = t == null ? null : String.valueOf(t);
-                } catch (NoSuchFieldException ignored) {}
                 JSONObject args = new JSONObject()
                         .put("p_emoji", emoji)
                         .put("p_title", title == null
@@ -3425,17 +3532,20 @@ public final class FlashBridge {
                     @Override public void onSuccess(JSONArray rows) {
                         ok(cb, new TLRPC.TL_boolTrue());
                     }
-                    @Override public void onError(int code, String msg) {
-                        if (msg != null && msg.contains("PREMIUM_REQUIRED")) {
+                    @Override public void onError(int code,
+                                                  String msg) {
+                        if (msg != null
+                                && msg.contains("PREMIUM_REQUIRED")) {
                             err(cb, 403, "PREMIUM_REQUIRED");
                         } else {
                             errSilent(cb, "FLASH_ERROR");
                         }
+                        // Local rename was optimistic: refetch so
+                        // a rejected name does not stick on screen.
+                        pushSavedTagsUpdate();
                     }
                 });
-            } catch (Throwable e) {
-                if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
-                FileLog.e(e);
+            } catch (Exception e) {
                 errSilent(cb, "FLASH_ERROR");
             }
             return true;
@@ -3443,6 +3553,111 @@ public final class FlashBridge {
         return false;
     }
 
+    /** Build the original TL tag list: deduped by normalized
+     *  emoji/custom document (variation-selector twins merged),
+     *  sorted count desc then tag id desc exactly like
+     *  MessagesController, hash regenerated with its algorithm so
+     *  the local cache / not-modified check agree. */
+    private static void savedTagsResult(JSONArray rows, long reqHash,
+                                        boolean global,
+                                        RequestDelegate cb) {
+        try {
+            JSONArray tags = unwrapJsonArray(rows);
+            java.util.LinkedHashMap<String,
+                    TLRPC.TL_savedReactionTag> byKey =
+                    new java.util.LinkedHashMap<>();
+            for (int i = 0; i < tags.length(); i++) {
+                JSONObject row = tags.optJSONObject(i);
+                if (row == null) continue;
+                String key = storedReactionKey(cleanText(
+                        row.optString("emoji", null)));
+                if (key == null || key.isEmpty()
+                        || "paid".equals(key)) continue;
+                TLRPC.Reaction reaction = reactionFromStored(key);
+                if (reaction == null) continue;
+                TLRPC.TL_savedReactionTag tag = byKey.get(key);
+                if (tag == null) {
+                    tag = new TLRPC.TL_savedReactionTag();
+                    tag.reaction = reaction;
+                    byKey.put(key, tag);
+                }
+                tag.count += Math.max(0, row.optInt("count", 0));
+                String title = cleanText(
+                        row.optString("title", null));
+                if (title != null && tag.title == null) {
+                    tag.title = title;
+                    tag.flags |= 1;
+                }
+            }
+            TLRPC.TL_messages_savedReactionsTags res =
+                    new TLRPC.TL_messages_savedReactionsTags();
+            res.tags.addAll(byKey.values());
+            res.tags.sort((a, b) -> {
+                if (a.count == b.count) {
+                    return Long.compareUnsigned(
+                            savedTagLongId(b.reaction),
+                            savedTagLongId(a.reaction));
+                }
+                return b.count - a.count;
+            });
+            long hash = 0;
+            for (TLRPC.TL_savedReactionTag tag : res.tags) {
+                if (tag.count <= 0) continue;
+                hash = calcSavedTagHash(hash,
+                        savedTagLongId(tag.reaction));
+                if (global && (tag.flags & 1) != 0
+                        && tag.title != null) {
+                    hash = calcSavedTagHash(hash,
+                            md5Long(tag.title));
+                }
+                hash = calcSavedTagHash(hash, tag.count);
+            }
+            res.hash = hash;
+            if (reqHash != 0 && reqHash == hash) {
+                ok(cb, new TLRPC
+                        .TL_messages_savedReactionsTagsNotModified());
+                return;
+            }
+            ok(cb, res);
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) {
+                throw (VirtualMachineError) e;
+            }
+            FileLog.e(e);
+            errSilent(cb, "FLASH_ERROR");
+        }
+    }
+
+    private static long calcSavedTagHash(long hash, long id) {
+        // MediaDataController.calcHash, the original algorithm.
+        hash ^= hash >>> 21;
+        hash ^= hash << 35;
+        hash ^= hash >>> 4;
+        return hash + id;
+    }
+
+    private static long md5Long(String value) {
+        try {
+            String md5 = org.telegram.messenger.Utilities
+                    .MD5(value);
+            return Long.parseUnsignedLong(
+                    md5.substring(0, 16), 16);
+        } catch (Exception e) {
+            return value == null ? 0 : value.hashCode();
+        }
+    }
+
+    private static long savedTagLongId(TLRPC.Reaction reaction) {
+        if (reaction instanceof TLRPC.TL_reactionCustomEmoji) {
+            return ((TLRPC.TL_reactionCustomEmoji) reaction)
+                    .document_id;
+        }
+        if (reaction instanceof TLRPC.TL_reactionEmoji) {
+            return md5Long(((TLRPC.TL_reactionEmoji) reaction)
+                    .emoticon);
+        }
+        return 0;
+    }
 
     // Before/After feature flags (2026-12-24): the code ships in
     // EVERY variant including Release; the server flag decides.
@@ -12946,6 +13161,15 @@ public final class FlashBridge {
                             }
                             reactionUpdate(chatUuid, messageUuid, peer,
                                     req.msg_id, cb);
+                            if (isSelfPeer(peer)) {
+                                // Tag add/remove (incl. multi-tag
+                                // full-set write and toast tagging
+                                // a just-forwarded message that is
+                                // not in the local DB yet): tag
+                                // bar counts/names refetch from
+                                // server truth, coalesced.
+                                pushSavedTagsUpdate();
+                            }
                         }
                         @Override public void onError(int code,
                                                       String msg) {
@@ -13720,7 +13944,19 @@ public final class FlashBridge {
     static TLRPC.TL_messageReactions aggregateReactions(JSONArray rows,
                                                         String chatUuid) {
         TLRPC.TL_messageReactions res = new TLRPC.TL_messageReactions();
-        boolean canSee = !"channel".equals(chatTypeOf(chatUuid));
+        // Saved Messages: reactions ARE tags. Without
+        // reactions_as_tags the original screens rendered loaded
+        // tags as ordinary reactions (count + reactor avatar, no
+        // tag name on the chip), local tag search never indexed
+        // them (tag_message_id is only written for as-tags rows),
+        // and MessagesStorage never adjusted tag counts on
+        // add/remove/delete. Only the optimistic local select
+        // set the flag, so tags "worked" until reload.
+        boolean asTags = isSelfChat(chatUuid);
+        res.reactions_as_tags = asTags;
+        if (asTags) res.flags |= 1 << 3;
+        boolean canSee = !asTags
+                && !"channel".equals(chatTypeOf(chatUuid));
         res.can_see_list = canSee;
         if (canSee) res.flags |= 1 << 2;
         if (rows == null) return res;
@@ -16867,7 +17103,7 @@ public final class FlashBridge {
                 });
     }
 
-    private static boolean rpcMissing(int code, String msg) {
+    static boolean rpcMissing(int code, String msg) {
         return code == 404 || (msg != null && msg.contains("PGRST202"));
     }
 
@@ -18105,6 +18341,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

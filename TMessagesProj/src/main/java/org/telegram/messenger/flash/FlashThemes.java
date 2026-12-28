@@ -633,9 +633,19 @@ final class FlashThemes {
             return true;
         }
         if (request instanceof TLRPC.TL_messages_getRecentReactions
-                || request instanceof TLRPC.TL_messages_getTopReactions
-                || request instanceof TLRPC.TL_messages_getDefaultTagReactions) {
+                || request instanceof TLRPC.TL_messages_getTopReactions) {
             recentReactions(cb);
+            return true;
+        }
+        if (request instanceof TLRPC.TL_messages_getDefaultTagReactions) {
+            // Preset tag reactions for the original tag picker.
+            // This used to answer with RECENT reactions, so the
+            // Saved Messages tag row showed whatever was last
+            // used in chats (or 8 defaults) instead of the preset
+            // tag set, and a fresh account had no preset tags.
+            defaultTagReactions(
+                    ((TLRPC.TL_messages_getDefaultTagReactions)
+                            request).hash, cb);
             return true;
         }
         if (request instanceof TLRPC.TL_messages_clearRecentReactions) {
@@ -4549,7 +4559,35 @@ final class FlashThemes {
             FlashBridge.ok(cb, res);
         });
     }
+
+    /** Original preset Saved Messages tag reactions: the full
+     *  standard set in original order (every entry is accepted
+     *  by flash_reaction_validate and has an available-reaction
+     *  document, so the tagged toast can show the tag). Custom
+     *  emoji tags join via the picker's custom emoji section and
+     *  the user's own named/used tags, exactly as original. */
+    private static void defaultTagReactions(long reqHash,
+                                            RequestDelegate cb) {
+        TLRPC.TL_messages_reactions res =
+                new TLRPC.TL_messages_reactions();
+        long hash = 0;
+        for (String emoticon : STANDARD_REACTIONS) {
+            TLRPC.TL_reactionEmoji reaction =
+                    new TLRPC.TL_reactionEmoji();
+            reaction.emoticon = emoticon;
+            res.reactions.add(reaction);
+            hash = hash * 31 + emoticon.hashCode();
+        }
+        res.hash = hash;
+        if (reqHash != 0 && reqHash == hash) {
+            FlashBridge.ok(cb,
+                    new TLRPC.TL_messages_reactionsNotModified());
+            return;
+        }
+        FlashBridge.ok(cb, res);
+    }
 }
+
 
 
 

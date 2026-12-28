@@ -53,6 +53,10 @@ public final class FlashRealtimeTransport {
             "user_settings", "forum_topics",
             "message_deletions", "freezes", "premium_usernames",
             "saved_music", "chat_boosts", "wallet_accounts",
+            // Saved Messages tag names: rename on another
+            // device lands live (RLS: own rows only; already
+            // in the supabase_realtime publication).
+            "saved_reaction_tags",
             // Secret chats (v56): RLS limits rows to the two
             // participants; delivery is ordered qts sync, realtime
             // is only the trigger (+ typing/read events).
@@ -450,6 +454,7 @@ public final class FlashRealtimeTransport {
         }
     }
 }
+
 
 
 

@@ -1068,11 +1068,15 @@ final class FlashChats {
                     }
                 }
             }
+            // saved_peer_id scopes search to one saved dialog;
+            // it was dropped here, so tag/text search inside a
+            // saved dialog leaked every Saved Messages result.
             searchMessages(req.peer, req.q, Math.abs(req.limit),
                     req.top_msg_id, req.filter, req.offset_id,
                     req.add_offset, req.max_id, req.min_id,
                     savedReactions, req.from_id, req.min_date,
-                    req.max_date, cb);
+                    req.max_date, (req.flags & 4) != 0
+                            ? req.saved_peer_id : null, cb);
             return true;
         }
         if (request instanceof TLRPC.TL_messages_searchGlobal) {
@@ -1081,7 +1085,7 @@ final class FlashChats {
             searchMessages(null, req.q, Math.abs(req.limit), 0,
                     req.filter, req.offset_id, 0, 0, 0,
                     new ArrayList<>(), null, req.min_date,
-                    req.max_date, cb);
+                    req.max_date, null, cb);
             return true;
         }
         if (request instanceof TLRPC.TL_messages_getMessages) {
@@ -5638,13 +5642,15 @@ final class FlashChats {
                                        ArrayList<String> savedReactions,
                                        TLRPC.InputPeer fromId,
                                        int minDate, int maxDate,
+                                       TLRPC.InputPeer savedPeer,
                                        RequestDelegate cb) {
         String q = query == null ? "" : query.trim();
         boolean filtered = filter != null
                 && !(filter instanceof TLRPC.TL_inputMessagesFilterEmpty);
         boolean tagged = savedReactions != null
                 && !savedReactions.isEmpty();
-        if (q.isEmpty() && !filtered && topMsgId == 0 && !tagged) {
+        if (q.isEmpty() && !filtered && topMsgId == 0 && !tagged
+                && savedPeer == null) {
             FlashBridge.ok(cb, new TLRPC.TL_messages_messages());
             return;
         }
@@ -5664,7 +5670,8 @@ final class FlashChats {
                                              TLRPC.Peer peerTl) {
                     searchMessagesIn(chatId, q, limit, topMsgId, filter,
                             offsetId, addOffset, maxId, minId,
-                            savedReactions, fromId, minDate, maxDate, cb);
+                            savedReactions, fromId, minDate, maxDate,
+                            savedPeer, cb);
                 }
                 @Override public void onError() {
                     FlashBridge.ok(cb, new TLRPC.TL_messages_messages());
@@ -5674,7 +5681,7 @@ final class FlashChats {
         }
         searchMessagesIn(null, q, limit, 0, filter, offsetId,
                 addOffset, maxId, minId, savedReactions, fromId,
-                minDate, maxDate, cb);
+                minDate, maxDate, savedPeer, cb);
     }
 
     /**
@@ -5813,9 +5820,45 @@ final class FlashChats {
                                          ArrayList<String> savedReactions,
                                          TLRPC.InputPeer fromId,
                                          int minDate, int maxDate,
+                                         TLRPC.InputPeer savedPeer,
+                                         RequestDelegate cb) {
+        searchMessagesIn(chatId, q, limit, topMsgId, filter,
+                offsetId, addOffset, maxId, minId, savedReactions,
+                fromId, minDate, maxDate, savedPeer, true, cb);
+    }
+
+    private static void searchMessagesIn(String chatId, String q, int limit,
+                                         int topMsgId,
+                                         TLRPC.MessagesFilter filter,
+                                         int offsetId, int addOffset,
+                                         int maxId, int minId,
+                                         ArrayList<String> savedReactions,
+                                         TLRPC.InputPeer fromId,
+                                         int minDate, int maxDate,
+                                         TLRPC.InputPeer savedPeer,
+                                         boolean allowSavedRpc,
                                          RequestDelegate cb) {
         if (filter instanceof TLRPC.TL_inputMessagesFilterPinned) {
             searchPinnedMessages(chatId, limit, offsetId, cb);
+            return;
+        }
+        // Saved Messages tag filter / saved-dialog search: one
+        // server query (flash_saved_search) with multi-tag AND,
+        // text+tag combined, saved-peer scope, media filter and
+        // the REAL total count. The old client path fetched every
+        // tagged message id into a URL (union/OR for several
+        // tags, no saved-peer scope, count = page size, so the
+        // original search count and paging were wrong and a
+        // heavily tagged account broke the request URL).
+        boolean taggedSearch = savedReactions != null
+                && !savedReactions.isEmpty();
+        if (allowSavedRpc && chatId != null
+                && (taggedSearch || savedPeer != null)
+                && FlashBridge.isSelfChat(chatId)) {
+            savedSearch(chatId, q, limit, topMsgId, filter,
+                    offsetId, addOffset, maxId, minId,
+                    savedReactions, fromId, minDate, maxDate,
+                    savedPeer, cb);
             return;
         }
         // Saved Messages tag filter: the tag IS my reaction on the
@@ -5878,6 +5921,181 @@ final class FlashChats {
         searchMessagesInTagged(chatId, q, limit, topMsgId, filter,
                 offsetId, addOffset, maxId, minId, null, fromId,
                 minDate, maxDate, cb);
+    }
+
+    private static String savedFilterKey(
+            TLRPC.MessagesFilter filter) {
+        if (filter == null
+                || filter instanceof TLRPC.TL_inputMessagesFilterEmpty) {
+            return "empty";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterPhotos
+                || filter instanceof TLRPC.TL_inputMessagesFilterChatPhotos) {
+            return "photo";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterVideo) {
+            return "video";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterPhotoVideo) {
+            return "photovideo";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterPhotoVideoDocuments) {
+            return "photovideodoc";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterDocument) {
+            return "document";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterGif) {
+            return "gif";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterVoice
+                || filter instanceof TLRPC.TL_inputMessagesFilterRoundVoice) {
+            return "voice";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterRoundVideo) {
+            return "roundvideo";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterMusic) {
+            return "music";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterGeo) {
+            return "geo";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterContacts) {
+            return "contact";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterPoll) {
+            return "poll";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterUrl) {
+            return "url";
+        }
+        if (filter instanceof TLRPC.TL_inputMessagesFilterPhoneCalls) {
+            return "call";
+        }
+        return "none";
+    }
+
+    private static void savedSearch(String chatId, String q, int limit,
+                                    int topMsgId,
+                                    TLRPC.MessagesFilter filter,
+                                    int offsetId, int addOffset,
+                                    int maxId, int minId,
+                                    ArrayList<String> savedReactions,
+                                    TLRPC.InputPeer fromId,
+                                    int minDate, int maxDate,
+                                    TLRPC.InputPeer savedPeer,
+                                    RequestDelegate cb) {
+        String peerUuid = null;
+        boolean isSelf = false;
+        boolean anonymous = false;
+        if (savedPeer != null) {
+            long peerLong = savedPeer.user_id != 0
+                    ? savedPeer.user_id
+                    : savedPeer.chat_id != 0 ? savedPeer.chat_id
+                    : savedPeer.channel_id;
+            if (peerLong == 2666000L) {
+                anonymous = true;
+            } else if (peerLong != 0) {
+                peerUuid = FlashBridge.uuidForLong(peerLong);
+                isSelf = peerUuid != null && peerUuid.equals(
+                        FlashBridge.client().getUserId());
+                if (peerUuid == null) {
+                    TLRPC.TL_messages_messages empty =
+                            new TLRPC.TL_messages_messages();
+                    empty.count = 0;
+                    FlashBridge.ok(cb, empty);
+                    return;
+                }
+            }
+        }
+        try {
+            JSONArray tags = new JSONArray();
+            if (savedReactions != null) {
+                for (String key : savedReactions) {
+                    if (key != null && !key.isEmpty()
+                            && !"paid".equals(key)) {
+                        tags.put(key);
+                    }
+                }
+            }
+            String fromUuid = fromId != null && fromId.user_id != 0
+                    ? FlashBridge.uuidForLong(fromId.user_id) : null;
+            JSONObject args = new JSONObject()
+                    .put("p_chat", chatId)
+                    .put("p_tags", tags)
+                    .put("p_query", q == null ? "" : q)
+                    .put("p_saved_peer", peerUuid == null
+                            ? JSONObject.NULL : peerUuid)
+                    .put("p_saved_is_self", isSelf)
+                    .put("p_saved_anonymous", anonymous)
+                    .put("p_filter", savedFilterKey(filter))
+                    .put("p_offset_id", offsetId)
+                    .put("p_add_offset", addOffset)
+                    .put("p_limit", limit)
+                    .put("p_max_id", maxId)
+                    .put("p_min_id", minId)
+                    .put("p_from", fromUuid == null
+                            ? JSONObject.NULL : fromUuid)
+                    .put("p_min_date", minDate)
+                    .put("p_max_date", maxDate)
+                    .put("p_top_msg_id", topMsgId);
+            FlashBridge.client().rpc("flash_saved_search", args,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                @Override public void onSuccess(JSONArray rows) {
+                    JSONObject result = rows != null
+                            && rows.length() > 0
+                            ? rows.optJSONObject(0) : null;
+                    if (result != null && result.optJSONObject(
+                            "flash_saved_search") != null) {
+                        result = result.optJSONObject(
+                                "flash_saved_search");
+                    }
+                    JSONArray messages = result == null ? null
+                            : result.optJSONArray("messages");
+                    int total = result == null ? 0
+                            : result.optInt("count", 0);
+                    buildMessagesResult(messages == null
+                            ? new JSONArray() : messages,
+                            cb, false, total);
+                }
+                @Override public void onError(int code, String msg) {
+                    if (FlashBridge.rpcMissing(code, msg)) {
+                        // Pre-migration server: old tagged path
+                        // (single-tag filter works; saved-peer
+                        // scope and real count need migration).
+                        searchMessagesInLegacyTagged(chatId, q,
+                                limit, topMsgId, filter, offsetId,
+                                addOffset, maxId, minId,
+                                savedReactions, fromId, minDate,
+                                maxDate, cb);
+                    } else {
+                        TLRPC.TL_messages_messages empty =
+                                new TLRPC.TL_messages_messages();
+                        empty.count = 0;
+                        FlashBridge.ok(cb, empty);
+                    }
+                }
+            });
+        } catch (Exception e) {
+            TLRPC.TL_messages_messages empty =
+                    new TLRPC.TL_messages_messages();
+            empty.count = 0;
+            FlashBridge.ok(cb, empty);
+        }
+    }
+
+    private static void searchMessagesInLegacyTagged(
+            String chatId, String q, int limit, int topMsgId,
+            TLRPC.MessagesFilter filter, int offsetId, int addOffset,
+            int maxId, int minId, ArrayList<String> savedReactions,
+            TLRPC.InputPeer fromId, int minDate, int maxDate,
+            RequestDelegate cb) {
+        // Legacy body in searchMessagesIn handles tagged ids;
+        // allowSavedRpc=false prevents an RPC-missing loop.
+        searchMessagesIn(chatId, q, limit, topMsgId, filter,
+                offsetId, addOffset, maxId, minId, savedReactions,
+                fromId, minDate, maxDate, null, false, cb);
     }
 
     private static void searchMessagesInTagged(String chatId, String q,
@@ -6147,8 +6365,13 @@ final class FlashChats {
                 new java.util.concurrent.atomic.AtomicInteger(3);
         Runnable build = () -> {
             if (pending.decrementAndGet() > 0) return;
-            TLRPC.TL_messages_messages res =
-                    new TLRPC.TL_messages_messages();
+            // Original search/media answers are a slice when the
+            // total exceeds this page; answering plain messages
+            // made MediaDataController read count as page size
+            // (wrong search count, paging stopped early).
+            TLRPC.messages_Messages res = total > sorted.size()
+                    ? new TLRPC.TL_messages_messagesSlice()
+                    : new TLRPC.TL_messages_messages();
             if (chatsHolder[0] != null) res.chats.addAll(chatsHolder[0]);
             if (usersHolder[0] != null) res.users.addAll(usersHolder[0]);
             String me = FlashBridge.client().getUserId();
@@ -8643,6 +8866,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

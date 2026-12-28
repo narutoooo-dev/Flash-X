@@ -11174,22 +11174,20 @@ public class ChatActivity extends BaseFragment implements
                 clearSelectionMode(true);
 
                 if (messagesCount > 0) {
-                    TLRPC.Document document;
+                    TLRPC.Document document = null;
                     if (visibleReaction.documentId == 0) {
                         TLRPC.TL_availableReaction availableReaction = MediaDataController.getInstance(UserConfig.selectedAccount).getReactionsMap().get(visibleReaction.emojicon);
-                        if (availableReaction == null) {
-                            return;
+                        if (availableReaction != null) {
+                            document = availableReaction.activate_animation;
                         }
-                        document = availableReaction.activate_animation;
                     } else {
                         document = AnimatedEmojiDrawable.findDocument(UserConfig.selectedAccount, visibleReaction.documentId);
                     }
 
-                    if (document == null) {
-                        return;
-                    }
-
-                    BulletinFactory.of(ChatActivity.this).createMessagesTaggedBulletin(messagesCount, document, null).show(true);
+                    // Toast always shows the tag (emoji/name
+                    // fallback when no animated document).
+                    String tagName = getMessagesController().getSavedTagName(visibleReaction);
+                    BulletinFactory.of(ChatActivity.this).createMessagesTaggedBulletin(messagesCount, document, visibleReaction.emojicon, tagName, null).show(true);
                 }
             }
         });

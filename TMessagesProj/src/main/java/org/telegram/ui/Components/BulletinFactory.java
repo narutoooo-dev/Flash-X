@@ -1983,6 +1983,15 @@ public final class BulletinFactory {
     }
 
     public Bulletin createMessagesTaggedBulletin(int messagesCount, TLRPC.Document document, Runnable onViewButton) {
+        return createMessagesTaggedBulletin(messagesCount, document, null, null, onViewButton);
+    }
+
+    /** Tagged toast that always shows the tag: the animated
+     *  document when it is a real document, otherwise the tag
+     *  emoji itself (standard reactions without a pack animation
+     *  carry TL_documentEmpty, which rendered a blank tag), plus
+     *  the tag name when the user named it. */
+    public Bulletin createMessagesTaggedBulletin(int messagesCount, TLRPC.Document document, String emoticon, String tagName, Runnable onViewButton) {
         final Bulletin.LottieLayout layout = new Bulletin.LottieLayout(getContext(), resourcesProvider);
         layout.setAnimation(R.raw.tag_icon_3, 36, 36);
         layout.removeView(layout.textView);
@@ -1992,17 +2001,22 @@ public final class BulletinFactory {
         layout.textView.setEllipsize(TextUtils.TruncateAt.END);
         layout.textView.setPadding(0, 0, 0, dp(8));
 
-        TextPaint textPaint = new TextPaint();
-        textPaint.setTextSize(dp(20));
-        SpannableString spannable = new SpannableString("d");
-        spannable.setSpan(new AnimatedEmojiSpan(document, textPaint.getFontMetricsInt()), 0, spannable.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        layout.textView.setText(
-                new SpannableStringBuilder(messagesCount > 1 ?
-                        LocaleController.formatPluralString("SavedTagMessagesTagged", messagesCount) :
-                        LocaleController.getString(R.string.SavedTagMessageTagged))
-                        .append(" ")
-                        .append(spannable)
-        );
+        SpannableStringBuilder text = new SpannableStringBuilder(messagesCount > 1 ?
+                LocaleController.formatPluralString("SavedTagMessagesTagged", messagesCount) :
+                LocaleController.getString(R.string.SavedTagMessageTagged));
+        if (document != null && !(document instanceof TLRPC.TL_documentEmpty)) {
+            TextPaint textPaint = new TextPaint();
+            textPaint.setTextSize(dp(20));
+            SpannableString spannable = new SpannableString("d");
+            spannable.setSpan(new AnimatedEmojiSpan(document, textPaint.getFontMetricsInt()), 0, spannable.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.append(" ").append(spannable);
+        } else if (emoticon != null && !emoticon.isEmpty()) {
+            text.append(" ").append(emoticon);
+        }
+        if (tagName != null && !tagName.isEmpty()) {
+            text.append(" ").append(tagName);
+        }
+        layout.textView.setText(text);
 
         if (onViewButton != null) {
             layout.setButton(new Bulletin.UndoButton(getContext(), true, resourcesProvider).setText(LocaleController.getString(R.string.ViewAction)).setUndoAction(onViewButton));
@@ -2022,6 +2036,7 @@ public final class BulletinFactory {
         public Runnable onAction;
     }
 }
+
 
 
 
