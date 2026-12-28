@@ -23,6 +23,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
 import android.location.Address;
 import android.location.Geocoder;
@@ -1244,8 +1246,12 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 if (view instanceof TextCheckCell) {
                     ((TextCheckCell) view).setChecked(enabled);
                 }
-                listAdapter.notifyItemChanged(liquidGlassPreviewRow);
-                listAdapter.notifyItemChanged(liquidGlassInfoRow);
+                RecyclerView.ViewHolder previewHolder = listView.findViewHolderForAdapterPosition(liquidGlassPreviewRow);
+                if (previewHolder != null && previewHolder.itemView instanceof LiquidGlassPreviewCell) {
+                    ((LiquidGlassPreviewCell) previewHolder.itemView).updatePreview();
+                }
+                RecyclerView.ViewHolder infoHolder = listView.findViewHolderForAdapterPosition(liquidGlassInfoRow);
+                if (infoHolder != null) listAdapter.onBindViewHolder(infoHolder, liquidGlassInfoRow);
             } else if (position == enableAnimationsRow) {
                 SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                 boolean animations = preferences.getBoolean("view_animations", true);
@@ -2969,99 +2975,259 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private class LiquidGlassPreviewCell extends LinearLayout {
         private final TextView mode;
         private final LinearLayout dots;
-        private final TextView header;
+        private final FrameLayout card;
+        private final LinearLayout header;
+        private final TextView avatar;
+        private final TextView title;
+        private final TextView subtitle;
+        private final ImageView callIcon;
+        private final TextView moreIcon;
         private final TextView incoming;
         private final TextView outgoing;
-        private final TextView composer;
-        private final TextView nav;
+        private final LinearLayout composer;
+        private final TextView composerText;
+        private final TextView sendButton;
+        private final LinearLayout nav;
+        private final TextView[] navLabels = new TextView[4];
         private final int[] colors = {0xFF7C4DFF, 0xFF2F80ED, 0xFF14B8A6, 0xFF22C55E, 0xFFF97316, 0xFFEC4899, 0xFF4B5563};
+
         LiquidGlassPreviewCell(Context context) {
             super(context);
             setOrientation(VERTICAL);
-            setPadding(dp(16), dp(8), dp(16), dp(12));
+            setPadding(dp(16), dp(6), dp(16), dp(12));
+            setClipToPadding(false);
+            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
             dots = new LinearLayout(context);
             dots.setOrientation(HORIZONTAL);
             dots.setGravity(Gravity.CENTER_VERTICAL);
             for (int color : colors) {
+                FrameLayout holder = new FrameLayout(context);
                 TextView dot = new TextView(context);
                 dot.setGravity(Gravity.CENTER);
                 dot.setTextColor(0xFFFFFFFF);
-                dot.setTextSize(16);
+                dot.setTextSize(15);
+                dot.setTypeface(Typeface.DEFAULT_BOLD);
                 dot.setOnClickListener(v -> {
                     FlashLiquidGlass.setAccentColor(currentAccount, color);
                     updatePreview();
                 });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
-                lp.setMarginEnd(dp(10));
-                dots.addView(dot, lp);
+                holder.addView(dot, LayoutHelper.createFrame(34, 34, Gravity.CENTER));
+                dots.addView(holder, LayoutHelper.createLinear(0, 44, 1f));
             }
-            addView(dots, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+            addView(dots, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44));
+
             mode = new TextView(context);
             mode.setTextSize(13);
-            mode.setPadding(dp(10), dp(5), dp(10), dp(5));
-            addView(mode, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 8));
-            LinearLayout card = new LinearLayout(context);
-            card.setOrientation(VERTICAL);
-            card.setPadding(dp(14), dp(12), dp(14), dp(12));
-            header = new TextView(context);
-            header.setText("Flash X\nonline");
-            header.setTextSize(16);
-            card.addView(header);
+            mode.setTypeface(Typeface.DEFAULT_BOLD);
+            mode.setPadding(dp(10), dp(4), dp(10), dp(4));
+            addView(mode, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 6));
+
+            card = new FrameLayout(context);
+            LinearLayout content = new LinearLayout(context);
+            content.setOrientation(VERTICAL);
+            content.setPadding(dp(10), dp(10), dp(10), dp(8));
+            card.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+            header = new LinearLayout(context);
+            header.setOrientation(HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setPadding(dp(8), dp(6), dp(8), dp(6));
+            avatar = new TextView(context);
+            avatar.setText("⚡");
+            avatar.setGravity(Gravity.CENTER);
+            avatar.setTextColor(0xFFFFFFFF);
+            avatar.setTextSize(18);
+            header.addView(avatar, LayoutHelper.createLinear(40, 40));
+            LinearLayout titles = new LinearLayout(context);
+            titles.setOrientation(VERTICAL);
+            titles.setPadding(dp(10), 0, 0, 0);
+            title = new TextView(context);
+            title.setText("Flash X");
+            title.setTextSize(16);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setSingleLine(true);
+            titles.addView(title, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            subtitle = new TextView(context);
+            subtitle.setText(getString(R.string.Online));
+            subtitle.setTextSize(13);
+            subtitle.setSingleLine(true);
+            titles.addView(subtitle, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            header.addView(titles, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
+            callIcon = new ImageView(context);
+            callIcon.setImageResource(R.drawable.msg_calls);
+            callIcon.setPadding(dp(8), dp(8), dp(8), dp(8));
+            header.addView(callIcon, LayoutHelper.createLinear(40, 40));
+            moreIcon = new TextView(context);
+            moreIcon.setText("⋮");
+            moreIcon.setGravity(Gravity.CENTER);
+            moreIcon.setTextSize(22);
+            header.addView(moreIcon, LayoutHelper.createLinear(32, 40));
+            content.addView(header, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 52));
+
             incoming = bubble(context, "Hey! Did you see the new update?");
-            LinearLayout.LayoutParams inLp = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 12, 64, 0);
-            card.addView(incoming, inLp);
+            LinearLayout.LayoutParams inLp = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 4, 12, 72, 0);
+            content.addView(incoming, inLp);
             outgoing = bubble(context, "Yes, it looks amazing");
-            LinearLayout.LayoutParams outLp = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 64, 10, 0, 0);
+            LinearLayout.LayoutParams outLp = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 72, 8, 4, 0);
             outLp.gravity = Gravity.END;
-            card.addView(outgoing, outLp);
-            composer = new TextView(context);
-            composer.setText("+     Message                         ☺  🎙  ➤");
-            composer.setTextSize(15);
-            composer.setPadding(dp(14), dp(10), dp(14), dp(10));
-            card.addView(composer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 0));
-            nav = new TextView(context);
-            nav.setText("News          Chats          Settings          Profile");
-            nav.setGravity(Gravity.CENTER);
-            nav.setTextSize(13);
-            card.addView(nav, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+            content.addView(outgoing, outLp);
+
+            composer = new LinearLayout(context);
+            composer.setOrientation(HORIZONTAL);
+            composer.setGravity(Gravity.CENTER_VERTICAL);
+            composer.setPadding(dp(12), dp(6), dp(6), dp(6));
+            TextView plus = new TextView(context);
+            plus.setText("+");
+            plus.setGravity(Gravity.CENTER);
+            plus.setTextSize(22);
+            composer.addView(plus, LayoutHelper.createLinear(32, 36));
+            composerText = new TextView(context);
+            composerText.setText(getString(R.string.Message));
+            composerText.setTextSize(15);
+            composerText.setSingleLine(true);
+            composer.addView(composerText, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
+            TextView emoji = new TextView(context);
+            emoji.setText("☺");
+            emoji.setGravity(Gravity.CENTER);
+            emoji.setTextSize(20);
+            composer.addView(emoji, LayoutHelper.createLinear(34, 36));
+            TextView mic = new TextView(context);
+            mic.setText("🎙");
+            mic.setGravity(Gravity.CENTER);
+            mic.setTextSize(16);
+            composer.addView(mic, LayoutHelper.createLinear(34, 36));
+            sendButton = new TextView(context);
+            sendButton.setText("➤");
+            sendButton.setGravity(Gravity.CENTER);
+            sendButton.setTextColor(0xFFFFFFFF);
+            sendButton.setTextSize(16);
+            composer.addView(sendButton, LayoutHelper.createLinear(38, 38));
+            content.addView(composer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50, 0, 14, 0, 0));
+
+            nav = new LinearLayout(context);
+            nav.setOrientation(HORIZONTAL);
+            nav.setGravity(Gravity.CENTER_VERTICAL);
+            nav.setPadding(dp(4), dp(4), dp(4), dp(2));
+            String[] icons = {"▦", "💬", "⚙", "👤"};
+            String[] labels = {"News", getString(R.string.Chats), getString(R.string.Settings), "Profile"};
+            for (int i = 0; i < 4; i++) {
+                LinearLayout item = new LinearLayout(context);
+                item.setOrientation(VERTICAL);
+                item.setGravity(Gravity.CENTER);
+                TextView icon = new TextView(context);
+                icon.setText(icons[i]);
+                icon.setGravity(Gravity.CENTER);
+                icon.setTextSize(17);
+                item.addView(icon, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 24));
+                navLabels[i] = new TextView(context);
+                navLabels[i].setText(labels[i]);
+                navLabels[i].setGravity(Gravity.CENTER);
+                navLabels[i].setTextSize(12);
+                navLabels[i].setSingleLine(true);
+                item.addView(navLabels[i], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 18));
+                nav.addView(item, LayoutHelper.createLinear(0, 46, 1f));
+            }
+            content.addView(nav, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 52, 0, 8, 0, 0));
+
             addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-            this.card = card;
             updatePreview();
         }
-        private final LinearLayout card;
+
         private TextView bubble(Context context, String text) {
             TextView view = new TextView(context);
             view.setText(text);
             view.setTextSize(15);
-            view.setPadding(dp(12), dp(9), dp(12), dp(9));
+            view.setPadding(dp(12), dp(8), dp(12), dp(8));
+            view.setMaxLines(2);
             return view;
         }
+
+        private int withAlpha(int color, int alpha) {
+            return (Math.max(0, Math.min(255, alpha)) << 24) | (color & 0x00FFFFFF);
+        }
+
+        private GradientDrawable glassDrawable(int radius, int fill, int stroke) {
+            GradientDrawable drawable = new GradientDrawable();
+            drawable.setShape(GradientDrawable.RECTANGLE);
+            drawable.setCornerRadius(dp(radius));
+            drawable.setColor(fill);
+            drawable.setStroke(Math.max(1, dp(1)), stroke);
+            return drawable;
+        }
+
         void updatePreview() {
             boolean enabled = FlashLiquidGlass.isEnabled(currentAccount);
             float intensity = FlashLiquidGlass.intensity(currentAccount);
             int accent = FlashLiquidGlass.accentColor(currentAccount);
             boolean dark = Theme.isCurrentThemeDark();
-            mode.setText(!enabled ? "Original" : dark ? "Full • Dark" : "Light");
-            mode.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            mode.setBackground(Theme.createRoundRectDrawable(dp(12), Theme.getColor(Theme.key_windowBackgroundGray)));
+            int percent = Math.round(intensity * 100);
+            mode.setText(!enabled ? "Original" : (intensity >= 0.65f ? "Full" : "Light") + (dark ? " • Dark" : "") + " • " + percent + "%");
+            int textColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+            int grayText = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
             int base = Theme.getColor(Theme.key_windowBackgroundWhite);
-            int alpha = enabled ? Math.round(245 - 125 * intensity) : 255;
-            int glass = (alpha << 24) | (base & 0x00FFFFFF);
-            card.setBackground(Theme.createRoundRectDrawable(dp(20), glass));
-            header.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            incoming.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            incoming.setBackground(Theme.createRoundRectDrawable(dp(16), Theme.getColor(Theme.key_windowBackgroundGray)));
+            mode.setTextColor(textColor);
+            mode.setBackground(glassDrawable(12, Theme.getColor(Theme.key_windowBackgroundGray), withAlpha(textColor, dark ? 36 : 24)));
+            setBackgroundColor(base);
+
+            GradientDrawable backdrop = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    enabled
+                            ? new int[]{withAlpha(accent, dark ? 150 : 105), withAlpha(0xFF2F80ED, dark ? 135 : 90), withAlpha(0xFFEC4899, dark ? 145 : 95)}
+                            : new int[]{Theme.getColor(Theme.key_windowBackgroundGray), Theme.getColor(Theme.key_windowBackgroundGray)});
+            backdrop.setCornerRadius(dp(20));
+            card.setBackground(backdrop);
+
+            int glassAlpha = enabled ? Math.round(238 - 150 * intensity) : 255;
+            int glass = withAlpha(base, glassAlpha);
+            int stroke = withAlpha(0xFFFFFFFF, enabled ? Math.round(70 + 110 * intensity) : 0);
+            header.setBackground(glassDrawable(18, glass, stroke));
+            composer.setBackground(glassDrawable(25, glass, stroke));
+            nav.setBackground(glassDrawable(18, glass, stroke));
+
+            GradientDrawable avatarBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{accent, 0xFF2F80ED});
+            avatarBg.setShape(GradientDrawable.OVAL);
+            avatar.setBackground(avatarBg);
+            title.setTextColor(textColor);
+            subtitle.setTextColor(grayText);
+            callIcon.setColorFilter(textColor);
+            moreIcon.setTextColor(textColor);
+
+            int incomingFill = enabled ? withAlpha(base, Math.round(245 - 105 * intensity)) : Theme.getColor(Theme.key_windowBackgroundGray);
+            incoming.setTextColor(textColor);
+            incoming.setBackground(glassDrawable(16, incomingFill, stroke));
             outgoing.setTextColor(0xFFFFFFFF);
-            outgoing.setBackground(Theme.createRoundRectDrawable(dp(16), accent));
-            composer.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-            composer.setBackground(Theme.createRoundRectDrawable(dp(22), glass));
-            nav.setTextColor(accent);
+            outgoing.setBackground(glassDrawable(16, withAlpha(accent, enabled ? Math.round(255 - 45 * intensity) : 255), stroke));
+            composerText.setTextColor(grayText);
+            for (int i = 0; i < composer.getChildCount(); i++) {
+                View child = composer.getChildAt(i);
+                if (child instanceof TextView && child != sendButton && child != composerText) {
+                    ((TextView) child).setTextColor(grayText);
+                }
+            }
+            GradientDrawable sendBg = new GradientDrawable();
+            sendBg.setShape(GradientDrawable.OVAL);
+            sendBg.setColor(accent);
+            sendButton.setBackground(sendBg);
+            for (int i = 0; i < navLabels.length; i++) {
+                navLabels[i].setTextColor(i == 1 ? accent : grayText);
+                navLabels[i].setTypeface(i == 1 ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            }
             for (int i = 0; i < dots.getChildCount(); i++) {
-                TextView dot = (TextView) dots.getChildAt(i);
-                dot.setText(colors[i] == accent ? "✓" : "");
-                dot.setBackground(Theme.createCircleDrawable(dp(19), colors[i]));
+                FrameLayout holder = (FrameLayout) dots.getChildAt(i);
+                TextView dot = (TextView) holder.getChildAt(0);
+                boolean selected = colors[i] == accent;
+                dot.setText(selected ? "✓" : "");
+                GradientDrawable dotBg = new GradientDrawable();
+                dotBg.setShape(GradientDrawable.OVAL);
+                dotBg.setColor(colors[i]);
+                dotBg.setStroke(selected ? Math.max(2, dp(2)) : Math.max(1, dp(1)),
+                        selected ? (dark ? 0xFFFFFFFF : accent) : withAlpha(0xFFFFFFFF, 90));
+                dot.setBackground(dotBg);
                 dot.setAlpha(enabled ? 1f : 0.45f);
             }
+            requestLayout();
             invalidate();
         }
     }
@@ -3212,3 +3378,4 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         keys.add(Theme.key_actionBarDefault);
     }
 }
+

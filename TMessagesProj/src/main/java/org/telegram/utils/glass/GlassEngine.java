@@ -674,8 +674,8 @@ public class GlassEngine {
             }
             int perf = org.telegram.messenger.SharedConfig.getDevicePerformanceClass();
             float cap = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ? 0f
-                    : perf == org.telegram.messenger.SharedConfig.PERFORMANCE_CLASS_LOW ? 0.45f
-                    : perf == org.telegram.messenger.SharedConfig.PERFORMANCE_CLASS_AVERAGE ? 0.7f : 1f;
+                    : perf == org.telegram.messenger.SharedConfig.PERFORMANCE_CLASS_LOW ? 0.65f
+                    : perf == org.telegram.messenger.SharedConfig.PERFORMANCE_CLASS_AVERAGE ? 0.85f : 1f;
             intensity = Math.max(0f, Math.min(cap, intensity));
         } catch (Throwable ignored) {}
 
@@ -700,3 +700,4 @@ public class GlassEngine {
         return glassSettingsGenerationId;
     }
 }
+

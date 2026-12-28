@@ -29,14 +29,19 @@ public final class FlashLiquidGlass {
     public static float maxIntensity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0f;
         int perf = SharedConfig.getDevicePerformanceClass();
-        if (perf == SharedConfig.PERFORMANCE_CLASS_LOW) return 0.45f;
-        if (perf == SharedConfig.PERFORMANCE_CLASS_AVERAGE) return 0.7f;
+        if (perf == SharedConfig.PERFORMANCE_CLASS_LOW) return 0.65f;
+        if (perf == SharedConfig.PERFORMANCE_CLASS_AVERAGE) return 0.85f;
         return 1f;
     }
+    /** User-selected degree, full 0..1 range so the slider and preview always move visibly. */
     public static float intensity(int account) {
         SharedPreferences p = prefs();
         float value = p == null ? 0.55f : p.getFloat(key(account, "intensity"), 0.55f);
-        return Math.max(0f, Math.min(maxIntensity(), value));
+        return Math.max(0f, Math.min(1f, value));
+    }
+    /** Degree actually fed to the glass engine, capped only for device performance. */
+    public static float effectiveIntensity(int account) {
+        return Math.min(maxIntensity(), intensity(account));
     }
     public static void setEnabled(int account, boolean enabled) {
         SharedPreferences p = prefs();
@@ -44,7 +49,7 @@ public final class FlashLiquidGlass {
         apply(account);
     }
     public static void setIntensity(int account, float value) {
-        float capped = Math.max(0f, Math.min(maxIntensity(), value));
+        float capped = Math.max(0f, Math.min(1f, value));
         SharedPreferences p = prefs();
         if (p != null) p.edit().putFloat(key(account, "intensity"), capped).apply();
         GlassEngine.getCurrentGlassSettings();
@@ -67,3 +72,4 @@ public final class FlashLiquidGlass {
         apply(UserConfig.selectedAccount);
     }
 }
+
