@@ -75,6 +75,15 @@ public class VoIPHelper {
 	private static final int VOIP_SUPPORT_ID = 4244000;
 
 	public static void startCall(TLRPC.User user, boolean videoCall, boolean canVideoCall, final Activity activity, TLRPC.UserFull userFull, AccountInstance accountInstance) {
+		// Original: no call to self (Saved Messages / own profile /
+		// call-log / deep link). Guard here so a stale cached
+		// userFull with phone_calls_available=true can never start
+		// a self-call from any entry point.
+		if (user == null || user.self || user.id == (accountInstance == null
+				? UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId()
+				: accountInstance.getUserConfig().getClientUserId())) {
+			return;
+		}
 		if (accountInstance == null ? MessagesController.getInstance(UserConfig.selectedAccount).isFrozen() : accountInstance.getMessagesController().isFrozen()) {
 			AccountFrozenAlert.show(accountInstance == null ? UserConfig.selectedAccount : accountInstance.getCurrentAccount());
 			return;
@@ -825,3 +834,4 @@ public class VoIPHelper {
 		JoinCallAlert.checkFewUsers(fragment.getParentActivity(), -currentChat.id, accountInstance, param -> startCall(currentChat, peer, null, true, fragment.getParentActivity(), fragment, accountInstance));
     }
 }
+

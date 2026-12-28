@@ -607,7 +607,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         LiteMode.addOnPowerSaverAppliedListener(onPowerSaverCallback = this::onPowerSaver);
         if (actionBarLayout.getFragmentStack().isEmpty() && (layersActionBarLayout == null || layersActionBarLayout.getFragmentStack().isEmpty())) {
             FlashCrashDiag.stage("before_main_fragment");
-            if (!flashSignedIn()) {
+            final boolean flashSignedIn = flashSignedIn();
+            if (!flashSignedIn) {
                 actionBarLayout.addFragmentToStack(getClientNotActivatedFragment());
             } else {
                 try {
@@ -629,7 +630,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             FlashCrashDiag.stage("main_fragment_added");
 
             try {
-                if (savedInstanceState != null) {
+                // Never restore a chat/settings fragment over the
+                // login root: process death while signed in, then a
+                // dead-session cold start, stacked Saved Messages
+                // over the phone screen (login flashed on back /
+                // chat painted for a signed-out slot). Restore only
+                // into a signed-in stack.
+                if (flashSignedIn && savedInstanceState != null) {
                     String fragmentName = savedInstanceState.getString("fragment");
                     if (fragmentName != null) {
                         Bundle args = savedInstanceState.getBundle("args");
@@ -1197,8 +1204,31 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             // one read before restore (Welcome beside a live account).
             currentAccount = UserConfig.clampAccount(UserConfig.selectedAccount);
             UserConfig.selectedAccount = currentAccount;
-            return restored
-                    && UserConfig.getInstance(currentAccount).isClientActivated();
+            if (restored
+                    && UserConfig.getInstance(currentAccount).isClientActivated()) {
+                return true;
+            }
+            // Selected slot has no live session (revoked/dead or
+            // never finished) but another account is signed in:
+            // open that account like the original logout switch
+            // instead of flashing the phone login over a signed-in
+            // app. A login already in progress for the selected
+            // slot (add-account) is never yanked away.
+            if (LoginActivity.loadCurrentState(false, currentAccount)
+                    .getInt("currentViewNum", 0) == 0) {
+                for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                    if (a != currentAccount
+                            && UserConfig.getInstance(a).isClientActivated()
+                            && FlashBridge.hasLiveSessionFor(a,
+                                    UserConfig.getInstance(a).getClientUserId())) {
+                        currentAccount = a;
+                        UserConfig.selectedAccount = a;
+                        UserConfig.getInstance(0).saveConfig(false);
+                        return true;
+                    }
+                }
+            }
+            return false;
         } catch (Throwable e) {
             if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
             FileLog.e(e);
@@ -1309,6 +1339,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private boolean switchingAccount;
+    // One dead-session watcher generation at a time: every onResume
+    // used to spawn another 40-check watcher, and stale watchers
+    // judged whichever account was selected when they fired.
+    private int deadSessionWatcherGeneration;
     public void switchToAccount(int account, boolean removeAll) {
         switchToAccount(account, removeAll, obj -> new MainTabsActivity());
     }
@@ -7442,38 +7476,57 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
             FileLog.e(e);
         }
-        // Dead-session recovery: startupSync probes the refresh token
-        // asynchronously. If the server definitively rejects it and no
-        // access token remains, return to the ORIGINAL login screen in
-        // the same account slot (cached chats/messages kept) instead
-        // of leaving a signed-in shell where sends/history/stories
-        // fail silently. Checked after the probe has had time to land.
-        // The refresh probe can land well after 4 s (connect/read
-        // timeouts, pool queue, rejected-token backoff): a single
-        // check missed it and left the signed-in skeleton shell
-        // forever. Recheck while resumed; stop as soon as the
-        // session is alive or the original login is showing.
+        // Dead-session recovery, WITHOUT a login overlay: the old
+        // watcher presented the phone LoginActivity over whatever
+        // was open (Saved Messages included) the moment a persisted
+        // dead fingerprint was seen, although the account shell and
+        // chats were signed in on screen -- the reported flash.
+        // Now: account-bound single watcher, silent recovery first
+        // (adopt a newer stored pair + refresh + resync behind the
+        // current screens), and re-login is only ever offered by
+        // REPLACING the root when the user is already at the chat
+        // list root of that same account and recovery has failed
+        // repeatedly. Over a chat/profile/any pushed fragment it
+        // never presents anything; the session and cached data are
+        // never wiped here.
+        final int watcherAccount = currentAccount;
+        final int watcherGeneration = ++deadSessionWatcherGeneration;
         final int[] deadSessionChecks = {0};
+        final int[] deadAtRootChecks = {0};
         final Runnable[] deadSessionCheck = new Runnable[1];
         deadSessionCheck[0] = () -> {
             try {
-                if (!isResumed || actionBarLayout == null) {
+                if (!isResumed || actionBarLayout == null
+                        || watcherGeneration != deadSessionWatcherGeneration
+                        || watcherAccount != currentAccount
+                        || switchingAccount) {
                     return;
                 }
-                if (FlashBridge.sessionDead()) {
-                    BaseFragment last =
-                            actionBarLayout.getLastFragment();
-                    if (last instanceof LoginActivity
-                            || last instanceof IntroActivity) {
-                        return;
+                if (FlashBridge.sessionDead(watcherAccount)) {
+                    if (FlashBridge.recoverSession(watcherAccount)
+                            || !FlashBridge.sessionDead(watcherAccount)) {
+                        deadAtRootChecks[0] = 0;
+                    } else {
+                        BaseFragment last =
+                                actionBarLayout.getLastFragment();
+                        boolean atRoot = last instanceof MainTabsActivity
+                                || (last instanceof DialogsActivity
+                                        && ((DialogsActivity) last)
+                                                .isMainDialogList());
+                        // Two failed recoveries while sitting at the
+                        // root of this account: replace the root with
+                        // the original login (same slot, data kept),
+                        // never present it over an open chat.
+                        if (atRoot && ++deadAtRootChecks[0] >= 2) {
+                            clearFragments();
+                            actionBarLayout.rebuildLogout();
+                            presentFragment(new LoginActivity());
+                            return;
+                        }
                     }
-                    presentFragment(new LoginActivity());
-                    return;
+                } else {
+                    deadAtRootChecks[0] = 0;
                 }
-                // Keep watching while resumed (10 min): a send
-                // attempt minutes later can be the probe that
-                // finally marks the session dead, and that must
-                // still route to login instead of red sends.
                 if (++deadSessionChecks[0] < 40) {
                     AndroidUtilities.runOnUIThread(
                             deadSessionCheck[0],
@@ -9798,6 +9851,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 }
+
 
 
 

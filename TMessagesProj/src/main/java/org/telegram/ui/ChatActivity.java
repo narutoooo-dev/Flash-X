@@ -4097,7 +4097,7 @@ public class ChatActivity extends BaseFragment implements
                         updateTopPanel(true);
                     }
                 } else if (id == call || id == video_call) {
-                    if (currentUser != null && getParentActivity() != null) {
+                    if (currentUser != null && !isSelfChat() && getParentActivity() != null) {
                         VoIPHelper.startCall(currentUser, id == video_call, userInfo != null && userInfo.video_calls_available, getParentActivity(), getMessagesController().getUserFull(currentUser.id), getAccountInstance());
                     }
                 } else if (id == change_colors) {
@@ -4343,7 +4343,7 @@ public class ChatActivity extends BaseFragment implements
                 audioCallIconItem = menu.lazilyAddItem(call, R.drawable.call, themeDelegate);
                 audioCallIconItem.setContentDescription(LocaleController.getString(R.string.Call));
                 userFull = getMessagesController().getUserFull(currentUser.id);
-                if (userFull != null && userFull.phone_calls_available) {
+                if (!isSelfChat() && userFull != null && userFull.phone_calls_available) {
                     showAudioCallAsIcon = !inPreviewMode;
                     audioCallIconItem.setVisibility(View.VISIBLE);
                 } else {
@@ -4480,7 +4480,7 @@ public class ChatActivity extends BaseFragment implements
                 headerItem.lazilyAddSubItem(open_direct, R.drawable.msg_markunread, getString(R.string.ChannelOpenDirect));
                 headerItem.setSubItemShown(open_direct, ChatObject.isChannel(currentChat) && !ChatObject.isMonoForum(currentChat) && currentChat.linked_monoforum_id != 0 && ChatObject.canManageMonoForum(currentAccount, -currentChat.linked_monoforum_id));
             }
-            if (currentUser != null && chatMode != MODE_SAVED) {
+            if (currentUser != null && chatMode != MODE_SAVED && !isSelfChat()) {
                 headerItem.lazilyAddSubItem(call, R.drawable.msg_callback, LocaleController.getString(R.string.Call));
                 headerItem.lazilyAddSubItem(video_call, R.drawable.msg_videocall, LocaleController.getString(R.string.VideoCall));
                 if (userFull != null && userFull.phone_calls_available) {
@@ -10202,6 +10202,19 @@ public class ChatActivity extends BaseFragment implements
         if (topicsTabs == null || !topicsTabs.hasTopics()) return false;
         // the server's flag picks the sidebar, and then the tabs are off
         return isTopicsSidebarFlag();
+    }
+
+    /** Saved Messages / own chat: original shows no call icon and
+     *  no Call/Video-call menu items. Identity is the dialog/user
+     *  id vs the signed-in id (authoritative even when a cached
+     *  userFull still carries phone_calls_available=true from the
+     *  old self profile, or currentUser.self was not set on a
+     *  rebuilt placeholder). */
+    private boolean isSelfChat() {
+        long me = getUserConfig().getClientUserId();
+        return me != 0 && (getDialogId() == me
+                || (currentUser != null && (UserObject.isUserSelf(currentUser)
+                        || currentUser.id == me)));
     }
 
     private boolean isSavedMessagesSidebar() {
@@ -19589,7 +19602,7 @@ public class ChatActivity extends BaseFragment implements
                     TLRPC.UserFull userInfo = getCurrentUserInfo();
                     if (showAudioCallAsIcon) {
                         headerItem.hideSubItem(call);
-                    } else if (userInfo != null && userInfo.phone_calls_available) {
+                    } else if (!isSelfChat() && userInfo != null && userInfo.phone_calls_available) {
                         headerItem.showSubItem(call, true);
                     }
                 }
@@ -25405,8 +25418,8 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
                 if (headerItem != null) {
-                    showAudioCallAsIcon = userInfo.phone_calls_available && !inPreviewMode;
-                    if (userInfo.phone_calls_available) {
+                    showAudioCallAsIcon = !isSelfChat() && userInfo.phone_calls_available && !inPreviewMode;
+                    if (!isSelfChat() && userInfo.phone_calls_available) {
                         if (showAudioCallAsIcon) {
                             if (audioCallIconItem != null) {
                                 View item = audioCallIconItem.createView();
@@ -31349,7 +31362,7 @@ public class ChatActivity extends BaseFragment implements
         super.setInPreviewMode(value);
         if (currentUser != null && audioCallIconItem != null) {
             TLRPC.UserFull userFull = getMessagesController().getUserFull(currentUser.id);
-            if (userFull != null && userFull.phone_calls_available) {
+            if (!isSelfChat() && userFull != null && userFull.phone_calls_available) {
                 showAudioCallAsIcon = !inPreviewMode;
                 audioCallIconItem.setVisibility(View.VISIBLE);
             } else {

@@ -551,6 +551,39 @@ public final class FlashSupabaseClient {
         }
     }
 
+    /**
+     * Silent recovery from a dead-session fingerprint: re-read the
+     * store fresh and adopt a newer committed pair (rotation by
+     * another process sharing this store, or a fresh login in the
+     * same slot). Returns true when a live session is present
+     * afterwards. Never clears anything, never presents UI: the
+     * caller keeps the signed-in shell either way.
+     */
+    public synchronized boolean recoverStoredSession() {
+        String storedRefresh = store.getFresh("refresh_token");
+        if (storedRefresh != null && !storedRefresh.equals(refreshToken)) {
+            String storedAccess = store.getFresh("access_token");
+            String storedUser = store.getFresh("user_id");
+            if (storedUser == null && storedAccess != null) {
+                storedUser = FlashSessionStore.jwtSubject(storedAccess);
+            }
+            accessToken = storedAccess;
+            refreshToken = storedRefresh;
+            String storedDead = store.getFresh("session_dead_fingerprint");
+            sessionDeadFingerprint = storedDead != null
+                    && storedDead.equals(fingerprint(storedRefresh))
+                    ? storedDead : null;
+            if (storedUser != null) userId = storedUser;
+            rejectedRefreshToken = null;
+            rejectedRefreshAtMs = 0;
+            refreshBackoffUntilMs = 0;
+            FileLog.e("FlashSupabaseClient recovered newer stored"
+                    + " session account=" + account);
+        }
+        return !isSessionDead()
+                && (accessToken != null || refreshToken != null);
+    }
+
     // Synchronized with refreshOnce: its store re-read/adopt must
     // never interleave with a login saving a fresh pair.
     synchronized void saveSession(String access, String refresh, String uid) {
@@ -645,7 +678,15 @@ public final class FlashSupabaseClient {
      */
     public void ensureFreshSession() {
         reloadStoredSessionIfNeeded();
-        if (isSessionDead()) return;
+        if (isSessionDead()) {
+            // A dead fingerprint must not be a one-way door: another
+            // process/variant may have rotated and committed a newer
+            // pair to this store after the rejection that marked us
+            // dead. Adopt it silently; only a store that still holds
+            // the rejected token stays dead (cold-start root routing
+            // then offers the original login, never an overlay).
+            if (!recoverStoredSession()) return;
+        }
         if (refreshToken == null) {
             // Session exists on disk but could not be read right now
             // (keystore/decrypt hiccup at cold start): keep retrying

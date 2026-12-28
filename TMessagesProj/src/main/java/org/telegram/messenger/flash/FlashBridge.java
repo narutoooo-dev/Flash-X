@@ -3636,10 +3636,41 @@ public final class FlashBridge {
      *  the stored values are left untouched for a later retry/relogin. */
     /** Definitively dead refresh token (see FlashSupabaseClient). */
     public static boolean sessionDead() {
+        return sessionDead(currentAccount());
+    }
+
+    /** Account-bound dead check: the LaunchActivity watcher must
+     *  judge the slot it was scheduled for, never whichever slot
+     *  happens to be selected when it fires (account switch during
+     *  the watch presented login over the other account's chat). */
+    public static boolean sessionDead(int account) {
         try {
-            return client().isSessionDead();
+            return clientFor(account).isSessionDead();
         } catch (Throwable e) {
             if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+            return false;
+        }
+    }
+
+    /** Silent recovery attempt for one slot (adopt a newer stored
+     *  pair + resync behind the current screens). True when the
+     *  slot has a live session afterwards. Never logs out, never
+     *  presents login: routing decisions stay with the caller and
+     *  only ever happen at the root, not over an open chat. */
+    public static boolean recoverSession(int account) {
+        try {
+            final boolean[] live = {false};
+            FlashSupabaseClient.withAccount(account, () -> {
+                live[0] = client().recoverStoredSession();
+                if (live[0]) {
+                    client().ensureFreshSession();
+                    startupSync();
+                }
+            });
+            return live[0];
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+            FileLog.e(e);
             return false;
         }
     }

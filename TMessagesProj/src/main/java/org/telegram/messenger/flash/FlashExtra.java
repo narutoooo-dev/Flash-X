@@ -1585,8 +1585,13 @@ final class FlashExtra {
                                     profile.optString("bio", ""));
                             full.common_chats_count =
                                     profile.optInt("_common_chats", 0);
-                            boolean callsAllowed = self
-                                    || profile.optBoolean("_calls_allowed", true);
+                            // Original: own profile/Saved Messages
+                            // never offers a call (self userFull has
+                            // phone_calls_available=false). The old
+                            // `self ||` put a call icon+menu on Saved
+                            // Messages and started a self-call.
+                            boolean callsAllowed = !self
+                                    && profile.optBoolean("_calls_allowed", true);
                             full.phone_calls_available = callsAllowed;
                             full.video_calls_available = callsAllowed;
                             full.stories_pinned_available = profile.optBoolean("_stories_pinned_available", false);
@@ -4176,6 +4181,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

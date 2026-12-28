@@ -366,6 +366,14 @@ final class FlashCalls {
     private static void requestCall(TL_phone.requestCall req, RequestDelegate cb) {
         String toUser = req.user_id == null ? null
                 : FlashBridge.uuidForLong(req.user_id.user_id);
+        if (toUser != null && toUser.equals(
+                FlashBridge.client().getUserId())) {
+            // Saved Messages / own profile: original has no call
+            // to self in any entry point. Never signal ourselves
+            // (that rang our own devices as an incoming call).
+            FlashBridge.err(cb, 400, "CALL_PEER_INVALID");
+            return;
+        }
         if (toUser == null) {
             FlashBridge.err(cb, 400, "USER_ID_INVALID");
             return;
@@ -728,3 +736,4 @@ final class FlashCalls {
         FlashBridge.pushUpdates(updates);
     }
 }
+
