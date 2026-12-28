@@ -1481,6 +1481,10 @@ public final class FlashBridge {
     static int registerMessageRow(JSONObject msg) {
         if (msg == null) return 0;
         String uuid = cleanText(msg.optString("id", null));
+        String rowChat = cleanText(msg.optString("chat_id", null));
+        if (uuid != null && rowChat != null) {
+            chatByMessageUuid.put(uuid, rowChat);
+        }
         long seq = msg.optLong("seq", 0);
         if (uuid == null || seq <= 0 || seq > Integer.MAX_VALUE) return 0;
         Integer known = seqByUuidCache.get(uuid);
@@ -2036,6 +2040,24 @@ public final class FlashBridge {
                 // processUpdates dedups by the same seq id.
                 if ("INSERT".equals(event)
                         && !seenMessageIds[currentAccount()].add(msg.optString("id"))) return;
+                // Own realtime echo racing the send ack: the pending
+                // bubble is keyed by random_id, this copy carries the
+                // server seq, so delivering it inserted a SECOND
+                // bubble beside the still-clock pending one (and the
+                // ack then had to merge them). Suppress the echo for
+                // a locally pending send; the ack's updateMessageID
+                // maps temp -> server id and clears the clock. An
+                // own message from another device has no local
+                // pending entry and still delivers live.
+                if ("INSERT".equals(event) && chatUuid != null
+                        && sender != null
+                        && sender.equals(client().getUserId())
+                        && pendingSendKeys.contains(currentAccount()
+                                + ":" + chatUuid + ":"
+                                + cleanText(msg.optString(
+                                        "client_msg_id", null)))) {
+                    return;
+                }
                 if ("INSERT".equals(event) && sender != null
                         && !sender.equals(client().getUserId())) {
                     // Realtime delivered it: a push for the same
@@ -3146,6 +3168,14 @@ public final class FlashBridge {
             seqByUuidCache = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<Integer, String>
             uuidBySeqCache = new java.util.concurrent.ConcurrentHashMap<>();
+    // Message uuid -> chat uuid, learned from every row we register.
+    // A quote/reply target from ANOTHER chat (Saved Messages quoting
+    // a group post, cross-chat quote) must not be sent as p_reply_to:
+    // the server row would point into a foreign chat (topic resolve /
+    // reply header confusion, and the quote snapshot is the original
+    // cross-chat shape anyway).
+    private static final java.util.concurrent.ConcurrentHashMap<String, String>
+            chatByMessageUuid = new java.util.concurrent.ConcurrentHashMap<>();
 
     // Batched id-map persistence: mappings are rebuildable from the
     // server (seq ids arrive with every row; long ids are a pure
@@ -6721,39 +6751,6 @@ public final class FlashBridge {
             // TL_chat has no banned_rights/access_hash/username fields
             // on the wire; migrated_to stays null with flag 6 clear.
         }
-        // Same internal-link heal as messages, for text-with-entities
-        // surfaces (polls, todos, notes) stored without url entities.
-        try {
-            java.util.regex.Matcher internal = java.util.regex.Pattern
-                    .compile("(?i)(?<![A-Za-z0-9_/])(?:flashx|tg):(?://)?"
-                            + "[A-Za-z][A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]*")
-                    .matcher(result.text);
-            while (internal.find()) {
-                int offset = internal.start();
-                int end = internal.end();
-                while (end > offset && ".,;:!?\\]}\\\'\"".indexOf(
-                        result.text.charAt(end - 1)) >= 0) {
-                    end--;
-                }
-                while (end > offset && result.text.charAt(end - 1) == ')'
-                        && result.text.substring(offset, end)
-                                .indexOf('(') < 0) {
-                    end--;
-                }
-                int length = end - offset;
-                if (length <= 0 || entityOverlaps(
-                        result.entities, offset, length, false)) {
-                    continue;
-                }
-                TLRPC.TL_messageEntityUrl entity =
-                        new TLRPC.TL_messageEntityUrl();
-                entity.offset = offset;
-                entity.length = length;
-                result.entities.add(entity);
-            }
-            result.entities.sort((a, b) -> Integer.compare(
-                    a.offset, b.offset));
-        } catch (Exception ignored) {}
         return result;
     }
 
@@ -7871,7 +7868,15 @@ public final class FlashBridge {
                 }
             }
             if (quote != null) {
-                String quoteText = cleanText(quote.optString("text", null));
+                // Raw, never trimmed: quote_entities offsets are
+                // relative to this exact string, and cleanText's trim
+                // shifted every entity on a quote with leading
+                // whitespace/newlines (long Saved Messages quotes).
+                String quoteText = quote.optString("text", null);
+                if (quoteText != null && (quoteText.isEmpty()
+                        || "null".equals(quoteText))) {
+                    quoteText = null;
+                }
                 ArrayList<TL_iv.RichText> quoteRich =
                         quoteRichFromJson(quote);
                 if (quoteRich != null && !quoteRich.isEmpty()) {
@@ -7946,7 +7951,9 @@ public final class FlashBridge {
                 if (parsed != null && parsed.offset >= 0
                         && parsed.length > 0
                         && parsed.offset + parsed.length
-                                <= message.message.length()) {
+                                <= message.message.length()
+                        && entityPrefixMatches(parsed,
+                                message.message)) {
                     message.entities.add(parsed);
                 }
             }
@@ -8005,6 +8012,31 @@ public final class FlashBridge {
      * formatting is preserved; nothing is added inside code/pre/
      * text-url/email/phone/custom-emoji ranges.
      */
+    /** Mention/hashtag/bot-command entities must start with their
+     *  marker at the stored offset. Server-side completion counts
+     *  Unicode code points while TL offsets are UTF-16 units, so a
+     *  mention after an emoji arrived shifted and painted the wrong
+     *  span; dropping it lets completeMentionUrlEntities re-add it
+     *  at the true offset. Other types keep their stored range. */
+    private static boolean entityPrefixMatches(
+            TLRPC.MessageEntity entity, String text) {
+        char marker;
+        if (entity instanceof TLRPC.TL_messageEntityMention
+                || entity instanceof TLRPC.TL_messageEntityMentionName) {
+            marker = '@';
+        } else if (entity instanceof TLRPC.TL_messageEntityHashtag
+                || entity instanceof TLRPC.TL_messageEntityCashtag) {
+            marker = '#';
+        } else if (entity
+                instanceof TLRPC.TL_messageEntityBotCommand) {
+            marker = '/';
+        } else {
+            return true;
+        }
+        return entity.offset < text.length()
+                && text.charAt(entity.offset) == marker;
+    }
+
     private static void completeMentionUrlEntities(
             TLRPC.TL_message message) {
         try {
@@ -8736,6 +8768,39 @@ public final class FlashBridge {
                 }
             }
         }
+        // Same internal-link heal as messages, for text-with-entities
+        // surfaces (polls, todos, notes) stored without url entities.
+        try {
+            java.util.regex.Matcher internal = java.util.regex.Pattern
+                    .compile("(?i)(?<![A-Za-z0-9_/])(?:flashx|tg):(?://)?"
+                            + "[A-Za-z][A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]*")
+                    .matcher(result.text);
+            while (internal.find()) {
+                int offset = internal.start();
+                int end = internal.end();
+                while (end > offset && ".,;:!?\\]}\\\'\"".indexOf(
+                        result.text.charAt(end - 1)) >= 0) {
+                    end--;
+                }
+                while (end > offset && result.text.charAt(end - 1) == ')'
+                        && result.text.substring(offset, end)
+                                .indexOf('(') < 0) {
+                    end--;
+                }
+                int length = end - offset;
+                if (length <= 0 || entityOverlaps(
+                        result.entities, offset, length, false)) {
+                    continue;
+                }
+                TLRPC.TL_messageEntityUrl entity =
+                        new TLRPC.TL_messageEntityUrl();
+                entity.offset = offset;
+                entity.length = length;
+                result.entities.add(entity);
+            }
+            result.entities.sort((a, b) -> Integer.compare(
+                    a.offset, b.offset));
+        } catch (Exception ignored) {}
         return result;
     }
 
@@ -15869,6 +15934,11 @@ public final class FlashBridge {
     private static final Set<String> sendActive =
             java.util.Collections.newSetFromMap(
                     new java.util.concurrent.ConcurrentHashMap<>());
+    // account:chat:client_msg_id of sends whose ack has not landed
+    // yet on THIS device (realtime own-echo suppression above).
+    private static final Set<String> pendingSendKeys =
+            java.util.Collections.newSetFromMap(
+                    new java.util.concurrent.ConcurrentHashMap<>());
 
     private static void drainSendQueue(String queueKey) {
         Runnable next;
@@ -15886,10 +15956,19 @@ public final class FlashBridge {
                            ArrayList<TLRPC.MessageEntity> entities, boolean silent,
                            int scheduleDate, String groupedId, long randomId,
                            long effect, RequestDelegate cb) {
+        // One idempotency key per LOGICAL send, minted here and
+        // threaded through reply-resolve and the legacy-shape retry.
+        // random_id != 0 is the original stable key (user retry of
+        // the same pending bubble reuses it); random_id == 0 paths
+        // (forward/quick-reply without a list entry) previously
+        // minted a fresh UUID per ATTEMPT, so a retry after a lost
+        // ack inserted a duplicate row.
+        final String clientMsgId = randomId != 0
+                ? "r" + randomId : UUID.randomUUID().toString();
         if (chatUuid == null) {
             sendToChatInner(chatUuid, peer, text, kind, media, replyTo,
                     entities, silent, scheduleDate, groupedId, randomId,
-                    effect, cb);
+                    effect, clientMsgId, cb);
             return;
         }
         // Per account+chat: A and B in the same group each send as
@@ -15906,6 +15985,9 @@ public final class FlashBridge {
             java.util.concurrent.atomic.AtomicBoolean delivered =
                     new java.util.concurrent.atomic.AtomicBoolean(false);
             long sendStartedAt = System.currentTimeMillis();
+            final String pendingKey = currentAccount() + ":"
+                    + chatUuid + ":" + clientMsgId;
+            pendingSendKeys.add(pendingKey);
             Runnable release = () -> {
                 if (released.compareAndSet(false, true)) {
                     drainSendQueue(queueKey);
@@ -15928,6 +16010,7 @@ public final class FlashBridge {
                                     + " kind=" + kind + " afterMs="
                                     + (System.currentTimeMillis()
                                     - sendStartedAt));
+                            pendingSendKeys.remove(pendingKey);
                             try {
                                 err(cb, 408, "FLASH_SEND_TIMEOUT");
                             } finally {
@@ -15949,6 +16032,7 @@ public final class FlashBridge {
                         + (error == null ? "none" : error.text)
                         + " ms=" + (System.currentTimeMillis()
                         - sendStartedAt));
+                pendingSendKeys.remove(pendingKey);
                 try {
                     if (cb != null) cb.run(res, error);
                 } finally {
@@ -15957,7 +16041,7 @@ public final class FlashBridge {
             };
             sendToChatInner(chatUuid, peer, text, kind, media, replyTo,
                     entities, silent, scheduleDate, groupedId, randomId,
-                    effect, wrapped);
+                    effect, clientMsgId, wrapped);
         });
         synchronized (sendQueues) {
             if (sendActive.contains(queueKey)) {
@@ -15974,7 +16058,8 @@ public final class FlashBridge {
                            JSONObject media, TLRPC.InputReplyTo replyTo,
                            ArrayList<TLRPC.MessageEntity> entities, boolean silent,
                            int scheduleDate, String groupedId, long randomId,
-                           long effect, RequestDelegate cb) {
+                           long effect, String clientMsgId,
+                           RequestDelegate cb) {
         // Unmapped reply/topic seq (history not loaded on this
         // device, quote from search/notification): resolve seq ->
         // uuid from the server instead of silently sending without
@@ -16006,7 +16091,7 @@ public final class FlashBridge {
                     registerMessageRow(row);
                     sendToChatInner(chatUuid, peer, text, kind, media,
                             replyTo, entities, silent, scheduleDate,
-                            groupedId, randomId, effect, cb);
+                            groupedId, randomId, effect, clientMsgId, cb);
                 }
                 @Override public void onError(int code, String msg) {
                     logSendError("sendToChat reply resolve", code, msg);
@@ -16017,7 +16102,7 @@ public final class FlashBridge {
         }
         sendToChatAttempt(chatUuid, peer, text, kind, media, replyTo,
                 entities, silent, scheduleDate, groupedId, randomId,
-                effect, true, cb);
+                effect, clientMsgId, true, cb);
     }
 
     /** DB kind values allowed before v43; newer kinds retry mapped
@@ -16044,7 +16129,8 @@ public final class FlashBridge {
                                           ArrayList<TLRPC.MessageEntity> entities,
                                           boolean silent, int scheduleDate,
                                           String groupedId, long randomId,
-                                          long effect, boolean extended,
+                                          long effect, String clientMsgId,
+                                          boolean extended,
                                           RequestDelegate cb) {
         try {
             JSONObject mediaJson = media == null ? new JSONObject()
@@ -16094,20 +16180,41 @@ public final class FlashBridge {
                 JSONArray quoteRich = quoteRichJson(replyTo.quote_rich);
                 if (quoteRich != null) {
                     quote.put("rich", quoteRich);
-                    if (quoteText == null || quoteText.isEmpty()) {
-                        try {
-                            quoteText = org.telegram.messenger.RichQuote
-                                    .flatText(replyTo.quote_rich, null);
-                        } catch (Exception ignored) {}
+                    // Do not also store the derived flat text: a long
+                    // rich quote (Saved Messages) duplicated the whole
+                    // body beside its base64 fragments, inflating the
+                    // send payload, the stored row, every realtime /
+                    // history copy and the ack. toMessage derives the
+                    // flat fallback from the rich fragments at read.
+                    // An original excerpt is kept only when it is not
+                    // itself the whole long body.
+                    if (quoteText != null && quoteText.length() > 8192) {
+                        quoteText = null;
                     }
                 }
                 if (quoteText != null && !quoteText.isEmpty()) {
                     quote.put("text", quoteText);
-                }
-                if (replyTo.quote_entities != null
-                        && !replyTo.quote_entities.isEmpty()) {
-                    quote.put("entities",
-                            entitiesJson(replyTo.quote_entities));
+                    if (replyTo.quote_entities != null
+                            && !replyTo.quote_entities.isEmpty()) {
+                        // Entities are offsets into quote_text; drop
+                        // out-of-range ones instead of storing spans
+                        // the reader must discard.
+                        ArrayList<TLRPC.MessageEntity> validQuote =
+                                new ArrayList<>();
+                        for (TLRPC.MessageEntity e
+                                : replyTo.quote_entities) {
+                            if (e != null && e.offset >= 0
+                                    && e.length > 0
+                                    && e.offset + e.length
+                                            <= quoteText.length()) {
+                                validQuote.add(e);
+                            }
+                        }
+                        if (!validQuote.isEmpty()) {
+                            quote.put("entities",
+                                    entitiesJson(validQuote));
+                        }
+                    }
                 }
                 if (replyTo.todo_item_id != 0) {
                     quote.put("todo_item_id", replyTo.todo_item_id);
@@ -16142,9 +16249,7 @@ public final class FlashBridge {
                     // dedups on (chat, sender, client_msg_id). A fresh
                     // UUID per attempt turned every retry into a duplicate
                     // row (and a second dialog preview).
-                    .put("p_client_msg_id", randomId != 0
-                            ? "r" + randomId
-                            : UUID.randomUUID().toString())
+                    .put("p_client_msg_id", clientMsgId)
                     .put("p_silent", silent);
             boolean beforeAfter = sentMedia.optJSONObject("after_photo") != null
                     && cleanText(sentMedia.optJSONObject("after_photo")
@@ -16164,11 +16269,37 @@ public final class FlashBridge {
                     if (storyId != null) args.put("p_reply_to_story", storyId);
                 } else if (replyTo.reply_to_msg_id != 0) {
                     String replyId = uuidForInt(replyTo.reply_to_msg_id);
-                    if (replyId != null) args.put("p_reply_to", replyId);
+                    // Cross-chat quote: the target lives in another
+                    // chat; only the quote snapshot (media.quote,
+                    // with reply_peer_dialog) travels, exactly like
+                    // the original. Sending p_reply_to pointed the
+                    // new row into the foreign chat.
+                    String replyChat = replyId == null ? null
+                            : chatByMessageUuid.get(replyId);
+                    long quoteDialog = dialogIdOfInputPeer(
+                            replyTo.reply_to_peer_id);
+                    long targetDialog = peer instanceof TLRPC.TL_peerUser
+                            ? ((TLRPC.TL_peerUser) peer).user_id
+                            : peer instanceof TLRPC.TL_peerChannel
+                            ? -((TLRPC.TL_peerChannel) peer).channel_id
+                            : peer instanceof TLRPC.TL_peerChat
+                            ? -((TLRPC.TL_peerChat) peer).chat_id : 0;
+                    boolean crossChat = (replyChat != null
+                            && !replyChat.equals(chatUuid))
+                            || (quoteDialog != 0 && targetDialog != 0
+                            && quoteDialog != targetDialog);
+                    if (replyId != null && !crossChat) {
+                        args.put("p_reply_to", replyId);
+                    }
                 }
                 if (replyTo.top_msg_id != 0) {
                     String threadId = uuidForInt(replyTo.top_msg_id);
-                    if (threadId != null) args.put("p_thread_root", threadId);
+                    String threadChat = threadId == null ? null
+                            : chatByMessageUuid.get(threadId);
+                    if (threadId != null && (threadChat == null
+                            || threadChat.equals(chatUuid))) {
+                        args.put("p_thread_root", threadId);
+                    }
                 }
             }
             if (extended) {
@@ -16178,8 +16309,23 @@ public final class FlashBridge {
                 // Always send the v43-only params (nulls included) so
                 // PostgREST can never match a legacy overload instead;
                 // pre-v43 this 404s and the legacy retry below runs.
-                args.put("p_entities", entities == null
-                        ? new JSONArray() : entitiesJson(entities));
+                // Drop out-of-range entities before they are stored
+                // (forward with dropped caption, edited caption):
+                // the reader discards them anyway, and the server
+                // completion trigger scanned them on every insert.
+                ArrayList<TLRPC.MessageEntity> validEntities = null;
+                if (entities != null) {
+                    validEntities = new ArrayList<>();
+                    int textLen = text == null ? 0 : text.length();
+                    for (TLRPC.MessageEntity e : entities) {
+                        if (e != null && e.offset >= 0 && e.length > 0
+                                && e.offset + e.length <= textLen) {
+                            validEntities.add(e);
+                        }
+                    }
+                }
+                args.put("p_entities", validEntities == null
+                        ? new JSONArray() : entitiesJson(validEntities));
                 args.put("p_scheduled_at", scheduled
                         ? Instant.ofEpochSecond(scheduleDate).toString()
                         : JSONObject.NULL);
@@ -16271,7 +16417,18 @@ public final class FlashBridge {
                             // those extra round trips kept the clock
                             // spinning after the server had the message.
                             ensureMembers(chatUuid, () -> {});
-                            attachEntitiesAndPoll(msg, null, sendKind, sentMedia, () -> {
+                            // Poll row attach runs BEHIND the ack: it
+                            // is insert + media update (or select on
+                            // retry), each with its own deadline, and
+                            // gating the ack on it kept the pending
+                            // bubble on the clock long after the
+                            // message row existed. The ack bubble is
+                            // built from sentMedia (question/options);
+                            // the media update's realtime repaint
+                            // carries poll_id when it lands.
+                            attachEntitiesAndPoll(msg, null, sendKind,
+                                    sentMedia, () -> {});
+                            Runnable ackNow = () -> {
                                 TLRPC.TL_updates updates = new TLRPC.TL_updates();
                                 TLRPC.Message message = toMessage(msg, peer);
                                 // Sent to server = one tick. Two ticks
@@ -16355,33 +16512,86 @@ public final class FlashBridge {
                                     // sending state and delayed the bot
                                     // reply behind it.
                                     ok(cb, updates);
-                                } else if (peer instanceof TLRPC.TL_peerUser) {
-                                    String peerUuid = uuidForLong(peer.user_id);
-                                    ArrayList<String> ids = new ArrayList<>();
-                                    if (peerUuid != null) ids.add(peerUuid);
-                                    loadProfiles(ids, users -> {
-                                        for (TLRPC.User user : users) {
-                                            boolean present = false;
-                                            for (TLRPC.User existing
-                                                    : updates.users) {
-                                                if (existing.id == user.id) {
-                                                    present = true;
-                                                    break;
+                                } else {
+                                    // First message to an unknown peer:
+                                    // identity load races a 2.5 s ack
+                                    // budget. The row already exists;
+                                    // a slow profile/chat select (30 s
+                                    // deadline) must not keep the
+                                    // pending bubble on the clock or
+                                    // turn it red at the watchdog.
+                                    // Late identity is pushed as its
+                                    // own updates so the dialog paints.
+                                    java.util.concurrent.atomic
+                                            .AtomicBoolean acked =
+                                            new java.util.concurrent
+                                                    .atomic.AtomicBoolean(
+                                                            false);
+                                    Runnable ackOnce = () -> {
+                                        if (acked.compareAndSet(
+                                                false, true)) {
+                                            ok(cb, updates);
+                                        }
+                                    };
+                                    FlashGuard.delayed(
+                                            "send-ack-identity-budget",
+                                            2500, ackOnce);
+                                    if (peer instanceof
+                                            TLRPC.TL_peerUser) {
+                                        String peerUuid = uuidForLong(
+                                                peer.user_id);
+                                        ArrayList<String> ids =
+                                                new ArrayList<>();
+                                        if (peerUuid != null) {
+                                            ids.add(peerUuid);
+                                        }
+                                        loadProfiles(ids, users -> {
+                                            if (acked.get()) {
+                                                TLRPC.TL_updates late =
+                                                        new TLRPC
+                                                                .TL_updates();
+                                                late.users.addAll(users);
+                                                pushUpdates(late);
+                                                return;
+                                            }
+                                            for (TLRPC.User user
+                                                    : users) {
+                                                boolean present = false;
+                                                for (TLRPC.User existing
+                                                        : updates.users) {
+                                                    if (existing.id
+                                                            == user.id) {
+                                                        present = true;
+                                                        break;
+                                                    }
+                                                }
+                                                if (!present) {
+                                                    updates.users.add(
+                                                            user);
                                                 }
                                             }
-                                            if (!present) updates.users.add(user);
-                                        }
-                                        ok(cb, updates);
-                                    });
-                                } else {
-                                    ArrayList<String> ids = new ArrayList<>();
-                                    ids.add(chatUuid);
-                                    loadChats(ids, chats -> {
-                                        updates.chats.addAll(chats);
-                                        ok(cb, updates);
-                                    });
+                                            ackOnce.run();
+                                        });
+                                    } else {
+                                        ArrayList<String> ids =
+                                                new ArrayList<>();
+                                        ids.add(chatUuid);
+                                        loadChats(ids, chats -> {
+                                            if (acked.get()) {
+                                                TLRPC.TL_updates late =
+                                                        new TLRPC
+                                                                .TL_updates();
+                                                late.chats.addAll(chats);
+                                                pushUpdates(late);
+                                                return;
+                                            }
+                                            updates.chats.addAll(chats);
+                                            ackOnce.run();
+                                        });
+                                    }
                                 }
-                            });
+                            };
+                            ackNow.run();
                         }
                         @Override public void onError(int code, String msg) {
                             String m = msg == null ? "" : msg;
@@ -16405,7 +16615,7 @@ public final class FlashBridge {
                                 sendToChatAttempt(chatUuid, peer, sendText, sendKind,
                                         media, replyTo, entities, silent,
                                         scheduleDate, sendGroupedId, randomId,
-                                        effect, false, cb);
+                                        effect, clientMsgId, false, cb);
                                 return;
                             }
                             // Specific original error for every server
@@ -16450,6 +16660,21 @@ public final class FlashBridge {
                                 err(cb, 403, "USER_RESTRICTED");
                             } else if (m.contains("caption_too_long")) {
                                 err(cb, 400, "MEDIA_CAPTION_TOO_LONG");
+                            } else if (m.contains("MEDIA_TOO_LARGE")) {
+                                // Rich/quote payload over the server
+                                // media cap: a real refusal, not a
+                                // transient generic failure.
+                                err(cb, 400, "MESSAGE_TOO_LONG");
+                            } else if (code == 408 || code == 409
+                                    || m.contains("57014")
+                                    || m.contains("canceling statement")
+                                    || m.contains(
+                                            "FLASH_DEADLINE_EXCEEDED")) {
+                                // Timeout/conflict after client
+                                // retries: the row may already exist;
+                                // original retry reuses random_id and
+                                // the server dedups to the same row.
+                                err(cb, 408, "FLASH_SEND_TIMEOUT");
                             } else if (m.contains("story_not_visible")) {
                                 err(cb, 400, "STORY_ID_INVALID");
                             } else if (m.contains("chat_closed")) {

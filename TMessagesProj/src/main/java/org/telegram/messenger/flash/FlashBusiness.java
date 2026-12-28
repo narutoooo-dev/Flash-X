@@ -655,38 +655,63 @@ final class FlashBusiness {
         }
     }
 
-    private static void sendTemplates(String chatUuid,
-            ArrayList<JSONObject> templates, int index,
-            RequestDelegate cb) {
+    /** Send quick-reply templates through the ONE send path
+     *  (send_message RPC via FlashBridge.sendToChat), in template
+     *  order, with the original request's random_id per message.
+     *  The old direct messages INSERT had no client_msg_id (every
+     *  retry duplicated the template), no updateMessageID mapping
+     *  (pending bubbles stayed clock/red although rows existed),
+     *  no send guards/ack semantics, and an empty-updates ack. */
+    private static void sendTemplates(String chatUuid, TLRPC.Peer peer,
+            ArrayList<JSONObject> templates,
+            ArrayList<Long> randomIds, int index,
+            TLRPC.TL_updates combined, RequestDelegate cb) {
         if (index >= templates.size()) {
-            FlashBridge.loadDialogs(null);
-            FlashBridge.ok(cb, new TLRPC.TL_updates());
+            FlashBridge.ok(cb, combined);
             return;
         }
         JSONObject msg = templates.get(index);
         try {
-            JSONObject row = new JSONObject()
-                    .put("chat_id", chatUuid)
-                    .put("sender_id", FlashBridge.client().getUserId())
-                    .put("text", msg.optString("text", ""))
-                    .put("kind", msg.optString("kind", "text"))
-                    .put("media", msg.optJSONObject("media") == null
-                            ? new JSONObject()
-                            : msg.optJSONObject("media"))
-                    .put("entities", msg.optJSONArray("entities") == null
-                            ? new JSONArray()
-                            : msg.optJSONArray("entities"));
-            FlashBridge.client().insert("messages", row,
-                    new FlashSupabaseClient.Callback<JSONArray>() {
-                @Override public void onSuccess(JSONArray rows) {
-                    sendTemplates(chatUuid, templates, index + 1, cb);
+            JSONObject media = msg.optJSONObject("media") == null
+                    ? new JSONObject()
+                    : new JSONObject(
+                            msg.optJSONObject("media").toString());
+            String kind = msg.optString("kind", "text");
+            if (!media.has("kind")) media.put("kind", kind);
+            ArrayList<TLRPC.MessageEntity> entities = null;
+            JSONArray stored = msg.optJSONArray("entities");
+            if (stored != null && stored.length() > 0) {
+                entities = new ArrayList<>();
+                for (int i = 0; i < stored.length(); i++) {
+                    TLRPC.MessageEntity parsed = FlashBridge
+                            .parseEntity(stored.optJSONObject(i));
+                    if (parsed != null) entities.add(parsed);
                 }
-                @Override public void onError(int code, String message) {
-                    FlashBridge.err(cb, code == 401 ? 401 : 500,
-                            code == 401 ? "AUTH_KEY_UNREGISTERED"
-                                    : "FLASH_ERROR");
-                }
-            });
+            }
+            long randomId = randomIds != null
+                    && index < randomIds.size()
+                    && randomIds.get(index) != null
+                    ? randomIds.get(index) : 0;
+            FlashBridge.sendToChat(chatUuid, peer,
+                    msg.optString("text", ""), kind, media, null,
+                    entities, false, 0, null, randomId, 0,
+                    (response, error) -> {
+                        if (error != null) {
+                            FlashBridge.err(cb, error.code, error.text);
+                            return;
+                        }
+                        if (response instanceof TLRPC.TL_updates) {
+                            TLRPC.TL_updates part =
+                                    (TLRPC.TL_updates) response;
+                            combined.updates.addAll(part.updates);
+                            combined.users.addAll(part.users);
+                            combined.chats.addAll(part.chats);
+                            combined.date = Math.max(combined.date,
+                                    part.date);
+                        }
+                        sendTemplates(chatUuid, peer, templates,
+                                randomIds, index + 1, combined, cb);
+                    });
         } catch (Exception e) {
             FlashBridge.err(cb, 500, "FLASH_ERROR");
         }
@@ -1105,7 +1130,9 @@ final class FlashBusiness {
                         new FlashBridge.ChatResolver() {
                     @Override public void onChat(String chatUuid,
                             TLRPC.Peer peer) {
-                        sendTemplates(chatUuid, chosen, 0, cb);
+                        sendTemplates(chatUuid, peer, chosen,
+                                req.random_id, 0,
+                                new TLRPC.TL_updates(), cb);
                     }
                     @Override public void onError() {
                         FlashBridge.err(cb, 400, "PEER_ID_INVALID");

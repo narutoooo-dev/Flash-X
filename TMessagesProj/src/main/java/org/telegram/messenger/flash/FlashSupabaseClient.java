@@ -760,9 +760,26 @@ public final class FlashSupabaseClient {
                 || code == 502 || code == 503 || code == 504) {
             return true;
         }
-        // PostgREST surfaces a statement timeout on a read RPC as
-        // 500; history reads are idempotent, so one bounded retry
-        // beats a stuck spinner. Writes keep the old classification.
+        // PostgREST surfaces a statement timeout / serialization
+        // failure as 500 (57014/40001), a gateway timeout as 408 and
+        // a dedup-index race as 409. Guard refusals raise plpgsql
+        // exceptions, which PostgREST maps to 400 -- never 500 -- so
+        // retrying 500/408/409 cannot mask a real refusal. The
+        // send-path RPCs are idempotent (send_message dedups on
+        // p_client_msg_id, create_direct_chat/bot_open_chat return
+        // the existing chat), and a rich/long payload is exactly
+        // what times out on a slow server: previously that first
+        // 500 turned the bubble red with no retry at all.
+        if ((code == 500 || code == 408 || code == 409)
+                && ("send_message".equals(label)
+                || "create_direct_chat".equals(label)
+                || "bot_open_chat".equals(label)
+                || (label != null && (label.startsWith("select:")
+                || label.startsWith("update:"))))) {
+            return true;
+        }
+        // History reads are idempotent too: one bounded retry beats
+        // a stuck spinner.
         return code == 500 && ("flash_chat_history".equals(label)
                 || "flash_history_page".equals(label)
                 || "flash_thread_history".equals(label));
@@ -992,6 +1009,17 @@ public final class FlashSupabaseClient {
                 : transientRetriesLeft == 5 ? 4000
                 : transientRetriesLeft == 4 ? 4000
                 : transientRetriesLeft == 3 ? 8000 : 15000;
+        if (label != null && (label.startsWith("select:")
+                || label.startsWith("update:"))) {
+            // Read/edit retries ride out a blip, not a session
+            // renewal: the send ladder's 8/15 s tail read as a hung
+            // edit/reply-resolve.
+            delayMs = transientRetriesLeft >= 3 ? 500 : 1500;
+        }
+        if (code == 429) {
+            // Rate limited: a 0.5 s retry just earns another 429.
+            delayMs = Math.max(delayMs, 4000);
+        }
         FileLog.e("FlashSupabaseClient " + label + " transient http="
                 + code + " " + truncateForLog(msg)
                 + "; retrying in " + delayMs + "ms");
@@ -1335,9 +1363,17 @@ public final class FlashSupabaseClient {
 
     /** PostgREST table query helper: GET /rest/v1/<table>?<query> */
     public void select(String table, String query, Callback<JSONArray> callback) {
+        // GET is idempotent. The messages selects on the send path
+        // (reply resolve, forward source rows, edit load) previously
+        // had NO transient retry: one blip red-failed the send/edit
+        // before send_message ever ran. Bounded to messages so
+        // background selects cannot storm a slow server.
+        boolean retryable = "messages".equals(table);
         requestArray("GET", FlashServerConfig.REST_URL + "/" + table + "?"
-                + safeProfilesQuery(table, query), null,
-                withDeadline("select:" + table, 30_000, callback));
+                + safeProfilesQuery(table, query), null, true,
+                withDeadline("select:" + table, 30_000, callback),
+                false, retryable ? 3 : 0,
+                retryable ? "select:" + table : null);
     }
 
     /** PostgREST insert; returns inserted rows. */
@@ -1350,9 +1386,18 @@ public final class FlashSupabaseClient {
 
     /** PostgREST update; returns updated rows. */
     public void update(String table, String query, JSONObject row, Callback<JSONArray> callback) {
+        // PATCH with the same body is idempotent (edit message,
+        // scheduled send-now/delete, poll attach). One transport
+        // blip previously red-failed the edit although re-sending
+        // the identical patch is safe. Bounded to messages/polls,
+        // the send-path tables; other updates keep exactly-once.
+        boolean retryable = "messages".equals(table)
+                || "polls".equals(table);
         requestArray("PATCH", FlashServerConfig.REST_URL + "/" + table + "?"
-                + safeProfilesQuery(table, query), row,
-                withDeadline("update:" + table, 30_000, callback));
+                + safeProfilesQuery(table, query), row, true,
+                withDeadline("update:" + table, 30_000, callback),
+                false, retryable ? 3 : 0,
+                retryable ? "update:" + table : null);
     }
 
     /** PostgREST delete; RLS decides what may actually be removed. */

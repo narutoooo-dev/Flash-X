@@ -927,11 +927,52 @@ final class FlashChats {
             // left the other album bubbles pending forever (no
             // updateMessageID mapping for their random_ids).
             final TLRPC.TL_updates combined = new TLRPC.TL_updates();
-            for (TLRPC.TL_inputSingleMedia single : req.multi_media) {
-                sendMedia(req.peer, single.media, single.message, req.reply_to,
-                        single.entities, req.silent, req.schedule_date, grouped,
-                        single.random_id, req.effect, req.invert_media, null,
-                        (response, error) -> {
+            // Upload every item first (parallel), then SEND in the
+            // original album order. Previously each item sent as
+            // soon as its own upload finished, so server seq order
+            // was upload-speed order: album items (and the caption
+            // item) arrived scrambled on every account. The per-chat
+            // send FIFO preserves call order once sends start.
+            final int albumSize = req.multi_media.size();
+            final JSONObject[] albumMedia = new JSONObject[albumSize];
+            final String[] albumKind = new String[albumSize];
+            final String[] albumChat = new String[1];
+            final TLRPC.Peer[] albumPeer = new TLRPC.Peer[1];
+            final int[] uploadsLeft = {albumSize};
+            final boolean[] albumPeerError = {false};
+            Runnable sendAlbumInOrder = () -> {
+                for (int i = 0; i < albumSize; i++) {
+                    TLRPC.TL_inputSingleMedia single =
+                            req.multi_media.get(i);
+                    if (albumMedia[i] == null) {
+                        // Upload/peer failure for this item: surface
+                        // it through the same aggregate accounting
+                        // as a send failure (retry re-uploads and
+                        // per-item random_id dedups sent rows).
+                        if (firstError[0] == null) {
+                            firstError[0] = new TLRPC.TL_error();
+                            firstError[0].code = 400;
+                            firstError[0].text = albumPeerError[0]
+                                    ? "PEER_ID_INVALID"
+                                    : "MEDIA_INVALID";
+                        }
+                        if (--remaining[0] == 0) {
+                            FlashBridge.err(cb, firstError[0].code,
+                                    firstError[0].text);
+                        }
+                        continue;
+                    }
+                    if (req.invert_media) {
+                        try {
+                            albumMedia[i].put("invert_media", true);
+                        } catch (Exception ignored) {}
+                    }
+                    FlashBridge.sendToChat(albumChat[0], albumPeer[0],
+                            single.message, albumKind[i], albumMedia[i],
+                            req.reply_to, single.entities, req.silent,
+                            req.schedule_date, grouped, single.random_id,
+                            req.effect,
+                            (response, error) -> {
                             if (error != null && firstError[0] == null) {
                                 // A failed album item must surface as
                                 // send error, not a fake combined success
@@ -949,18 +990,35 @@ final class FlashChats {
                                             part.date);
                                 }
                             }
-                            if (--remaining[0] == 0) {
-                                // Any failed item fails the album send:
-                                // ok() without its updateMessageID left
-                                // that bubble pending forever. Retry is
-                                // safe: per-item random_id dedups rows.
-                                if (firstError[0] != null) {
-                                    FlashBridge.err(cb,
-                                            firstError[0].code,
-                                            firstError[0].text);
-                                } else {
-                                    FlashBridge.ok(cb, combined);
+                                if (--remaining[0] == 0) {
+                                    // Any failed item fails the album
+                                    // send: ok() without its
+                                    // updateMessageID left that bubble
+                                    // pending forever. Retry is safe:
+                                    // per-item random_id dedups rows.
+                                    if (firstError[0] != null) {
+                                        FlashBridge.err(cb,
+                                                firstError[0].code,
+                                                firstError[0].text);
+                                    } else {
+                                        FlashBridge.ok(cb, combined);
+                                    }
                                 }
+                            });
+                }
+            };
+            for (int i = 0; i < albumSize; i++) {
+                final int index = i;
+                TLRPC.TL_inputSingleMedia single = req.multi_media.get(i);
+                uploadAlbumItem(req.peer, single.media,
+                        (chatId, peerTl, mediaJson, kind, peerError) -> {
+                            albumMedia[index] = mediaJson;
+                            albumKind[index] = kind;
+                            if (chatId != null) albumChat[0] = chatId;
+                            if (peerTl != null) albumPeer[0] = peerTl;
+                            if (peerError) albumPeerError[0] = true;
+                            if (--uploadsLeft[0] == 0) {
+                                sendAlbumInOrder.run();
                             }
                         });
             }
@@ -5003,7 +5061,12 @@ final class FlashChats {
             String uuid = FlashBridge.uuidForInt(id);
             if (uuid != null) ids.add(uuid);
         }
-        if (ids.isEmpty()) {
+        // Any unmapped id fails the whole forward BEFORE anything
+        // is sent: forwarding the mapped subset and acking success
+        // left the other pending bubbles clock/red forever with no
+        // updateMessageID, and a user retry duplicated the subset
+        // when its random_id list entry was missing.
+        if (ids.size() != req.id.size()) {
             FlashBridge.err(cb, 400, "MSG_ID_INVALID");
             return;
         }
@@ -5100,18 +5163,51 @@ final class FlashChats {
                                     String chatId, TLRPC.Peer peer,
                                     RequestDelegate cb) {
                                         {
+                                        // Send in the REQUESTED order:
+                                        // select id=in.(...) returns
+                                        // rows in storage order, so a
+                                        // forwarded album / multi-select
+                                        // arrived scrambled. The per-chat
+                                        // FIFO preserves this loop order.
+                                        java.util.List<JSONObject> orderedRows =
+                                                new ArrayList<>();
+                                        for (String wantedId : ids) {
+                                            for (int r = 0;
+                                                    r < rows.length(); r++) {
+                                                JSONObject candidate =
+                                                        rows.optJSONObject(r);
+                                                if (candidate != null
+                                                        && wantedId.equals(
+                                                                candidate
+                                                                        .optString(
+                                                                                "id"))) {
+                                                    orderedRows.add(
+                                                            candidate);
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if (orderedRows.size()
+                                                != ids.size()) {
+                                            FlashBridge.err(cb, 400,
+                                                    "MSG_ID_INVALID");
+                                            return;
+                                        }
                                         // Preserve album grouping when
                                         // forwarding several grouped items.
                                         java.util.Map<String, String> groupedMap =
                                                 new java.util.HashMap<>();
-                                        final int[] remaining = {rows.length()};
+                                        final int[] remaining =
+                                                {orderedRows.size()};
                                         final TLRPC.TL_updates combined =
                                                 new TLRPC.TL_updates();
                                         final TLRPC.TL_error[] firstError =
                                                 {null};
-                                        for (int i = 0; i < rows.length(); i++) {
+                                        for (int i = 0;
+                                                i < orderedRows.size();
+                                                i++) {
                                             JSONObject original =
-                                                    rows.optJSONObject(i);
+                                                    orderedRows.get(i);
                                             long forwardRandomId = 0;
                                             if (original != null
                                                     && req.random_id != null) {
@@ -5234,7 +5330,7 @@ final class FlashChats {
                                                     && !sourceGrouped.isEmpty()
                                                     && !"null".equals(
                                                             sourceGrouped)
-                                                    && rows.length() > 1) {
+                                                    && orderedRows.size() > 1) {
                                                 grouped = groupedMap.get(
                                                         sourceGrouped);
                                                 if (grouped == null) {
@@ -5251,8 +5347,16 @@ final class FlashChats {
                                             JSONArray storedEntities =
                                                     original.optJSONArray(
                                                             "entities");
+                                            // drop_media_captions empties
+                                            // the caption below; entities
+                                            // for a text message are kept
+                                            // (caption == text there).
+                                            boolean dropCaption =
+                                                    req.drop_media_captions
+                                                            && !"text".equals(
+                                                                    kind);
                                             if (storedEntities != null
-                                                    && !req.drop_media_captions) {
+                                                    && !dropCaption) {
                                                 entities = new ArrayList<>();
                                                 for (int j = 0;
                                                      j < storedEntities.length();
@@ -5265,12 +5369,10 @@ final class FlashChats {
                                                     }
                                                 }
                                             }
-                                            String caption =
-                                                    req.drop_media_captions
-                                                            && !"text".equals(kind)
-                                                            ? ""
-                                                            : original.optString(
-                                                                    "text", "");
+                                            String caption = dropCaption
+                                                    ? ""
+                                                    : original.optString(
+                                                            "text", "");
                                             TLRPC.InputReplyTo forwardReply =
                                                     req.reply_to;
                                             if (forwardReply == null
@@ -5337,6 +5439,32 @@ final class FlashChats {
                                                     });
                                         }
                                         }
+    }
+
+    private interface AlbumUploadCallback {
+        void onUploaded(String chatId, TLRPC.Peer peer, JSONObject media,
+                        String kind, boolean peerError);
+    }
+
+    /** Resolve + upload one album item without sending it, so the
+     *  album sender can start every send in original order. */
+    private static void uploadAlbumItem(TLRPC.InputPeer peer,
+                                        TLRPC.InputMedia media,
+                                        AlbumUploadCallback cb) {
+        FlashBridge.resolveChat(peer, new FlashBridge.ChatResolver() {
+            @Override public void onChat(String chatId, TLRPC.Peer peerTl) {
+                FlashBridge.uploadInputMedia(media, "media",
+                        chatId + "/" + FlashBridge.client().getUserId(),
+                        (mediaJson, kind) -> cb.onUploaded(chatId, peerTl,
+                                mediaJson, kind, false));
+            }
+            @Override public void onError() {
+                cb.onUploaded(null, null, null, null, true);
+            }
+            @Override public void onError(int code, String msg) {
+                cb.onUploaded(null, null, null, null, true);
+            }
+        });
     }
 
     private static void sendMedia(TLRPC.InputPeer peer, TLRPC.InputMedia media,
