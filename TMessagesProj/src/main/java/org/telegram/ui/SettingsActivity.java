@@ -850,6 +850,15 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(UItem.asCustomShadow(versionView));
     }
 
+    private String flashWebLanguage() {
+        try {
+            String language = LocaleController.getInstance().getCurrentLocale().getLanguage();
+            return "ar".equalsIgnoreCase(language) ? "ar" : "en";
+        } catch (Exception e) {
+            return LocaleController.isRTL ? "ar" : "en";
+        }
+    }
+
     private void presentSettingFragment(BaseFragment fragment) {
         if (AndroidUtilities.isTablet() && LaunchActivity.instance != null && LaunchActivity.instance.getRightActionBarLayout() != null) {
             final INavigationLayout layout = LaunchActivity.instance.getRightActionBarLayout();
@@ -957,10 +966,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 showDialog(AlertsCreator.createSupportAlert(this, resourceProvider));
                 break;
             case 18:
-                Browser.openUrl(getParentActivity(), LocaleController.getString(R.string.TelegramFaqUrl));
+                Browser.openUrl(getParentActivity(), "https://flash.deltadev.me/flashx/faq/?lang=" + flashWebLanguage());
                 break;
             case 19:
-                Browser.openUrl(getParentActivity(), LocaleController.getString(R.string.PrivacyPolicyUrl));
+                Browser.openUrl(getParentActivity(), "https://flash.deltadev.me/flashx/privacy/?lang=" + flashWebLanguage());
                 break;
 
             case 20:
@@ -1785,6 +1794,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         showDialog(builder.create());
     }
 }
+
 
 
 

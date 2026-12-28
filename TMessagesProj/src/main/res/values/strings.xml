@@ -2498,7 +2498,7 @@
     <string name="AddAccount">Add Account</string>
     <string name="SwitchAccountHint">"Long tap to switch accounts"</string>
     <string name="SelectAccount">Select Account</string>
-    <string name="TelegramFaqUrl">https://telegram.org/faq</string>
+    <string name="TelegramFaqUrl">https://flash.deltadev.me/flashx/faq/?lang=en</string>
     <string name="PrivacyPolicy">Privacy Policy</string>
     <string name="TermsOfService">Terms of Service</string>
     <string name="TermsOfServiceLogin">By signing up,\nyou agree to the *Terms of Service*.</string>
@@ -12219,6 +12219,7 @@
     <string name="LiquidGlassPreview">Liquid Glass</string>
     <string name="LiquidGlassInfo">Intensity %1$d%%. Applies to navigation, headers, composer, sheets and menus. Off restores the original appearance.</string>
 </resources>
+
 
 
 

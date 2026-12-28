@@ -236,7 +236,7 @@ public class Browser {
             final String name = flash.split("[/?#]")[0];
             return TextUtils.isEmpty(name) || name.startsWith("+")
                 || "contact".equals(name) || "joinchat".equals(name)
-                || "s".equals(name) ? null : name;
+                || "s".equals(name) || isFlashWebPath(flash) ? null : name;
         }
         if (link.startsWith("t.me/")) {
             return link.substring(5);
@@ -268,6 +268,20 @@ public class Browser {
             return null;
         }
         return rest.substring(slash + 1);
+    }
+
+    /** Reserved web pages on our domain (privacy/FAQ/help), never profile usernames. */
+    public static boolean isFlashWebPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        String clean = path.toLowerCase();
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        return clean.equals("flashx") || clean.startsWith("flashx/")
+            || clean.equals("privacy") || clean.startsWith("privacy/")
+            || clean.equals("faq") || clean.startsWith("faq/")
+            || clean.equals("flashteam/privacy") || clean.startsWith("flashteam/privacy/")
+            || clean.equals("flashteam/faq") || clean.startsWith("flashteam/faq/");
     }
 
     public static boolean urlMustNotHaveConfirmation(String url) {
@@ -885,6 +899,12 @@ public class Browser {
                     return true;
                 }
                 path = path.substring(1).toLowerCase();
+                if (isFlashLinkHost(host) && isFlashWebPath(path)) {
+                    if (forceBrowser != null) {
+                        forceBrowser[0] = true;
+                    }
+                    return false;
+                }
                 // iv / s/ are browser surfaces on t.me only; on our
                 // domain LaunchActivity handles s/ (channel preview)
                 // in-app like the original.
@@ -1077,6 +1097,7 @@ public class Browser {
     }
 
 }
+
 
 
 
