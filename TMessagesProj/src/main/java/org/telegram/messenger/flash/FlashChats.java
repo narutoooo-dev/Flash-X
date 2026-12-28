@@ -147,8 +147,19 @@ final class FlashChats {
         if (request instanceof TLRPC.TL_messages_editChatAbout) {
             TLRPC.TL_messages_editChatAbout req =
                     (TLRPC.TL_messages_editChatAbout) request;
-            FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
-                    editChat(chatId, patch("description", req.about), cb, true));
+            String about = req.about == null ? "" : req.about;
+            // Original ChatEditActivity description limit: 255.
+            if (about.codePointCount(0, about.length()) > 255) {
+                FlashBridge.err(cb, 400, "ABOUT_TOO_LONG");
+                return true;
+            }
+            FlashBridge.peerIds(req.peer, (authorId, chatId, peer) -> {
+                if (chatId == null) {
+                    FlashBridge.err(cb, 400, "PEER_ID_INVALID");
+                    return;
+                }
+                editChat(chatId, patch("description", about), cb, true);
+            });
             return true;
         }
         if (request instanceof TLRPC.TL_channels_editPhoto) {
@@ -1714,8 +1725,14 @@ final class FlashChats {
             TLRPC.ChatFull full = channelShape
                     ? new TLRPC.TL_channelFull() : new TLRPC.TL_chatFull();
             full.id = FlashBridge.longId(chat.optString("id"));
+            // Server column is description (no about column); it is
+            // authoritative including empty/null = cleared.
             String about = FlashBridge.cleanText(
-                    chat.optString("about", null));
+                    chat.optString("description", null));
+            if (about == null) {
+                about = FlashBridge.cleanText(
+                        chat.optString("about", null));
+            }
             full.about = about == null ? "" : about;
             // Real count: server _participants_count when present,
             // else the member rows; a failed member read preserves
@@ -1909,23 +1926,10 @@ final class FlashChats {
             full.ttl_period = chat.optInt("ttl_period", 0);
             full.slowmode_seconds = chat.optInt("slow_mode_seconds",
                     chat.optInt("slowmode_seconds", 0));
-            if (full.about.isEmpty()) {
-                // Server column is description; about is only a fallback.
-                String description = FlashBridge.cleanText(
-                        chat.optString("description", null));
-                full.about = description == null ? "" : description;
-            }
-            if (full.about.isEmpty() && !chat.has("description")) {
-                try {
-                    TLRPC.ChatFull cachedFull =
-                            org.telegram.messenger.MessagesController
-                                    .getInstance(FlashBridge.currentAccount())
-                                    .getChatFull(full.id);
-                    if (cachedFull != null && cachedFull.about != null) {
-                        full.about = cachedFull.about;
-                    }
-                } catch (Exception ignored) {}
-            }
+            // No cached-about resurrection: a cleared description
+            // (empty or null, stripped at parse) must stay cleared
+            // on reopen; the old fallback repainted the pre-clear
+            // text whenever description was null.
             full.about = FlashBridge.scamAbout(
                     chat.optBoolean("is_scam", false),
                     chat.optBoolean("is_fake", false), full.about);
@@ -3046,7 +3050,9 @@ final class FlashChats {
                 "CHANNEL_PRIVATE", "PEER_ID_INVALID",
                 "CHAT_FORWARDS_RESTRICTED", "PREMIUM_ACCOUNT_REQUIRED",
                 "MSG_ID_INVALID", "PERM_EXCEPTIONS_DISABLED",
-                "USER_ADMIN_INVALID", "UNTIL_DATE_INVALID"};
+                "USER_ADMIN_INVALID", "UNTIL_DATE_INVALID",
+                "ABOUT_TOO_LONG", "CHAT_TITLE_INVALID",
+                "ACCOUNT_FROZEN"};
         for (String text : known) {
             if (m.contains(text)) {
                 FlashBridge.err(cb, 403, text);
@@ -3300,6 +3306,15 @@ final class FlashChats {
         // blank overwrite (server v58 guard is the second line).
         // Description/avatar/username blank stays an explicit clear
         // from the original edit screen; title can never be blank.
+        if (patch != null && patch.has("description")) {
+            String description = patch.optString("description", "");
+            if (description != null
+                    && description.codePointCount(
+                            0, description.length()) > 255) {
+                FlashBridge.err(cb, 400, "ABOUT_TOO_LONG");
+                return;
+            }
+        }
         if (patch != null && patch.has("title")) {
             String title = FlashBridge.cleanText(
                     patch.optString("title", null));
@@ -3325,6 +3340,19 @@ final class FlashChats {
                                 FlashBridge.err(cb, 403,
                                         "CHAT_ADMIN_REQUIRED");
                                 return;
+                            }
+                            // Description save/clear: repaint the
+                            // cached original ChatFull from the
+                            // server-returned row so profile/edit
+                            // reopen shows exactly what persisted.
+                            if (patch != null
+                                    && patch.has("description")) {
+                                FlashBridge.applyChatAbout(
+                                        FlashBridge.longId(chatId),
+                                        FlashBridge.cleanText(
+                                                chat.optString(
+                                                        "description",
+                                                        null)));
                             }
                             if (boolResult) {
                                 FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
@@ -8427,6 +8455,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

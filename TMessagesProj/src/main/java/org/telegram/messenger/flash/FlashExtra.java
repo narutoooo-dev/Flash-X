@@ -2004,9 +2004,17 @@ final class FlashExtra {
                 args.put("p_name", req.name.trim());
             }
             if ((req.flags & 1) != 0 && req.about != null) {
+                if (req.about.length() > 120) {
+                    FlashBridge.err(cb, 400, "ABOUT_TOO_LONG");
+                    return;
+                }
                 args.put("p_about", req.about);
             }
             if ((req.flags & 2) != 0 && req.description != null) {
+                if (req.description.length() > 512) {
+                    FlashBridge.err(cb, 400, "ABOUT_TOO_LONG");
+                    return;
+                }
                 args.put("p_description", req.description);
             }
             editBotProfile(args, cb, true);
@@ -2039,8 +2047,20 @@ final class FlashExtra {
                     }
                     @Override public void onError(int code, String msg) {
                         String m = msg == null ? "" : msg;
-                        FlashBridge.err(cb, 403, m.contains("owner_only")
-                                ? "BOT_EDIT_FORBIDDEN" : "FLASH_ERROR");
+                        if (m.contains("owner_only")) {
+                            FlashBridge.err(cb, 403,
+                                    "BOT_EDIT_FORBIDDEN");
+                        } else if (m.contains("bad_name")
+                                || m.contains("about_too_long")
+                                || m.contains("description_too_long")) {
+                            FlashBridge.err(cb, 400,
+                                    "ABOUT_TOO_LONG");
+                        } else if (code == 401 || code == 403) {
+                            FlashBridge.err(cb, 401,
+                                    "AUTH_KEY_UNREGISTERED");
+                        } else {
+                            FlashBridge.err(cb, 500, "FLASH_ERROR");
+                        }
                     }
                 });
     }
@@ -2229,36 +2249,118 @@ final class FlashExtra {
         if (me == null) { FlashBridge.err(cb, 401, "AUTH_KEY_UNREGISTERED"); return; }
         try {
             JSONObject patch = new JSONObject();
+            // Original TL flags: 1 first_name, 2 last_name, 4 about.
+            // Only flagged fields change: an unflagged field in the
+            // request object is absent, never an implicit clear,
+            // and a flagged empty about is the explicit bio clear.
+            boolean hasFirst = (req.flags & 1) != 0;
+            boolean hasLast = (req.flags & 2) != 0;
+            boolean hasAbout = (req.flags & 4) != 0;
             String first = req.first_name == null ? "" : req.first_name.trim();
             String last = req.last_name == null ? "" : req.last_name.trim();
-            // Blank first name from a poisoned edit screen must never
-            // overwrite the set name (v58 server guard is second).
-            if (first.isEmpty() && !last.isEmpty()) {
+            if (hasFirst && first.isEmpty()) {
                 FlashBridge.err(cb, 400, "FIRSTNAME_INVALID");
                 return;
             }
-            if (!first.isEmpty()) {
+            if (hasFirst || hasLast) {
+                // Name edit needs both parts for display_name; the
+                // original UserInfo screen always sends both, a
+                // partial caller keeps the stored other part.
+                JSONObject self = FlashBridge.selfProfile();
+                if (!hasFirst && self != null) {
+                    first = self.optString("first_name", "").trim();
+                }
+                if (!hasLast && self != null) {
+                    last = self.optString("last_name", "").trim();
+                }
+                if (first.isEmpty()) {
+                    FlashBridge.err(cb, 400, "FIRSTNAME_INVALID");
+                    return;
+                }
                 patch.put("first_name", first)
                      .put("last_name", last)
                      .put("display_name", (first + " " + last).trim());
             }
-            if (req.about != null) patch.put("bio", req.about);
+            if (hasAbout) {
+                String about = req.about == null ? "" : req.about;
+                // Original limit: 70 free / 140 Premium (server
+                // guard_bio_limit + app_limits bio_chars agree).
+                JSONObject self = FlashBridge.selfProfile();
+                boolean premium = self != null
+                        && (self.optBoolean("is_premium", false)
+                            || "owner".equals(
+                                    self.optString("role", "")));
+                if (about.codePointCount(0, about.length())
+                        > (premium ? 140 : 70)) {
+                    FlashBridge.err(cb, 400, "ABOUT_TOO_LONG");
+                    return;
+                }
+                patch.put("bio", about);
+            }
             if (patch.length() == 0) {
-                FlashBridge.ok(cb, new TLRPC.TL_userEmpty());
+                // Nothing flagged: answer the real self user, never
+                // TL_userEmpty (ChangeBioActivity casts to User).
+                JSONObject self = FlashBridge.selfProfile();
+                if (self != null) {
+                    FlashBridge.ok(cb, FlashBridge.toUser(self, true));
+                } else {
+                    FlashBridge.ensureSelfProfile(() -> {
+                        JSONObject fresh = FlashBridge.selfProfile();
+                        if (fresh != null) {
+                            FlashBridge.ok(cb,
+                                    FlashBridge.toUser(fresh, true));
+                        } else {
+                            FlashBridge.err(cb, 401,
+                                    "AUTH_KEY_UNREGISTERED");
+                        }
+                    });
+                }
                 return;
             }
+            final boolean aboutChanged = hasAbout;
+            final String savedAbout = hasAbout
+                    ? (req.about == null ? "" : req.about) : null;
             FlashBridge.client().update("profiles", "id=eq." + me, patch,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             JSONObject profile = rows.length() > 0
                                     ? rows.optJSONObject(0) : null;
-                            if (profile != null) FlashBridge.rememberViewerRole(profile);
-                            FlashBridge.ok(cb, profile == null
-                                    ? new TLRPC.TL_userEmpty()
-                                    : FlashBridge.toUser(profile, true));
+                            if (profile == null) {
+                                // Zero rows = RLS/session refusal,
+                                // never a fake success the original
+                                // screen would paint then lose.
+                                FlashBridge.err(cb, 403,
+                                        "USER_NOT_PARTICIPANT");
+                                return;
+                            }
+                            FlashBridge.rememberViewerRole(profile);
+                            TLRPC.TL_user user =
+                                    FlashBridge.toUser(profile, true);
+                            if (aboutChanged) {
+                                FlashBridge.applyUserAbout(user.id,
+                                        profile.optString("bio",
+                                                savedAbout), null);
+                            }
+                            FlashBridge.ok(cb, user);
                         }
                         @Override public void onError(int code, String msg) {
-                            FlashBridge.err(cb, 400, "FIRSTNAME_INVALID");
+                            String m = msg == null ? "" : msg;
+                            if (m.contains("bio_too_long")) {
+                                FlashBridge.err(cb, 400,
+                                        "ABOUT_TOO_LONG");
+                            } else if (m.contains("account_frozen")) {
+                                FlashBridge.err(cb, 403,
+                                        "ACCOUNT_FROZEN");
+                            } else if (m.contains("FIRSTNAME_INVALID")) {
+                                FlashBridge.err(cb, 400,
+                                        "FIRSTNAME_INVALID");
+                            } else if (code == 401 || code == 403) {
+                                FlashBridge.err(cb, 401,
+                                        "AUTH_KEY_UNREGISTERED");
+                            } else {
+                                FlashBridge.err(cb, 500,
+                                        "FLASH_ERROR");
+                            }
                         }
                     });
         } catch (Exception e) {
@@ -4074,6 +4176,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

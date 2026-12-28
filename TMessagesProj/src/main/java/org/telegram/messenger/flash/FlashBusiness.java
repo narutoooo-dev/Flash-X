@@ -82,9 +82,24 @@ final class FlashBusiness {
                         @Override public void onError(int c, String m) {
                             org.telegram.messenger.FileLog.e(
                                     "savePublic " + key + " " + c + " " + m);
-                            FlashBridge.err(cb, c == 401 ? 401 : 500,
-                                    c == 401 ? "AUTH_KEY_UNREGISTERED"
-                                            : "FLASH_ERROR");
+                            String msg = m == null ? "" : m;
+                            if (msg.contains("PREMIUM_REQUIRED")) {
+                                FlashBridge.err(cb, 403,
+                                        "PREMIUM_ACCOUNT_REQUIRED");
+                            } else if (msg.contains("ABOUT_TOO_LONG")
+                                    || msg.contains("intro_too_long")) {
+                                FlashBridge.err(cb, 400,
+                                        "ABOUT_TOO_LONG");
+                            } else if (msg.contains("account_frozen")) {
+                                FlashBridge.err(cb, 403,
+                                        "ACCOUNT_FROZEN");
+                            } else {
+                                FlashBridge.err(cb,
+                                        c == 401 ? 401 : 500,
+                                        c == 401
+                                                ? "AUTH_KEY_UNREGISTERED"
+                                                : "FLASH_ERROR");
+                            }
                         }
                     });
         } catch (Exception e) {
@@ -2537,6 +2552,7 @@ final class FlashBusiness {
         return lang;
     }
 }
+
 
 
 

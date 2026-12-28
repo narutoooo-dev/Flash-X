@@ -2220,6 +2220,38 @@ public final class FlashBridge {
                             ? "" : users.get(0).last_name;
                     updates.updates.add(update);
                     pushUpdates(updates);
+                    // Bio edited on the other account: User object
+                    // carries no about; repaint cached UserFull
+                    // from the SCRUBBED read (raw realtime row
+                    // would leak a privacy-hidden bio).
+                    if (record.has("bio") || record.isNull("bio")) {
+                        final long bioUserId = users.get(0).id;
+                        final String bioUuid =
+                                record.optString("id", "");
+                        try {
+                            client().rpc("flash_profiles_for",
+                                    new JSONObject().put("p_ids",
+                                            new JSONArray()
+                                                    .put(bioUuid)),
+                                    new FlashSupabaseClient
+                                            .Callback<JSONArray>() {
+                                @Override public void onSuccess(
+                                        JSONArray rows) {
+                                    JSONObject row = rows.length() > 0
+                                            ? rows.optJSONObject(0)
+                                            : null;
+                                    if (row != null) {
+                                        applyUserAbout(bioUserId,
+                                                row.optString(
+                                                        "bio", ""),
+                                                null);
+                                    }
+                                }
+                                @Override public void onError(
+                                        int c, String m) {}
+                            });
+                        } catch (Exception ignored) {}
+                    }
                 });
             } else if (("chats".equals(table) || "profiles".equals(table)
                     || "bots".equals(table)
@@ -2251,6 +2283,11 @@ public final class FlashBridge {
                 updates.updates.add(statusUpdate);
                 if (user.self) rememberViewerRole(record);
                 pushUpdates(updates);
+                if (record.has("bio") || record.isNull("bio")) {
+                    applyUserAbout(user.id,
+                            cleanText(record.optString("bio", null)),
+                            null);
+                }
             } else if ("bots".equals(table) && record != null) {
                 // BotFather (and any bot) profile edits reach a second
                 // account live: name/photo/username/verified refresh in
@@ -2272,6 +2309,12 @@ public final class FlashBridge {
                     update.last_name = "";
                     updates.updates.add(update);
                     pushUpdates(updates);
+                    applyUserAbout(user.id,
+                            cleanText(record.optString(
+                                    "about_text", null)) != null
+                                    ? record.optString("about_text", "")
+                                    : record.optString("description", ""),
+                            record.optString("description", ""));
                     loadDialogs(null);
                 });
             } else if (("user_presence".equals(table)
@@ -2466,6 +2509,16 @@ public final class FlashBridge {
                 TLRPC.TL_updates updates = new TLRPC.TL_updates();
                 TLRPC.Chat chat = toChat(record, 0);
                 updates.chats.add(chat);
+                // Description edited by another admin/device (or
+                // cleared): the Chat object carries no about, so
+                // without this the open profile/edit kept the old
+                // description until a full reload.
+                if (record.has("description")
+                        || record.isNull("description")) {
+                    applyChatAbout(chat.id,
+                            cleanText(record.optString(
+                                    "description", null)));
+                }
                 String type = record.optString("type", "group");
                 if ("direct".equals(type)) {
                     // Disable Sharing flipped on the other side/device:
@@ -6094,6 +6147,11 @@ public final class FlashBridge {
         update.last_name = "";
         updates.updates.add(update);
         pushUpdates(updates);
+        String botAbout = cleanText(bot.optString("about_text", null));
+        applyUserAbout(user.id,
+                botAbout != null ? botAbout
+                        : bot.optString("description", ""),
+                bot.optString("description", ""));
         loadDialogs(null);
     }
 
@@ -6548,6 +6606,7 @@ public final class FlashBridge {
         result.admin_rights.anonymous =
                 chat.optBoolean("_my_anonymous", false)
                 || (viewerAdmin != null && viewerAdmin.optBoolean("anonymous", false));
+        syncAdminRightsFlags(result.admin_rights);
         result.banned_rights = bannedRightsFromJson(
                 chat.optJSONObject("_banned_rights"));
         if ("banned".equals(viewerRole)) {
@@ -6810,6 +6869,122 @@ public final class FlashBridge {
         } catch (Exception ignored) {}
     }
 
+    // Original screens key editability off rights.flags as well as
+    // the booleans (ChatObject.hasAdminRights: creator ||
+    // admin_rights.flags != 0). Rights built here never set flags,
+    // so a non-owner channel/community admin lost the original
+    // edit pencil (and with it description editing) until a DB
+    // round-trip recomputed flags. Keep flags in sync at build.
+    static void syncAdminRightsFlags(TLRPC.TL_chatAdminRights r) {
+        if (r == null) return;
+        r.flags = (r.change_info ? 1 : 0)
+                | (r.post_messages ? 1 << 1 : 0)
+                | (r.edit_messages ? 1 << 2 : 0)
+                | (r.delete_messages ? 1 << 3 : 0)
+                | (r.ban_users ? 1 << 4 : 0)
+                | (r.invite_users ? 1 << 5 : 0)
+                | (r.pin_messages ? 1 << 6 : 0)
+                | (r.add_admins ? 1 << 7 : 0)
+                | (r.anonymous ? 1 << 8 : 0)
+                | (r.manage_call ? 1 << 9 : 0)
+                | (r.other ? 1 << 10 : 0)
+                | (r.manage_topics ? 1 << 11 : 0)
+                | (r.post_stories ? 1 << 12 : 0)
+                | (r.edit_stories ? 1 << 13 : 0)
+                | (r.delete_stories ? 1 << 14 : 0)
+                | (r.manage_direct_messages ? 1 << 15 : 0)
+                | (r.manage_linked_peers ? 1 << 16 : 0);
+    }
+
+    static void syncBannedRightsFlags(TLRPC.TL_chatBannedRights r) {
+        if (r == null) return;
+        r.flags = (r.view_messages ? 1 : 0)
+                | (r.send_messages ? 1 << 1 : 0)
+                | (r.send_media ? 1 << 2 : 0)
+                | (r.send_stickers ? 1 << 3 : 0)
+                | (r.send_gifs ? 1 << 4 : 0)
+                | (r.send_games ? 1 << 5 : 0)
+                | (r.send_inline ? 1 << 6 : 0)
+                | (r.embed_links ? 1 << 7 : 0)
+                | (r.send_polls ? 1 << 8 : 0)
+                | (r.change_info ? 1 << 9 : 0)
+                | (r.invite_users ? 1 << 10 : 0)
+                | (r.pin_messages ? 1 << 11 : 0)
+                | (r.manage_topics ? 1 << 12 : 0)
+                | (r.send_photos ? 1 << 13 : 0)
+                | (r.send_videos ? 1 << 14 : 0)
+                | (r.send_roundvideos ? 1 << 15 : 0)
+                | (r.send_audios ? 1 << 16 : 0)
+                | (r.send_voices ? 1 << 17 : 0)
+                | (r.send_docs ? 1 << 18 : 0)
+                | (r.send_plain ? 1 << 19 : 0)
+                | (r.edit_rank ? 1 << 20 : 0)
+                | (r.send_reactions ? 1 << 21 : 0)
+                | (r.manage_linked_peers ? 1 << 22 : 0);
+    }
+
+    /** Description/bio just saved (own edit or realtime): repaint
+     *  the cached original ChatFull in place and notify, so an open
+     *  profile/edit screen and the next reopen show the saved text
+     *  (empty = cleared) instead of the pre-edit copy. */
+    static void applyChatAbout(long chatLongId, String about) {
+        String value = about == null || "null".equals(about) ? "" : about;
+        AndroidUtilitiesRun(() -> {
+            try {
+                org.telegram.messenger.MessagesController mc =
+                        org.telegram.messenger.MessagesController
+                                .getInstance(currentAccount());
+                TLRPC.ChatFull full = mc.getChatFull(chatLongId);
+                if (full != null) {
+                    full.about = value;
+                    org.telegram.messenger.NotificationCenter
+                            .getInstance(currentAccount())
+                            .postNotificationName(
+                                    org.telegram.messenger
+                                            .NotificationCenter
+                                            .chatInfoDidLoad,
+                                    full, 0, false, false);
+                }
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+                FileLog.e(e);
+            }
+        });
+    }
+
+    /** Same for a user/bot bio: cached UserFull.about (+ bot_info
+     *  description for bots) and the original userInfoDidLoad. */
+    static void applyUserAbout(long userLongId, String about,
+                               String botDescription) {
+        String value = about == null || "null".equals(about) ? "" : about;
+        AndroidUtilitiesRun(() -> {
+            try {
+                org.telegram.messenger.MessagesController mc =
+                        org.telegram.messenger.MessagesController
+                                .getInstance(currentAccount());
+                TLRPC.UserFull full = mc.getUserFull(userLongId);
+                if (full != null) {
+                    full.about = value;
+                    if (value.isEmpty()) full.flags &= ~(1 << 1);
+                    else full.flags |= 1 << 1;
+                    if (botDescription != null && full.bot_info != null) {
+                        full.bot_info.description = botDescription;
+                    }
+                    org.telegram.messenger.NotificationCenter
+                            .getInstance(currentAccount())
+                            .postNotificationName(
+                                    org.telegram.messenger
+                                            .NotificationCenter
+                                            .userInfoDidLoad,
+                                    userLongId, full);
+                }
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+                FileLog.e(e);
+            }
+        });
+    }
+
     static TLRPC.TL_chatAdminRights adminRights(boolean all) {
         TLRPC.TL_chatAdminRights rights = new TLRPC.TL_chatAdminRights();
         rights.change_info = all;
@@ -6829,6 +7004,7 @@ public final class FlashBridge {
         rights.delete_stories = all;
         rights.manage_direct_messages = all;
         rights.manage_linked_peers = all;
+        syncAdminRightsFlags(rights);
         return rights;
     }
 
@@ -6854,6 +7030,7 @@ public final class FlashBridge {
                 json.optBoolean("manage_direct_messages", false);
         rights.manage_linked_peers =
                 json.optBoolean("manage_linked_peers", false);
+        syncAdminRightsFlags(rights);
         return rights;
     }
 
@@ -6880,6 +7057,7 @@ public final class FlashBridge {
         rights.send_docs = banned;
         rights.send_plain = banned;
         rights.until_date = banned ? Integer.MAX_VALUE : 0;
+        syncBannedRightsFlags(rights);
         return rights;
     }
 
@@ -6929,6 +7107,7 @@ public final class FlashBridge {
         if (json.optBoolean("_exception", false)) {
             rights.until_date = (int) json.optLong("_until", 0);
         }
+        syncBannedRightsFlags(rights);
         return rights;
     }
 
