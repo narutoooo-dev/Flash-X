@@ -5,7 +5,11 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.content.Context;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.widget.FrameLayout;
@@ -100,6 +104,34 @@ public class FlashAnnouncementCell extends FrameLayout {
         });
     }
 
+    /** Admin text may carry **bold** / *italic* / [label](url):
+     *  render formatted, never raw markdown in the banner. */
+    static CharSequence markdown(String raw) {
+        if (raw == null) return "";
+        String text = raw.replaceAll("\\[([^\\]]+)\\]\\([^)]+\\)", "$1");
+        SpannableStringBuilder out = new SpannableStringBuilder();
+        int i = 0;
+        while (i < text.length()) {
+            boolean bold = text.startsWith("**", i);
+            boolean italic = !bold && text.charAt(i) == '*';
+            if (bold || italic) {
+                String mark = bold ? "**" : "*";
+                int end = text.indexOf(mark, i + mark.length());
+                if (end > i + mark.length()) {
+                    int start = out.length();
+                    out.append(text.substring(i + mark.length(), end));
+                    out.setSpan(new StyleSpan(bold ? Typeface.BOLD : Typeface.ITALIC),
+                            start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    i = end + mark.length();
+                    continue;
+                }
+            }
+            out.append(text.charAt(i));
+            i++;
+        }
+        return out;
+    }
+
     public void setDelegate(Delegate delegate) {
         this.delegate = delegate;
     }
@@ -107,8 +139,8 @@ public class FlashAnnouncementCell extends FrameLayout {
     public void setBanner(JSONObject banner) {
         this.banner = banner;
         if (banner == null) return;
-        titleView.setText(banner.optString("title", ""));
-        bodyView.setText(banner.optString("body", ""));
+        titleView.setText(markdown(banner.optString("title", "")));
+        bodyView.setText(markdown(banner.optString("body", "")));
         closeView.setVisibility(banner.optBoolean("dismissible", true)
                 ? VISIBLE : GONE);
         AvatarDrawable drawable = new AvatarDrawable();
@@ -119,3 +151,4 @@ public class FlashAnnouncementCell extends FrameLayout {
         avatarView.setImageDrawable(drawable);
     }
 }
+

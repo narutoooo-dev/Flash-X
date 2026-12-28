@@ -767,7 +767,7 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         box.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        box.setPadding(0, AndroidUtilities.dp(14), 0, AndroidUtilities.dp(14));
+        box.setPadding(0, AndroidUtilities.dp(18), 0, AndroidUtilities.dp(14));
 
         BackupImageView avatar = new BackupImageView(this);
         avatar.setRoundRadius(AndroidUtilities.dp(43));
@@ -5062,14 +5062,20 @@ public class MainActivity extends Activity {
         }
         TextDetailSettingsCell cell = new TextDetailSettingsCell(this);
         cell.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        cell.setTextAndValue(title.isEmpty() ? "عنوان الإعلان" : title,
-                body.isEmpty() ? "نص الإعلان" : body, false);
+        cell.setTextAndValue(title.isEmpty() ? "عنوان الإعلان" : stripMarkdown(title),
+                body.isEmpty() ? "نص الإعلان" : stripMarkdown(body), false);
         addTo(box, cell);
         ChatActionCell banner = new ChatActionCell(this);
         banner.setCustomText("إعلان رسمي من إدارة Flash X");
         box.addView(banner, LayoutHelper.createLinear(
                 LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 8, 16, 12));
         return box;
+    }
+
+    private String stripMarkdown(String text) {
+        return text == null ? "" : text
+                .replaceAll("\\[([^\\]]+)\\]\\([^)]+\\)", "$1")
+                .replace("**", "").replace("*", "").trim();
     }
 
     private void showAnnounce() {
@@ -5295,9 +5301,16 @@ public class MainActivity extends Activity {
                         String kindLabel = a.optString("target_kind", "none");
                         for (int k = 0; k < kinds.length; k++)
                             if (kinds[k].equals(kindLabel)) kindLabel = kindLabels[k];
+                        String targetUser = a.optString("target_username", "");
+                        String targetLabel = kindLabel
+                                + (!targetUser.isEmpty() && !"null".equals(targetUser)
+                                        ? " @" + targetUser
+                                        : (!a.optString("target_url", "").isEmpty()
+                                                && !"null".equals(a.optString("target_url", ""))
+                                                ? " " + a.optString("target_url") : ""));
                         row(cleanTitle,
                                 (a.optBoolean("enabled", true) ? "مفعّل" : "موقوف")
-                                        + " | " + kindLabel
+                                        + " | الهدف: " + targetLabel
                                         + " | مشاهدات " + a.optLong("views_count")
                                         + " | نقرات " + a.optLong("clicks_count"),
                                 i < rows.length() - 1,
@@ -8182,6 +8195,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 
