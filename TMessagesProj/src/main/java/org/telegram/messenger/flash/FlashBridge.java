@@ -5158,6 +5158,35 @@ public final class FlashBridge {
                 deletePollAnswer((TLRPC.TL_messages_deletePollAnswer) object, cb);
             } else if (object instanceof TLRPC.TL_messages_getPollResults) {
                 pollResults((TLRPC.TL_messages_getPollResults) object, cb);
+            } else if (object instanceof TL_iv.getRichMessage) {
+                // Full rich body read (original Show More): our rows
+                // always store the whole payload, so answer from the
+                // stored row; unhandled it fell to FLASH_UNSUPPORTED
+                // and the spinner died with nothing expanded.
+                TL_iv.getRichMessage req = (TL_iv.getRichMessage) object;
+                String messageUuid = uuidForInt(req.id);
+                if (messageUuid == null) {
+                    err(cb, 400, "MESSAGE_ID_INVALID");
+                } else {
+                    resolveChat(req.peer, new ChatResolver() {
+                        @Override public void onChat(String chatUuid,
+                                TLRPC.Peer peer) {
+                            loadMessageRow(messageUuid, row -> {
+                                if (row == null) {
+                                    err(cb, 400, "MESSAGE_ID_INVALID");
+                                    return;
+                                }
+                                TLRPC.TL_messages_messages res =
+                                        new TLRPC.TL_messages_messages();
+                                res.messages.add(toMessage(row, peer));
+                                ok(cb, res);
+                            });
+                        }
+                        @Override public void onError() {
+                            err(cb, 400, "PEER_ID_INVALID");
+                        }
+                    });
+                }
             } else if (object instanceof TLRPC.TL_messages_getPollVotes) {
                 pollVotes((TLRPC.TL_messages_getPollVotes) object, cb);
             } else if (object instanceof TLRPC.TL_messages_sendScheduledMessages) {
@@ -16631,6 +16660,25 @@ public final class FlashBridge {
         }
     }
 
+    /** Storage media json from a Flash file_reference, or null. */
+    private static JSONObject mediaFromReference(byte[] reference) {
+        String[] parsed = FlashFiles.parseReference(reference);
+        if (parsed == null) return null;
+        try {
+            return new JSONObject()
+                    .put("bucket", parsed[0])
+                    .put("path", parsed[1])
+                    .put("mime", parsed[2])
+                    .put("size_bytes", Long.parseLong(parsed[3]))
+                    .put("width", Integer.parseInt(parsed[4]))
+                    .put("height", Integer.parseInt(parsed[5]))
+                    .put("duration_ms", Long.parseLong(parsed[6]))
+                    .put("file_name", parsed[7]);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     static TL_iv.RichMessage richFromJson(JSONObject rich) {
         if (rich == null) return null;
         SerializedData data = base64ToTl(rich.optString("tl", null));
@@ -16652,10 +16700,22 @@ public final class FlashBridge {
             // Input photo/document references become the photo/
             // document objects the original rich layout looks up by
             // id in blocks (pageBlockPhoto.photo_id etc.).
+            // Inline media: the upload answer's file_reference is
+            // the Flash storage reference (bucket/path/mime/size/
+            // dims), so rebuild the full photo/document (sizes +
+            // file location) the original rich layout loads from.
+            // The old id-only conversion rendered blank inline
+            // images/videos on every other account. The block
+            // references the INPUT id, so keep it.
             if (input.photos != null) {
                 for (TLRPC.InputPhoto photo : input.photos) {
                     if (photo == null) continue;
-                    TLRPC.TL_photo converted = new TLRPC.TL_photo();
+                    TLRPC.TL_photo converted =
+                            FlashFiles.photo(mediaFromReference(
+                                    photo.file_reference));
+                    if (converted == null) {
+                        converted = new TLRPC.TL_photo();
+                    }
                     converted.id = photo.id;
                     converted.access_hash = photo.access_hash;
                     converted.file_reference = photo.file_reference;
@@ -16667,13 +16727,16 @@ public final class FlashBridge {
             if (input.documents != null) {
                 for (TLRPC.InputDocument document : input.documents) {
                     if (document == null) continue;
-                    TLRPC.TL_document converted =
-                            new TLRPC.TL_document();
+                    TLRPC.TL_document converted = FlashFiles.document(
+                            mediaFromReference(document.file_reference));
+                    if (converted == null) {
+                        converted = new TLRPC.TL_document();
+                        converted.mime_type = "";
+                        converted.file_name = "";
+                    }
                     converted.id = document.id;
                     converted.access_hash = document.access_hash;
                     converted.file_reference = document.file_reference;
-                    converted.mime_type = "";
-                    converted.file_name = "";
                     result.documents.add(converted);
                 }
             }
@@ -16801,6 +16864,20 @@ public final class FlashBridge {
                                 boolean noWebpage, boolean invertMedia,
                                 TL_iv.TL_inputRichMessage richMessage,
                                 RequestDelegate cb) {
+        // Long post pre-check (plain >4096 or rich flat >4096):
+        // free writer gets a distinct code instead of a generic red
+        // bubble; the pending bubble/draft stays for retry after
+        // subscribing. Server trigger re-checks everything.
+        String longPostError = FlashLongPost.guard(
+                richMessage != null
+                        ? richFlatText(richMessage).length()
+                        : (text == null ? 0 : text.length()),
+                viewerIsPremium());
+        if (longPostError != null) {
+            err(cb, "MESSAGE_TOO_LONG".equals(longPostError) ? 400 : 403,
+                    longPostError);
+            return;
+        }
         resolveChat(input, new ChatResolver() {
             @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
                 JSONObject media = new JSONObject();
@@ -17284,6 +17361,13 @@ public final class FlashBridge {
                 JSONObject forward = mediaJson.optJSONObject("forward");
                 String fromMessage = forward == null ? null : cleanText(
                         forward.optString("from_message", null));
+                if (fromMessage == null) {
+                    // Drop-author forward: no header, but the source
+                    // marker keeps the server long-post forward
+                    // exemption (free share) without naming anyone.
+                    fromMessage = cleanText(mediaJson.optString(
+                            "forward_source", null));
+                }
                 String fromChat = forward == null ? null : cleanText(
                         forward.optString("from_chat", null));
                 args.put("p_forward_from_message", fromMessage == null
@@ -17610,6 +17694,16 @@ public final class FlashBridge {
                                 err(cb, 403, "USER_BANNED_IN_CHANNEL");
                             } else if (m.contains("user_restricted")) {
                                 err(cb, 403, "USER_RESTRICTED");
+                            } else if (m.contains(
+                                    "long_post_premium_required")) {
+                                // كتابة المنشورات الطويلة متاحة
+                                // للمشتركين المميزين (server guard).
+                                err(cb, 403,
+                                        "LONG_POST_PREMIUM_REQUIRED");
+                            } else if (m.contains("long_post_too_long")
+                                    || m.contains(
+                                            "long_post_payload_too_large")) {
+                                err(cb, 400, "MESSAGE_TOO_LONG");
                             } else if (m.contains("caption_too_long")) {
                                 err(cb, 400, "MEDIA_CAPTION_TOO_LONG");
                             } else if (m.contains("MEDIA_TOO_LARGE")) {
@@ -18502,6 +18596,22 @@ public final class FlashBridge {
             err(cb, 400, "MESSAGE_EDIT_FORBIDDEN");
             return;
         }
+        // Long post edit gate mirrors the server: editing a long
+        // post (or growing one past 4096) needs the same access as
+        // writing it; an unchanged-text update stays allowed.
+        int editLength = req.rich_message != null
+                ? richFlatText(req.rich_message).length()
+                : (req.message == null ? 0 : req.message.length());
+        boolean unchanged = req.rich_message == null
+                && req.message != null
+                && req.message.equals(row.optString("text", ""));
+        String editError = unchanged ? null
+                : FlashLongPost.guard(editLength, viewerIsPremium());
+        if (editError != null) {
+            err(cb, "MESSAGE_TOO_LONG".equals(editError) ? 400 : 403,
+                    editError);
+            return;
+        }
         try {
             JSONObject patch = new JSONObject();
             boolean hasMessage = (req.flags & (1 << 11)) != 0
@@ -18622,7 +18732,18 @@ public final class FlashBridge {
                             editUpdates(fresh, peer, cb);
                         }
                         @Override public void onError(int code, String msg) {
-                            err(cb, 403, "MESSAGE_EDIT_FORBIDDEN");
+                            String m = msg == null ? "" : msg;
+                            if (m.contains(
+                                    "long_post_premium_required")) {
+                                err(cb, 403,
+                                        "LONG_POST_PREMIUM_REQUIRED");
+                            } else if (m.contains("long_post_too_long")
+                                    || m.contains(
+                                            "long_post_payload_too_large")) {
+                                err(cb, 400, "MESSAGE_TOO_LONG");
+                            } else {
+                                err(cb, 403, "MESSAGE_EDIT_FORBIDDEN");
+                            }
                         }
                     });
         } catch (Exception e) {
@@ -18922,6 +19043,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

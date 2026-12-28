@@ -133,13 +133,14 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
                 type == PremiumPreviewFragment.PREMIUM_FEATURE_ANIMATED_EMOJI ||
                 type == PremiumPreviewFragment.PREMIUM_FEATURE_REACTIONS ||
                 type == PremiumPreviewFragment.PREMIUM_FEATURE_SAVED_TAGS ||
-                type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR
+                type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR ||
+                type == PremiumPreviewFragment.PREMIUM_FEATURE_LONG_POSTS
         ) {
             starDrawable = new StarParticlesView.Drawable(40);
             starDrawable.speedScale = 3;
             starDrawable.type = type;
 
-            if (type == PremiumPreviewFragment.PREMIUM_FEATURE_ADS || type == PremiumPreviewFragment.PREMIUM_FEATURE_SAVED_TAGS || type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR) {
+            if (type == PremiumPreviewFragment.PREMIUM_FEATURE_ADS || type == PremiumPreviewFragment.PREMIUM_FEATURE_SAVED_TAGS || type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR || type == PremiumPreviewFragment.PREMIUM_FEATURE_LONG_POSTS) {
                 starDrawable.size1 = 14;
                 starDrawable.size2 = 18;
                 starDrawable.size3 = 18;
@@ -148,7 +149,7 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
                 starDrawable.size2 = 16;
                 starDrawable.size3 = 15;
             }
-            if (type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR) {
+            if (type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR || type == PremiumPreviewFragment.PREMIUM_FEATURE_LONG_POSTS) {
                 starDrawable.useRotate = true;
             }
             starDrawable.k1 = starDrawable.k2 = starDrawable.k3 = 0.98f;
@@ -225,7 +226,7 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
 
     private void setVideo() {
         TLRPC.TL_help_premiumPromo premiumPromo = MediaDataController.getInstance(currentAccount).getPremiumPromo();
-        String typeString = PremiumPreviewFragment.featureTypeToServerString(type);
+        String typeString = type == PremiumPreviewFragment.PREMIUM_FEATURE_LONG_POSTS ? "rich_formatting" : PremiumPreviewFragment.featureTypeToServerString(type);
         if (premiumPromo != null) {
             int index = -1;
             for (int i = 0; i < premiumPromo.video_sections.size(); i++) {
@@ -337,6 +338,7 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
                         type == PremiumPreviewFragment.PREMIUM_FEATURE_ANIMATED_AVATARS ||
                         type == PremiumPreviewFragment.PREMIUM_FEATURE_SAVED_TAGS ||
                         type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR ||
+                        type == PremiumPreviewFragment.PREMIUM_FEATURE_LONG_POSTS ||
                         type == PremiumPreviewFragment.PREMIUM_FEATURE_ANIMATED_EMOJI ||
                         type == PremiumPreviewFragment.PREMIUM_FEATURE_REACTIONS) {
                     starDrawable.rect.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
@@ -627,3 +629,4 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
         }
     }
 }
+

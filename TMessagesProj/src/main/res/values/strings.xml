@@ -5940,6 +5940,8 @@
     <string name="PremiumPreviewAIEditorDescription">Transform your messages and entire chats in your preferred style and language.</string>
     <string name="PremiumPreviewRichEditor">Rich Formatting</string>
     <string name="PremiumPreviewRichEditorDescription">Add headers, tables, lists, AI and inline media to messages.</string>
+    <string name="PremiumPreviewLongPosts">Long Post Editor</string>
+    <string name="PremiumPreviewLongPostsDescription">Write posts of up to 32,768 characters with headings, tables, lists and inline images. Everyone can read them.</string>
     <string name="MicrophoneForVoiceMessages">Microphone for voice messages</string>
     <string name="MicrophoneForVoiceMessagesBuiltIn">Built-In</string>
     <string name="MicrophoneForVoiceMessagesSco">Headset</string>
@@ -12219,6 +12221,7 @@
     <string name="LiquidGlassPreview">Liquid Glass</string>
     <string name="LiquidGlassInfo">Intensity %1$d%%. Applies to navigation, headers, composer, sheets and menus. Off restores the original appearance.</string>
 </resources>
+
 
 
 

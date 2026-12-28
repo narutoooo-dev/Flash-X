@@ -289,7 +289,7 @@ public class StarParticlesView extends View implements Theme.Colorable {
 
         private void generateBitmaps() {
             int N = 3;
-            if (type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR) {
+            if (type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR || type == PremiumPreviewFragment.PREMIUM_FEATURE_LONG_POSTS) {
                 N = 6;
                 if (stars.length != N) stars = new Bitmap[N];
                 if (svg.length != N) svg = new boolean[N];
@@ -381,7 +381,7 @@ public class StarParticlesView extends View implements Theme.Colorable {
                     stars[i] = SvgHelper.getBitmap(res, size, size, ColorUtils.setAlphaComponent(Theme.getColor(colorKey, resourcesProvider), 30));
                     svg[i] = true;
                     continue;
-                } else if (type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR) {
+                } else if (type == PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR || type == PremiumPreviewFragment.PREMIUM_FEATURE_LONG_POSTS) {
                     int res;
                          if (i == 0) res = R.raw.premium_object_list;
                     else if (i == 1) res = R.raw.premium_object_math;
@@ -786,4 +786,5 @@ public class StarParticlesView extends View implements Theme.Colorable {
         }
     }
 }
+
 

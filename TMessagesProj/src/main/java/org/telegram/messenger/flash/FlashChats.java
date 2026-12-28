@@ -5359,6 +5359,18 @@ final class FlashChats {
                                                 } catch (Exception ignored) {}
                                             } else {
                                                 media.remove("forward");
+                                                // Drop-author: keep only
+                                                // the source marker so
+                                                // forwarding a long post
+                                                // stays free server-side
+                                                // (no header is built
+                                                // from this key).
+                                                try {
+                                                    media.put(
+                                                            "forward_source",
+                                                            original.optString(
+                                                                    "id", ""));
+                                                } catch (Exception ignored) {}
                                             }
                                             String grouped = null;
                                             String sourceGrouped =
@@ -5389,9 +5401,16 @@ final class FlashChats {
                                             // the caption below; entities
                                             // for a text message are kept
                                             // (caption == text there).
+                                            // A rich body is not a
+                                            // caption: dropping it
+                                            // emptied the flat text
+                                            // (preview/search) while
+                                            // the blocks travelled.
                                             boolean dropCaption =
                                                     req.drop_media_captions
                                                             && !"text".equals(
+                                                                    kind)
+                                                            && !"rich".equals(
                                                                     kind);
                                             if (storedEntities != null
                                                     && !dropCaption) {
@@ -8914,6 +8933,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

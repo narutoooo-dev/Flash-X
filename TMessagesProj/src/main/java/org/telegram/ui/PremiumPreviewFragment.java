@@ -241,6 +241,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     public final static int PREMIUM_FEATURE_SHARING_DISABLE = 41;
     public final static int PREMIUM_FEATURE_AI_EDITOR = 42;
     public final static int PREMIUM_FEATURE_RICH_EDITOR = 43;
+    public final static int PREMIUM_FEATURE_LONG_POSTS = 44;
 
     private int statusBarHeight;
     private int firstViewHeight;
@@ -341,6 +342,8 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                 return PREMIUM_FEATURE_AI_EDITOR;
             case "rich_formatting":
                 return PREMIUM_FEATURE_RICH_EDITOR;
+            case "long_posts":
+                return PREMIUM_FEATURE_LONG_POSTS;
 
             case "business":
                 return PREMIUM_FEATURE_BUSINESS;
@@ -436,6 +439,8 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                 return "ai_compose";
             case PREMIUM_FEATURE_RICH_EDITOR:
                 return "rich_formatting";
+            case PREMIUM_FEATURE_LONG_POSTS:
+                return "long_posts";
 
             case PREMIUM_FEATURE_BUSINESS:
                 return "business";
@@ -992,6 +997,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
 
         premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_LIMITS, R.drawable.msg_premium_limits, getString(R.string.PremiumPreviewLimits), LocaleController.formatString(R.string.PremiumPreviewLimitsDescription,
                 messagesController.config.channelsLimitPremium.get(), messagesController.config.dialogFiltersLimitPremium.get(), messagesController.config.dialogFiltersPinnedLimitPremium.get(), messagesController.config.publicLinksLimitPremium.get(), 4)));
+        premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_LONG_POSTS, R.drawable.premium_rich_editor, getString(R.string.PremiumPreviewLongPosts), getString(R.string.PremiumPreviewLongPostsDescription)));
         premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_STORIES, R.drawable.msg_filled_stories, getString(R.string.PremiumPreviewStories), LocaleController.formatString(R.string.PremiumPreviewStoriesDescription)));
         premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_UPLOAD_LIMIT, R.drawable.msg_premium_uploads, getString(R.string.PremiumPreviewUploads), getString(R.string.PremiumPreviewUploadsDescription)));
         premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_DOWNLOAD_SPEED, R.drawable.msg_premium_speed, getString(R.string.PremiumPreviewDownloadSpeed), getString(R.string.PremiumPreviewDownloadSpeedDescription)));
@@ -1020,7 +1026,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
 
         if (messagesController.premiumFeaturesTypesToPosition.size() > 0) {
             for (int i = 0; i < premiumFeatures.size(); i++) {
-                if (messagesController.premiumFeaturesTypesToPosition.get(premiumFeatures.get(i).type, -1) == -1 && !BuildVars.DEBUG_VERSION) {
+                if (premiumFeatures.get(i).type != PREMIUM_FEATURE_LONG_POSTS && messagesController.premiumFeaturesTypesToPosition.get(premiumFeatures.get(i).type, -1) == -1 && !BuildVars.DEBUG_VERSION) {
                     premiumFeatures.remove(i);
                     i--;
                 }
@@ -1032,6 +1038,24 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
             int type2 = messagesController.premiumFeaturesTypesToPosition.get(o2.type, Integer.MAX_VALUE);
             return type1 - type2;
         });
+
+        // Flash X: Long Post Editor always sits second, right after
+        // Doubled limits, even when a cached server promo order does
+        // not know "long_posts" yet (the sort above would drop it last).
+        for (int i = 0; i < premiumFeatures.size(); i++) {
+            if (premiumFeatures.get(i).type == PREMIUM_FEATURE_LONG_POSTS) {
+                PremiumFeatureData longPosts = premiumFeatures.remove(i);
+                int insertAt = Math.min(1, premiumFeatures.size());
+                for (int j = 0; j < premiumFeatures.size(); j++) {
+                    if (premiumFeatures.get(j).type == PREMIUM_FEATURE_LIMITS) {
+                        insertAt = j + 1;
+                        break;
+                    }
+                }
+                premiumFeatures.add(insertAt, longPosts);
+                break;
+            }
+        }
     }
 
     public static void fillBusinessFeaturesList(ArrayList<PremiumFeatureData> premiumFeatures, int currentAccount, boolean additional) {
@@ -2721,4 +2745,5 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         }
     }
 }
+
 

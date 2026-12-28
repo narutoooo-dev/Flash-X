@@ -1354,7 +1354,10 @@
     <string name="LiquidGlassSubtitle">زجاج للتنقل والعناوين وحقل الكتابة والأوراق والقوائم</string>
     <string name="LiquidGlassPreview">الزجاج السائل</string>
     <string name="LiquidGlassInfo">الشدة %1$d%%. تنطبق على التنقل والعناوين وحقل الكتابة والأوراق والقوائم. الإيقاف يعيد المظهر الأصلي.</string>
+    <string name="PremiumPreviewLongPosts">محرّر المنشورات الطويلة</string>
+    <string name="PremiumPreviewLongPostsDescription">اكتب منشورات تصل إلى 32,768 حرفًا مع عناوين وجداول وقوائم وصور داخل النص. ويمكن للجميع قراءتها.</string>
 </resources>
+
 
 
 

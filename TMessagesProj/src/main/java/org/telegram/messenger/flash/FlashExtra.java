@@ -1021,16 +1021,29 @@ final class FlashExtra {
                     // app_config.extra_features (Admin-owned); the
                     // original resale sheet reads them through the
                     // standard app-config keys below.
+                    // long_post rides the same select (Admin long-post
+                    // access/limit, migration 202612280013): no extra
+                    // round trip for the composer/editor caps.
                     FlashBridge.client().select("app_config",
-                            "key=eq.extra_features&select=value",
+                            "key=in.(extra_features,long_post)"
+                                    + "&select=key,value",
                             new FlashSupabaseClient
                                     .Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray cfg) {
-                            JSONObject extra = cfg.length() > 0
-                                    && cfg.optJSONObject(0) != null
-                                    ? cfg.optJSONObject(0)
-                                            .optJSONObject("value")
-                                    : null;
+                            JSONObject extra = null;
+                            JSONObject longPost = null;
+                            for (int i = 0; i < cfg.length(); i++) {
+                                JSONObject row = cfg.optJSONObject(i);
+                                if (row == null) continue;
+                                if ("extra_features".equals(
+                                        row.optString("key"))) {
+                                    extra = row.optJSONObject("value");
+                                } else if ("long_post".equals(
+                                        row.optString("key"))) {
+                                    longPost = row.optJSONObject("value");
+                                }
+                            }
+                            FlashLongPost.update(longPost);
                             TLRPC.TL_help_appConfig res =
                                     new TLRPC.TL_help_appConfig();
                             res.hash = 4;
@@ -4111,6 +4124,9 @@ final class FlashExtra {
 
     private static TLRPC.JSONValue appConfigJson(JSONArray limits,
             JSONObject extraFeatures) {
+        // Long-post state is process-cached by the getAppConfig
+        // handler; on the error paths it keeps the last known (or
+        // server-default premium/32768) values.
         TLRPC.TL_jsonObject res = new TLRPC.TL_jsonObject();
         // Star gifts run on our server (gifts_catalog + buy_gift_v2).
         // AppGlobalConfig defaults stargifts_blocked=true and GiftSheet
@@ -4142,7 +4158,28 @@ final class FlashExtra {
         addJson(res, "revoke_pm_time_limit", 172800);
         addJson(res, "caption_length_max_default", limitValue(limits, "caption_chars", false, 1024));
         addJson(res, "caption_length_max_premium", limitValue(limits, "caption_chars", true, 4096));
-        addJson(res, "message_length_max", 4096);
+        // Long post editor: the ORIGINAL caps are
+        // message_length_limit_default/premium (plain composer,
+        // MessagesController.getMaxMessageLength) and
+        // rich_message_length_limit + rich_message_posting (original
+        // RichEditor). The old message_length_max key was read by
+        // nobody, so Premium plain posts silently capped at the
+        // AppGlobalConfig default 8192. Free stays 4096 unless Admin
+        // opened long posts to everyone; Premium gets the Admin
+        // limit (app_limits.long_post_chars, default 32768).
+        // Captions above stay 1024/4096: a long post is a text/rich
+        // message, inline images are rich photo blocks.
+        int longPostMax = (int) limitValue(limits, "long_post_chars",
+                true, FlashLongPost.maxChars());
+        longPostMax = Math.max(4096, Math.min(32768,
+                Math.min(longPostMax, FlashLongPost.maxChars())));
+        addJson(res, "message_length_max", longPostMax);
+        addJson(res, "message_length_limit_default",
+                FlashLongPost.freeMax());
+        addJson(res, "message_length_limit_premium", longPostMax);
+        addJson(res, "rich_message_length_limit", longPostMax);
+        addJsonString(res, "rich_message_posting",
+                FlashLongPost.richPosting());
         addJson(res, "story_caption_length_max_default", limitValue(limits, "story_caption_chars", false, 200));
         addJson(res, "story_caption_length_max_premium", limitValue(limits, "story_caption_chars", true, 2048));
         addJson(res, "about_length_limit_default", limitValue(limits, "bio_chars", false, 70));
@@ -4203,6 +4240,16 @@ final class FlashExtra {
         TLRPC.TL_jsonBool bool = new TLRPC.TL_jsonBool();
         bool.value = value;
         item.value = bool;
+        object.value.add(item);
+    }
+
+    private static void addJsonString(TLRPC.TL_jsonObject object,
+            String key, String value) {
+        TLRPC.TL_jsonObjectValue item = new TLRPC.TL_jsonObjectValue();
+        item.key = key;
+        TLRPC.TL_jsonString string = new TLRPC.TL_jsonString();
+        string.value = value;
+        item.value = string;
         object.value.add(item);
     }
 
@@ -4279,6 +4326,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

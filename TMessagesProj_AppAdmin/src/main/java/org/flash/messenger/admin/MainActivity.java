@@ -5436,6 +5436,13 @@ public class MainActivity extends Activity {
 
     private void showFlagDetail(JSONObject f) {
         String key = f.optString("key");
+        // Long Post Editor has its own ready-list controls (enable /
+        // who writes / character limit) on this same screen pattern;
+        // the generic rollout/audience save must not desync it.
+        if ("long_post_editor".equals(key)) {
+            showLongPostDetail(f);
+            return;
+        }
         String title = flagTitle(f);
         String description = f.optString("description_ar", "").trim();
         String scope = f.optString("scope_ar", "").trim();
@@ -5541,6 +5548,174 @@ public class MainActivity extends Activity {
                                         }))));
         row("رجوع إلى قائمة الميزات", null, false, v -> showFlags());
         shadow();
+    }
+
+// ---------- long post editor: ready-list controls ----------
+    // Entry: home -> مفاتيح الميزات والتوزيع -> محرّر المنشورات
+    // الطويلة (server feature_flags row, migration 202612280013).
+    // No typed key and no free text: الحالة / من يكتب / الحد are
+    // picked from ready lists and saved in one owner-only RPC,
+    // admin_set_long_post_config, which validates the same ready
+    // values server-side, syncs app_limits.long_post_chars and the
+    // feature flag, and writes the audit entry. Current values are
+    // read from app_config key=long_post. Reading long posts stays
+    // free for everyone; disabling or lowering the limit never
+    // hides already-published posts.
+    private String longPostAccessLabel(String access) {
+        if ("all".equals(access)) return "جميع المستخدمين";
+        if ("off".equals(access)) return "لا أحد";
+        return "المشتركون المميزون فقط";
+    }
+
+    private String longPostLimitLabel(int maxChars) {
+        return String.format(java.util.Locale.US, "%,d", maxChars)
+                + " حرفًا";
+    }
+
+    private void showLongPostDetail(JSONObject f) {
+        String title = flagTitle(f);
+        String description = f.optString("description_ar", "").trim();
+        screen(title, true);
+        if (!description.isEmpty() && !"null".equals(description)) {
+            info(description);
+        }
+        info("جارٍ تحميل الإعدادات الحالية…");
+        select("app_config", "select=value&key=eq.long_post",
+                (rows, error) -> ui(() -> {
+                    JSONObject cfg = null;
+                    if (rows != null && rows.length() > 0) {
+                        JSONObject row0 = rows.optJSONObject(0);
+                        if (row0 != null) cfg = row0.optJSONObject("value");
+                    }
+                    screen(title, true);
+                    if (!description.isEmpty()
+                            && !"null".equals(description)) {
+                        info(description);
+                    }
+                    if (error != null || cfg == null) {
+                        info("تعذّر تحميل الإعدادات الحالية: "
+                                + friendlyError(error)
+                                + " — القيم المعروضة هي الافتراضية، "
+                                + "ولا تحفظ قبل التأكد.");
+                        cfg = new JSONObject();
+                    }
+                    final boolean[] enabled = {
+                            cfg.optBoolean("enabled", true)};
+                    final String[] access = {cfg.optString("access",
+                            "premium")};
+                    if (!"all".equals(access[0])
+                            && !"off".equals(access[0])) {
+                        access[0] = "premium";
+                    }
+                    final int[] maxChars = {cfg.optInt("max_chars", 32768)};
+                    if (maxChars[0] != 4096 && maxChars[0] != 8192
+                            && maxChars[0] != 16384
+                            && maxChars[0] != 32768) {
+                        maxChars[0] = 32768;
+                    }
+                    header("الحالة ومن يكتب والحد");
+                    final TextCheckCell toggle = new TextCheckCell(this);
+                    toggle.setBackgroundColor(Theme.getColor(
+                            Theme.key_windowBackgroundWhite));
+                    toggle.setBackground(Theme.getSelectorDrawable(false));
+                    root.addView(toggle, LayoutHelper.createLinear(
+                            LayoutHelper.MATCH_PARENT,
+                            LayoutHelper.WRAP_CONTENT));
+                    final TextSettingsCell[] accessRow =
+                            new TextSettingsCell[1];
+                    final TextSettingsCell[] limitRow =
+                            new TextSettingsCell[1];
+                    Runnable[] refresh = new Runnable[1];
+                    refresh[0] = () -> {
+                        toggle.setTextAndCheck(enabled[0]
+                                ? "المحرّر مفعّل" : "المحرّر متوقف",
+                                enabled[0], true);
+                        if (accessRow[0] != null) {
+                            accessRow[0].setTextAndValue("من يكتب",
+                                    longPostAccessLabel(access[0]), true);
+                        }
+                        if (limitRow[0] != null) {
+                            limitRow[0].setTextAndValue(
+                                    "الحد الأقصى للأحرف",
+                                    longPostLimitLabel(maxChars[0]),
+                                    false);
+                        }
+                    };
+                    toggle.setOnClickListener(v -> {
+                        enabled[0] = !enabled[0];
+                        refresh[0].run();
+                    });
+                    accessRow[0] = row("من يكتب",
+                            longPostAccessLabel(access[0]), true, v -> {
+                        final String[] values = {"premium", "all", "off"};
+                        String[] items = new String[values.length];
+                        for (int i = 0; i < values.length; i++) {
+                            items[i] = longPostAccessLabel(values[i])
+                                    + (values[i].equals(access[0])
+                                            ? " — الحالي" : "");
+                        }
+                        sheet("اختر من يكتب", items, (dialog, which) -> {
+                            access[0] = values[which];
+                            refresh[0].run();
+                        });
+                    });
+                    limitRow[0] = row("الحد الأقصى للأحرف",
+                            longPostLimitLabel(maxChars[0]), false, v -> {
+                        final int[] values = {4096, 8192, 16384, 32768};
+                        String[] items = new String[values.length];
+                        for (int i = 0; i < values.length; i++) {
+                            items[i] = longPostLimitLabel(values[i])
+                                    + (values[i] == maxChars[0]
+                                            ? " — الحالي" : "");
+                        }
+                        sheet("اختر الحد الأقصى للأحرف", items,
+                                (dialog, which) -> {
+                                    maxChars[0] = values[which];
+                                    refresh[0].run();
+                                });
+                    });
+                    refresh[0].run();
+                    shadow();
+                    info("الكتابة فوق 4,096 حرفًا تخضع لهذا الإعداد، "
+                            + "والقراءة مجانية للجميع دائمًا. الإيقاف أو "
+                            + "اختيار «لا أحد» يمنع المنشورات الطويلة "
+                            + "الجديدة وتعديلها، ولا يخفي المنشورات "
+                            + "المنشورة. خفض الحد لا يحذف شيئًا، لكنه "
+                            + "يمنع تعديل منشور أطول من الحد الجديد. "
+                            + "الحفظ للمالك فقط، ويصل لحظيًا ويُسجَّل "
+                            + "في سجل التدقيق.");
+                    row("حفظ وتطبيق لحظيًا", null, true, v ->
+                            confirmSummary("حفظ إعدادات محرّر "
+                                            + "المنشورات الطويلة",
+                                    new String[]{"الحالة", "من يكتب",
+                                            "الحد الأقصى للأحرف",
+                                            "القراءة"},
+                                    new String[]{enabled[0]
+                                                    ? "مفعّل" : "متوقف",
+                                            longPostAccessLabel(access[0]),
+                                            longPostLimitLabel(maxChars[0]),
+                                            "مجانية للجميع"},
+                                    "حفظ", !enabled[0]
+                                            || "off".equals(access[0]),
+                                    () -> rpc("admin_set_long_post_config",
+                                            obj("p_enabled", enabled[0],
+                                                    "p_access", access[0],
+                                                    "p_max_chars",
+                                                    maxChars[0]),
+                                            (r2, e2) -> ui(() -> {
+                                                if (e2 == null) {
+                                                    toast("تم الحفظ ووصل "
+                                                            + "لحظيًا وسُجِّل "
+                                                            + "في التدقيق");
+                                                    showFlags();
+                                                } else {
+                                                    toast(friendlyError(e2));
+                                                }
+                                            }))));
+                    row("رجوع إلى قائمة الميزات", null, false,
+                            v -> showFlags());
+                    shadow();
+                }));
     }
 
     // ---------- auto-delete (history TTL) platform control ----------
@@ -8195,6 +8370,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 
