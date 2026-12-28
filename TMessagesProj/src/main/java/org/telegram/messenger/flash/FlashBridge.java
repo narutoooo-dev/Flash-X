@@ -1932,6 +1932,23 @@ public final class FlashBridge {
                 });
     }
 
+    private static boolean onlyFieldsChanged(JSONObject record,
+            JSONObject oldRecord, String... fields) {
+        if (record == null || oldRecord == null) return false;
+        java.util.HashSet<String> allowed = new java.util.HashSet<>(
+                java.util.Arrays.asList(fields));
+        java.util.Iterator<String> keys = record.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if (allowed.contains(key)) continue;
+            Object a = record.opt(key), b = oldRecord.opt(key);
+            if (a == null ? b != null : !String.valueOf(a).equals(String.valueOf(b))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static void handleRealtimeChange(String table, String event,
             JSONObject record, JSONObject oldRecord) {
         try {
@@ -2168,6 +2185,13 @@ public final class FlashBridge {
                 FlashExtra.invalidateSettingsCache();
                 loadDialogs(null);
             } else if ("profiles".equals(table) && record != null
+                    && !record.optString("id").equals(client().getUserId())
+                    && onlyFieldsChanged(record, oldRecord,
+                            "last_seen_at", "updated_at")) {
+                // Presence heartbeat sync only: presence event paints
+                // status; reloading scrubbed profile here caused a
+                // request storm for every online user.
+            } else if ("profiles".equals(table) && record != null
                     && !record.optString("id").equals(client().getUserId())) {
                 // Settings/privacy (track J): realtime row is raw;
                 // re-read scrubbed so tightening photo/about/last-seen
@@ -2311,12 +2335,8 @@ public final class FlashBridge {
                 update.status = statusOf(online, seen, approx);
                 updates.updates.add(update);
                 pushUpdates(updates);
-                if (presenceUid != null) {
-                    presenceByUser[currentAccount()].remove(presenceUid);
-                    ArrayList<String> one = new ArrayList<>();
-                    one.add(presenceUid);
-                    loadPresence(one);
-                }
+                // Paint directly from realtime row; forcing a
+                // presence RPC per heartbeat delayed send/receive.
             } else if ("message_reactions".equals(table)
                     || "flash_reaction_signals".equals(table)) {
                 // Signal rows carry only chat/message (channel
@@ -2560,7 +2580,10 @@ public final class FlashBridge {
                         } catch (Exception e) { FileLog.e(e); }
                     });
                 }
-                loadDialogs(null);
+                if (!onlyFieldsChanged(record, oldRecord,
+                        "last_message_at", "updated_at")) {
+                    loadDialogs(null);
+                }
             } else if ("chat_members".equals(table)
                     && handleMemberReadChange(event, record, oldRecord)) {
                 // Read-marker-only change: ticks updated live above.
@@ -10150,7 +10173,7 @@ public final class FlashBridge {
      *  The most recent chats still warm first. */
     private static void prefetchSyncCaches(ArrayList<String> topChats) {
         if (topChats != null) {
-            for (int i = 0; i < topChats.size(); i += 2) {
+            for (int i = 0; i < Math.min(6, topChats.size()); i += 2) {
                 ArrayList<String> batch = new ArrayList<>(
                         topChats.subList(i,
                                 Math.min(i + 2, topChats.size())));
@@ -10193,7 +10216,7 @@ public final class FlashBridge {
             return;
         }
         Long at = historyPrefetchAt[currentAccount()].get(chatUuid);
-        if (at != null && System.currentTimeMillis() - at < 10_000) return;
+        if (at != null && System.currentTimeMillis() - at < 60_000) return;
         java.util.List<java.util.function.Consumer<JSONObject>> waiters =
                 java.util.Collections.synchronizedList(
                         new ArrayList<>());
@@ -15708,8 +15731,10 @@ public final class FlashBridge {
                             // (a dead/expired join made BotFather replies
                             // appear only after leaving and re-entering).
                             // Dedup is by message id, shared with realtime.
-                            fetchNewerMessages(chatUuid, peer,
-                                    (int) msg.optLong("seq", 0));
+                            if (isBotPeer(peer)) {
+                                fetchNewerMessages(chatUuid, peer,
+                                        (int) msg.optLong("seq", 0));
+                            }
                             // Ack as soon as the row exists: members
                             // load in background (own bubble needs no
                             // member label) and entities were stored
