@@ -3836,6 +3836,9 @@ public class StarsController {
         public ArrayList<TL_stars.SavedStarGift> gifts = new ArrayList<>();
         public int currentRequestId = -1;
         public int totalCount;
+        private long lastErrorTime;
+        private boolean errorRetryScheduled;
+        private int errorRetries;
 
         public int getTotalCount() {
             return totalCount;
@@ -3866,6 +3869,8 @@ public class StarsController {
             gifts.clear();
             lastOffset = null;
             endReached = false;
+            lastErrorTime = 0;
+            errorRetries = 0;
             if (load || shown) load();
         }
 
@@ -3876,6 +3881,16 @@ public class StarsController {
 
         public void load() {
             if (loading || endReached) return;
+            if (lastErrorTime != 0
+                    && System.currentTimeMillis() - lastErrorTime < 15_000L) {
+                // Throttle retries after a failure: the gifts page
+                // re-calls load() on every notification while its
+                // flicker row is visible, which would otherwise
+                // hammer a choking server. The scheduled retry in
+                // the error callback heals an open profile (and its
+                // missing Gifts tab) by itself.
+                return;
+            }
 
             boolean first = lastOffset == null;
             loading = true;
@@ -3924,13 +3939,45 @@ public class StarsController {
                     if (first) {
                         gifts.clear();
                     }
+                    final int sizeBefore = gifts.size();
                     gifts.addAll(rez.gifts);
                     lastOffset = rez.next_offset;
                     totalCount = rez.count;
                     chat_notifications_enabled = (rez.flags & 2) != 0 ? rez.chat_notifications_enabled : null;
-                    endReached = gifts.size() > totalCount || lastOffset == null;
+                    lastErrorTime = 0;
+                    errorRetries = 0;
+                    // End states: last page (no next offset), total
+                    // reached, an empty page, or a page that added
+                    // nothing -- never flicker/re-request forever.
+                    endReached = gifts.size() >= totalCount
+                            || lastOffset == null
+                            || rez.gifts.isEmpty()
+                            || gifts.size() == sizeBefore;
+                    if (endReached) {
+                        totalCount = Math.max(totalCount, gifts.size());
+                        lastOffset = null;
+                    }
                 } else {
-                    endReached = true;
+                    // A transient failure must not settle as "no
+                    // gifts": endReached=true here hid the Gifts tab
+                    // for the whole profile session (count stayed 0)
+                    // even though the gifts exist (2026-12-28 own
+                    // profile, worn gifts visible, no Gifts tab).
+                    // Keep the loaded rows, throttle, and retry once
+                    // while shown; reopening also retries via
+                    // invalidateProfileGifts in the container ctor.
+                    lastErrorTime = System.currentTimeMillis();
+                    endReached = false;
+                    if (shown && !errorRetryScheduled && errorRetries < 4) {
+                        errorRetries++;
+                        errorRetryScheduled = true;
+                        AndroidUtilities.runOnUIThread(() -> {
+                            errorRetryScheduled = false;
+                            if (shown && !endReached) {
+                                load();
+                            }
+                        }, 15_000L);
+                    }
                 }
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
             }));
@@ -4719,4 +4766,5 @@ public class StarsController {
         return balance.asNano() >= amount.asNano();
     }
 }
+
 

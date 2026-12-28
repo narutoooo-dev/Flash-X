@@ -3366,7 +3366,12 @@ public class StoriesController {
         }
 
         public boolean isOnlyCache() {
-            return loadedObjects.isEmpty() && canLoad();
+            // After a failed load the cached posts must paint: with
+            // error set, load(false) was refused forever, the adapter
+            // hid the cache (isOnlyCache) and the empty view kept its
+            // skeleton grid on screen with no way out (2026-12-28 own
+            // profile Posts). The retry below revalidates in place.
+            return !error && loadedObjects.isEmpty() && canLoad();
         }
 
         public boolean showPhotos() {
@@ -3441,6 +3446,9 @@ public class StoriesController {
         private boolean loading;
         private boolean invalidateAfterPreload;
         private boolean error;
+        private long lastErrorTime;
+        private boolean errorRetryScheduled;
+        private int errorRetries;
         private final Runnable destroyRunnable;
 
         protected Utilities.CallbackReturn<Integer, Boolean> toLoad;
@@ -3837,7 +3845,23 @@ public class StoriesController {
 
         private int reqId = -1;
         public boolean load(boolean force, final int count, List<Integer> ids) {
-            if (loading || (done || error || !canLoad()) && !force) {
+            if (loading) {
+                return false;
+            }
+            if (error && !force) {
+                // A transient server/network failure used to wedge
+                // this list for the whole session (error was only
+                // cleared by reload()): Posts/Archived stayed on the
+                // skeleton grid and reopening the profile within the
+                // list's lifetime never retried. Retry at most every
+                // 15 s; the scheduled retry in the error callback
+                // heals an open profile by itself.
+                if (System.currentTimeMillis() - lastErrorTime < 15_000L) {
+                    return false;
+                }
+                error = false;
+            }
+            if ((done || !canLoad()) && !force) {
                 return false;
             }
             if (preloading) {
@@ -3857,7 +3881,14 @@ public class StoriesController {
             } else if (type == TYPE_PINNED) {
                 TL_stories.TL_stories_getPinnedStories req = new TL_stories.TL_stories_getPinnedStories();
                 req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-                req.offset_id = offset_id = lastLoadedId();
+                // Our story ids are hashes of the server uuid, not
+                // monotonic: lastLoadedId() (smallest hash) cannot
+                // cursor a created_at-ordered page, so the handler
+                // ignored it and returned the newest page forever.
+                // offset_id carries the loaded count instead (same
+                // convention as album stories); FlashStories slices
+                // by it and answers the real total count.
+                req.offset_id = offset_id = loadedObjects.size();
                 req.limit = count;
                 request = req;
             } else if (type == TYPE_STATISTICS) {
@@ -3869,7 +3900,7 @@ public class StoriesController {
             } else {
                 TL_stories.TL_stories_getStoriesArchive req = new TL_stories.TL_stories_getStoriesArchive();
                 req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-                req.offset_id = offset_id = lastLoadedId();
+                req.offset_id = offset_id = loadedObjects.size();
                 req.limit = count;
                 request = req;
             }
@@ -3895,26 +3926,29 @@ public class StoriesController {
                         MessagesController.getInstance(currentAccount).putChats(stories.chats, false);
                         MessagesStorage.getInstance(currentAccount).putUsersAndChats(stories.users, stories.chats, true, true);
                         loading = false;
+                        error = false;
+                        errorRetries = 0;
 
                         totalCount = stories.count;
+                        final int loadedBefore = loadedObjects.size();
                         for (int i = 0; i < newMessageObjects.size(); ++i) {
                             pushObject(newMessageObjects.get(i), false);
                         }
-                        done = loadedObjects.size() >= totalCount;
-                        if (!done) {
-                            if (albumId <= 0) {
-                                final int loadedFromId = offset_id == -1 ? firstLoadedId() : offset_id;
-                                final int loadedToId = lastLoadedId();
-                                Iterator<Integer> i = cachedObjects.iterator();
-                                while (i.hasNext()) {
-                                    int cachedId = i.next();
-                                    if (!loadedObjects.contains(cachedId) && cachedId >= loadedFromId && cachedId <= loadedToId) {
-                                        i.remove();
-                                        removeObject(cachedId, false);
-                                    }
-                                }
-                            }
-                        } else {
+                        // Pagination end states: an empty page, or a
+                        // page that added nothing new (stale offset /
+                        // repeated page), is the end -- never keep
+                        // totalCount above the loaded rows, or the
+                        // grid renders skeleton cells for posts that
+                        // will never arrive and scroll re-requests
+                        // the same page forever.
+                        done = loadedObjects.size() >= totalCount
+                                || newMessageObjects.isEmpty()
+                                || loadedObjects.size() == loadedBefore;
+                        if (done) {
+                            totalCount = Math.max(loadedObjects.size(),
+                                    Math.min(totalCount, loadedObjects.size()));
+                        }
+                        if (done) {
                             Iterator<Integer> i = cachedObjects.iterator();
                             while (i.hasNext()) {
                                 int cachedId = i.next();
@@ -3941,6 +3975,17 @@ public class StoriesController {
                     AndroidUtilities.runOnUIThread(() -> {
                         loading = false;
                         error = true;
+                        lastErrorTime = System.currentTimeMillis();
+                        if (!errorRetryScheduled && errorRetries < 4) {
+                            errorRetries++;
+                            errorRetryScheduled = true;
+                            AndroidUtilities.runOnUIThread(() -> {
+                                errorRetryScheduled = false;
+                                if (error && !done) {
+                                    load(false, 30);
+                                }
+                            }, 15_000L);
+                        }
 
                         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesListUpdated, StoriesList.this, false);
                     });
@@ -3962,6 +4007,8 @@ public class StoriesController {
             invalidateCache();
             done = false;
             error = false;
+            lastErrorTime = 0;
+            errorRetries = 0;
             load(true, Utilities.clamp(wasCount, 50, 10));
         }
 
@@ -4136,7 +4183,9 @@ public class StoriesController {
 
         public int getCount() {
             if (showVideos && showPhotos) {
-                if (totalCount < 0) {
+                if (totalCount < 0 || error || done) {
+                    // No phantom skeleton cells past a settled end
+                    // state (error/done): only real rows paint.
                     return messageObjects.size();
                 }
                 return Math.max(messageObjects.size(), totalCount);
@@ -5312,3 +5361,4 @@ public class StoriesController {
         }));
     }
 }
+

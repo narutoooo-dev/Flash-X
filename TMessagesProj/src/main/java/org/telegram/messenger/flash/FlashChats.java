@@ -59,7 +59,10 @@ final class FlashChats {
             return true;
         }
         if (request instanceof TLRPC.TL_messages_getCommonChats) {
-            commonChats(((TLRPC.TL_messages_getCommonChats) request).user_id, cb);
+            TLRPC.TL_messages_getCommonChats commonReq =
+                    (TLRPC.TL_messages_getCommonChats) request;
+            commonChats(commonReq.user_id, commonReq.max_id,
+                    commonReq.limit, cb);
             return true;
         }
         if (request instanceof TLRPC.TL_channels_joinChannel) {
@@ -7564,7 +7567,8 @@ final class FlashChats {
                 });
     }
 
-    private static void commonChats(TLRPC.InputUser input, RequestDelegate cb) {
+    private static void commonChats(TLRPC.InputUser input, long maxId,
+                                    int limit, RequestDelegate cb) {
         String otherId = input instanceof TLRPC.TL_inputUserSelf
                 ? FlashBridge.client().getUserId()
                 : input == null ? null : FlashBridge.uuidForLong(input.user_id);
@@ -7573,61 +7577,105 @@ final class FlashChats {
             FlashBridge.ok(cb, new TLRPC.TL_messages_chats());
             return;
         }
-        FlashBridge.client().select("chat_members",
-                "user_id=eq." + otherId + "&select=chat_id",
-                new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray theirs) {
-                        java.util.Set<String> theirChats = new HashSet<>();
-                        for (int i = 0; i < theirs.length(); i++) {
-                            JSONObject row = theirs.optJSONObject(i);
-                            if (row != null) {
-                                theirChats.add(row.optString("chat_id"));
-                            }
+        // Their memberships and mine are independent: read them in
+        // parallel and join exactly once. Chained, they stacked
+        // 30 s deadlines on a slow server and the Groups tab sat
+        // on its skeleton for a minute-plus (2026-12-28). A failed
+        // read is a real error now, not an empty success: the
+        // adapter keeps its end state retryable instead of
+        // settling on "no common groups".
+        final java.util.Set<String>[] sets = new java.util.Set[2];
+        final boolean[] failed = new boolean[1];
+        final java.util.concurrent.atomic.AtomicInteger pending =
+                new java.util.concurrent.atomic.AtomicInteger(2);
+        final java.util.concurrent.atomic.AtomicBoolean answered =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        Runnable join = () -> {
+            if (pending.decrementAndGet() > 0
+                    || !answered.compareAndSet(false, true)) {
+                return;
+            }
+            if (failed[0] || sets[0] == null || sets[1] == null) {
+                FlashBridge.err(cb, 500, "FLASH_ERROR");
+                return;
+            }
+            ArrayList<String> common = new ArrayList<>();
+            for (String chatId : sets[1]) {
+                if (sets[0].contains(chatId) && !common.contains(chatId)) {
+                    common.add(chatId);
+                }
+            }
+            FlashBridge.loadChats(common, chats -> {
+                ArrayList<TLRPC.Chat> visible = new ArrayList<>();
+                for (TLRPC.Chat chat : chats) {
+                    // "Groups in common" is groups only (basic +
+                    // megagroup/forum): direct chats and broadcast
+                    // channels are not common groups -- a shared
+                    // channel used to list here and inflate the
+                    // count (2026-12-28 audit). loadChats
+                    // placeholders are basic chats with no title.
+                    boolean broadcastChannel =
+                            chat instanceof TLRPC.TL_channel
+                            && ((TLRPC.TL_channel) chat).broadcast;
+                    if (!broadcastChannel
+                            && !(chat instanceof TLRPC.TL_community)
+                            && chat.title != null
+                            && !chat.title.isEmpty()) {
+                        visible.add(chat);
+                    }
+                }
+                // Real max_id/limit pagination: the adapter pages
+                // by the last chat id and ends when a page comes
+                // back short. Ignoring both returned everything
+                // every time (and exactly-limit totals looped).
+                int from = 0;
+                if (maxId != 0) {
+                    from = visible.size();
+                    for (int i = 0; i < visible.size(); i++) {
+                        if (visible.get(i).id == maxId) {
+                            from = i + 1;
+                            break;
                         }
-                        FlashBridge.client().select("chat_members",
-                                "user_id=eq." + me + "&select=chat_id",
-                                new FlashSupabaseClient.Callback<JSONArray>() {
-                                    @Override public void onSuccess(JSONArray mine) {
-                                        ArrayList<String> common =
-                                                new ArrayList<>();
-                                        for (int i = 0; i < mine.length(); i++) {
-                                            JSONObject row = mine.optJSONObject(i);
-                                            if (row == null) continue;
-                                            String chatId =
-                                                    row.optString("chat_id");
-                                            if (theirChats.contains(chatId)
-                                                    && !common.contains(chatId)) {
-                                                common.add(chatId);
-                                            }
-                                        }
-                                        FlashBridge.loadChats(common, chats -> {
-                                            TLRPC.TL_messages_chats res =
-                                                    new TLRPC.TL_messages_chats();
-                                            for (TLRPC.Chat chat : chats) {
-                                                // Direct chats are not
-                                                // "common chats" in the
-                                                // original profile section;
-                                                // loadChats placeholders are
-                                                // basic chats with no title.
-                                                if (chat.title != null
-                                                        && !chat.title.isEmpty()) {
-                                                    res.chats.add(chat);
-                                                }
-                                            }
-                                            res.count = res.chats.size();
-                                            FlashBridge.ok(cb, res);
-                                        });
-                                    }
-                                    @Override public void onError(int c, String m) {
-                                        FlashBridge.ok(cb,
-                                                new TLRPC.TL_messages_chats());
-                                    }
-                                });
                     }
-                    @Override public void onError(int code, String msg) {
-                        FlashBridge.ok(cb, new TLRPC.TL_messages_chats());
-                    }
-                });
+                }
+                final int pageLimit = Math.max(1,
+                        Math.min(limit <= 0 ? 100 : limit, 100));
+                final int to = Math.min(visible.size(), from + pageLimit);
+                TLRPC.TL_messages_chats res = new TLRPC.TL_messages_chats();
+                res.chats.addAll(visible.subList(from, to));
+                res.count = visible.size();
+                FlashBridge.ok(cb, res);
+            });
+        };
+        String[] userIds = {otherId, me};
+        for (int i = 0; i < 2; i++) {
+            final int index = i;
+            try {
+                FlashBridge.client().select("chat_members",
+                        "user_id=eq." + userIds[i] + "&select=chat_id",
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray rows) {
+                                java.util.LinkedHashSet<String> ids =
+                                        new java.util.LinkedHashSet<>();
+                                for (int j = 0; j < rows.length(); j++) {
+                                    JSONObject row = rows.optJSONObject(j);
+                                    if (row != null) {
+                                        ids.add(row.optString("chat_id"));
+                                    }
+                                }
+                                sets[index] = ids;
+                                join.run();
+                            }
+                            @Override public void onError(int c, String m) {
+                                failed[0] = true;
+                                join.run();
+                            }
+                        });
+            } catch (Exception e) {
+                failed[0] = true;
+                join.run();
+            }
+        }
     }
 
     // ---------- stickers / emoji ----------
@@ -8866,6 +8914,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

@@ -1648,6 +1648,26 @@ final class FlashExtra {
                                                 "image/jpeg", 640, 640, 0, 0,
                                                 "avatar.jpg", "photo"));
                                 full.flags |= 1 << 2;
+                            } else if (!profile.has("avatar_url")) {
+                                // Key absent = unknown (partial row),
+                                // not hidden/removed (explicit ""):
+                                // keep the cached real photo in the
+                                // original profile header instead of
+                                // collapsing to the initial.
+                                try {
+                                    org.telegram.tgnet.TLRPC.User cachedUser =
+                                            org.telegram.messenger.MessagesController
+                                                    .getInstance(FlashBridge.currentAccount())
+                                                    .getUser(full.id);
+                                    if (cachedUser != null) {
+                                        full.profile_photo =
+                                                FlashFiles.photoFromUserPhoto(
+                                                        cachedUser.photo);
+                                        if (full.profile_photo != null) {
+                                            full.flags |= 1 << 2;
+                                        }
+                                    }
+                                } catch (Exception ignored) {}
                             }
                             String fallbackAvatar = self
                                     ? profile.optString(
@@ -2483,7 +2503,11 @@ final class FlashExtra {
                         @Override public void onSuccess(JSONArray rows) {
                             JSONObject profile = rows.length() > 0
                                     ? rows.optJSONObject(0) : null;
-                            if (profile != null) FlashBridge.rememberViewerRole(profile);
+                            // Bottom nav/Settings read currentUser:
+                            // apply now, not on next dialogs reload.
+                            if (profile != null) {
+                                FlashBridge.applySelfUser(profile);
+                            }
                             FlashBridge.ok(cb, profile == null
                                     ? new TLRPC.TL_userEmpty()
                                     : FlashBridge.toUser(profile, true));
@@ -2753,7 +2777,11 @@ final class FlashExtra {
                         @Override public void onSuccess(JSONArray rows) {
                             JSONObject profile = rows.length() > 0
                                     ? rows.optJSONObject(0) : null;
-                            if (profile != null) FlashBridge.rememberViewerRole(profile);
+                            // Bottom nav/Settings read currentUser:
+                            // apply now, not on next dialogs reload.
+                            if (profile != null) {
+                                FlashBridge.applySelfUser(profile);
+                            }
                             TLRPC.TL_photos_photo res = new TLRPC.TL_photos_photo();
                             res.photo = FlashFiles.photo(FlashFiles.mediaJson(
                                     "avatars", path, "image/jpeg", 640, 640, 0,
@@ -2823,6 +2851,11 @@ final class FlashExtra {
                     clearPatch,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
+                            JSONObject profile = rows.length() > 0
+                                    ? rows.optJSONObject(0) : null;
+                            if (profile != null) {
+                                FlashBridge.applySelfUser(profile);
+                            }
                             TLRPC.TL_photos_photo res =
                                     new TLRPC.TL_photos_photo();
                             res.photo = new TLRPC.TL_photoEmpty();
@@ -4194,6 +4227,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

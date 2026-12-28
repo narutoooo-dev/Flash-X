@@ -801,6 +801,22 @@ public final class FlashFiles {
         return photo;
     }
 
+    /** TL_photo for UserFull.profile_photo rebuilt from a cached
+     *  TL_user photo (its file_reference already carries bucket/
+     *  path). Null when the cached photo is empty/foreign. */
+    public static TLRPC.TL_photo photoFromUserPhoto(
+            TLRPC.UserProfilePhoto userPhoto) {
+        if (!(userPhoto instanceof TLRPC.TL_userProfilePhoto)) return null;
+        TLRPC.TL_userProfilePhoto p = (TLRPC.TL_userProfilePhoto) userPhoto;
+        byte[] ref = p.photo_big != null ? p.photo_big.file_reference
+                : p.photo_small != null ? p.photo_small.file_reference
+                : null;
+        String[] parsed = parseReference(ref);
+        if (parsed == null) return null;
+        return photo(mediaJson(parsed[0], parsed[1], parsed[2],
+                640, 640, 0, 0, "avatar.jpg", "photo"));
+    }
+
     public static TLRPC.ChatPhoto chatPhoto(String avatarUrl, String chatUuid) {
         String path = avatarPath(avatarUrl);
         if (path == null) return new TLRPC.TL_chatPhotoEmpty();
@@ -1120,6 +1136,7 @@ public final class FlashFiles {
         });
     }
 }
+
 
 
 

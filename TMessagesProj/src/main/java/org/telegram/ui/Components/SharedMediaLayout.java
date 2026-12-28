@@ -2089,7 +2089,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     animationSupportingStoriesAdapter.notifyDataSetChanged();
                 }
                 if (mediaPage != null) {
-                    mediaPage.emptyView.showProgress(storiesList != null && (storiesList.isLoading() || hasInternet() && storiesList.getCount() > 0));
+                    mediaPage.emptyView.showProgress(storiesShowProgress(storiesList));
                 }
             }
         };
@@ -2178,7 +2178,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     animationSupportingArchivedStoriesAdapter.notifyDataSetChanged();
                 }
                 if (mediaPage != null) {
-                    mediaPage.emptyView.showProgress(storiesList != null && (storiesList.isLoading() || hasInternet() && storiesList.getCount() > 0));
+                    mediaPage.emptyView.showProgress(storiesShowProgress(storiesList));
                 }
             }
         };
@@ -6381,6 +6381,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 updateFastScrollVisibility(page, true);
             }
             if (page != null) {
+                page.emptyView.showProgress(storiesShowProgress(list));
                 AndroidUtilities.notifyDataSetChanged(page.listView);
                 if (page.listView.getLayoutManager() instanceof LinearLayoutManager) {
                     checkLoadMoreScroll(page, page.listView, (LinearLayoutManager) page.listView.getLayoutManager());
@@ -6422,7 +6423,16 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             savedDialogsAdapter.update(true);
         } else if (id == NotificationCenter.starUserGiftsLoaded) {
             long dialogId = (long) args[0];
-            if (dialogId == dialog_id) {
+            // Own profile arrives as dialog 0 on some paths and as
+            // the client user id on others; the gifts list is keyed
+            // by whichever the container was built with. Match both
+            // self aliases or the loaded list never adds the tab.
+            final long selfId = profileActivity.getUserConfig()
+                    .getClientUserId();
+            boolean selfAlias = isSelf()
+                    && (dialogId == 0 || dialogId == selfId)
+                    && (dialog_id == 0 || dialog_id == selfId);
+            if (dialogId == dialog_id || selfAlias) {
                 updateTabs(true);
             }
         } else if (id == NotificationCenter.updatedChatRanks) {
@@ -6684,6 +6694,12 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     public void setUserInfo(TLRPC.UserFull userInfo) {
         boolean stories_pinned_available = this.userInfo != null && this.userInfo.stories_pinned_available;
         this.userInfo = userInfo;
+        if (userInfo != null && topicId == 0) {
+            // Groups tab gate: construction may have run on a
+            // cached userFull with count 0; the fresh full must
+            // heal it on every path, not only userInfoDidLoad.
+            hasMedia[6] = userInfo.common_chats_count;
+        }
         updateTabs(true);
         if (userInfo != null && (stories_pinned_available != userInfo.stories_pinned_available)) {
             scrollToPage(TAB_STORIES);
@@ -6791,6 +6807,17 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     private long giftsLastHash;
     private boolean wasReordering;
     private int firstTab = -1;
+    private boolean storiesShowProgress(StoriesController.StoriesList list) {
+        // Skeleton only while a load is actually in flight or the
+        // cache is still being revalidated. The old condition
+        // (isLoading || internet && count > 0) kept the skeleton
+        // grid forever after a failed load with cached posts:
+        // the adapter hid the cache and the empty view never
+        // settled (2026-12-28 own profile Posts).
+        return list != null && (list.isLoading()
+                || hasInternet() && list.isOnlyCache());
+    }
+
     public void updateTabs(boolean animated) {
         if (scrollSlidingTextTabStrip == null) {
             return;
@@ -7414,7 +7441,9 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 updateOptionsSearch();
             }
             if (mediaPages[a].selectedType == TAB_COMMON_GROUPS) {
-                if (!commonGroupsAdapter.loading && !commonGroupsAdapter.endReached && commonGroupsAdapter.chats.isEmpty()) {
+                if (!commonGroupsAdapter.loading && commonGroupsAdapter.chats.isEmpty()
+                        && (!commonGroupsAdapter.endReached
+                                || commonGroupsAdapter.errorRetryDue())) {
                     commonGroupsAdapter.getChats(0, 100);
                 }
             } else if (mediaPages[a].selectedType == TAB_GROUPUSERS) {
@@ -7424,7 +7453,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 if (adapter != null) {
                     StoriesController.StoriesList storiesList = adapter.storiesList;
                     adapter.load(false);
-                    mediaPages[a].emptyView.showProgress(storiesList != null && (storiesList.isLoading() || hasInternet() && storiesList.getCount() > 0), animated);
+                    mediaPages[a].emptyView.showProgress(storiesShowProgress(storiesList), animated);
                     fastScrollVisible = storiesList != null && storiesList.getCount() > 0 && !isSearchingStories();
                 }
             } else if (mediaPages[a].selectedType == TAB_RECOMMENDED_CHANNELS) {
@@ -10333,6 +10362,13 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         private boolean firstLoaded;
         private boolean endReached;
         private int reqId;
+        private long lastErrorTime;
+        private int errorRetries;
+
+        private boolean errorRetryDue() {
+            return lastErrorTime != 0
+                    && System.currentTimeMillis() - lastErrorTime >= 15_000L;
+        }
 
         public CommonGroupsAdapter(Context context) {
             mContext = context;
@@ -10345,6 +10381,12 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             TLRPC.TL_messages_getCommonChats req = new TLRPC.TL_messages_getCommonChats();
             req.user_id = profileActivity.getMessagesController().getInputUser(getUserId());
             if (req.user_id instanceof TLRPC.TL_inputUserEmpty) {
+                // User not in cache yet: settle as a retryable
+                // error, not a silent empty page that never loads
+                // again within this profile.
+                lastErrorTime = System.currentTimeMillis();
+                endReached = true;
+                notifyDataSetChanged();
                 return;
             }
             req.limit = count;
@@ -10358,9 +10400,40 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     TLRPC.messages_Chats res = (TLRPC.messages_Chats) response;
                     profileActivity.getMessagesController().putChats(res.chats, false);
                     endReached = res.chats.isEmpty() || res.chats.size() != count;
-                    chats.addAll(res.chats);
+                    lastErrorTime = 0;
+                    errorRetries = 0;
+                    // Dedupe by id: a retried first page must not
+                    // double rows already shown.
+                    for (TLRPC.Chat chat : res.chats) {
+                        boolean exists = false;
+                        for (TLRPC.Chat existing : chats) {
+                            if (existing.id == chat.id) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (!exists) {
+                            chats.add(chat);
+                        }
+                    }
                 } else {
+                    // Retryable end state: skeleton stops, the
+                    // empty stub shows, and re-entering the tab
+                    // after the throttle (or the scheduled retry
+                    // below) loads again. endReached=true alone
+                    // wedged Groups for the whole profile session.
                     endReached = true;
+                    lastErrorTime = System.currentTimeMillis();
+                    if (errorRetries < 4) {
+                        errorRetries++;
+                        AndroidUtilities.runOnUIThread(() -> {
+                        if (chats.isEmpty() && !loading
+                                && errorRetryDue()) {
+                            endReached = false;
+                            getChats(0, 100);
+                        }
+                        }, 15_000L);
+                    }
                 }
 
                 for (int a = 0; a < mediaPages.length; a++) {
@@ -10388,6 +10461,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             chats.clear();
             loading = false;
             endReached = false;
+            lastErrorTime = 0;
+            errorRetries = 0;
             getChats(0, 100);
             TLRPC.User user = profileActivity.getMessagesController().getUser(getUserId());
             if (user != null) {
@@ -12860,7 +12935,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                         adapterSupport.notifyDataSetChanged();
                     }
                     if (mediaPage != null) {
-                        mediaPage.emptyView.showProgress(storiesList != null && (storiesList.isLoading() || hasInternet() && storiesList.getCount() > 0));
+                        mediaPage.emptyView.showProgress(storiesShowProgress(storiesList));
                     }
                 }
             };
@@ -13461,4 +13536,5 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         colors.add(Theme.key_chat_mediaTimeBackground);
     }
 }
+
 

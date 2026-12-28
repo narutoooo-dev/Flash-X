@@ -855,26 +855,33 @@ public final class FlashBridge {
         // ensureSelfProfile then never refetched (non-null), and
         // startupSync overwrote the cached self user without a
         // username/photo/badges: "@username disappears by itself".
-        if (selfProfile() != null
-                && me.equals(selfProfile().optString("id"))) {
+        // Merge source is the in-memory profile OR the persisted
+        // self_profile_<uid> cache: on cold start selfProfile() is
+        // null, so a partial bootstrap "me" row (no avatar_url key)
+        // used to overwrite the durable cache avatar-less and every
+        // later cold start painted the initial in profile/settings/
+        // bottom nav until a full select happened to land.
+        JSONObject knownSelf = cachedSelfProfile();
+        if (knownSelf != null && knownSelf != profile
+                && me.equals(knownSelf.optString("id"))) {
             try {
                 JSONArray newNames = profile.optJSONArray("usernames");
                 if (newNames == null) {
                     newNames = profile.optJSONArray("premium_usernames");
                 }
-                JSONArray oldNames = selfProfile().optJSONArray("usernames");
+                JSONArray oldNames = knownSelf.optJSONArray("usernames");
                 if (oldNames == null) {
-                    oldNames = selfProfile().optJSONArray("premium_usernames");
+                    oldNames = knownSelf.optJSONArray("premium_usernames");
                 }
                 if ((newNames == null || newNames.length() == 0)
                         && oldNames != null && oldNames.length() > 0) {
                     profile.put("usernames", oldNames);
                 }
-                java.util.Iterator<String> keys = selfProfile().keys();
+                java.util.Iterator<String> keys = knownSelf.keys();
                 while (keys.hasNext()) {
                     String key = keys.next();
                     if (!profile.has(key)) {
-                        profile.put(key, selfProfile().opt(key));
+                        profile.put(key, knownSelf.opt(key));
                     }
                 }
             } catch (Exception ignored) {}
@@ -943,7 +950,13 @@ public final class FlashBridge {
         boolean complete = selfProfile() != null
                 && me != null && me.equals(selfProfile().optString("id"))
                 && selfProfile().has("username")
+                // avatar_url key must have been answered too
+                // (explicit "" = really no photo): a username-only
+                // partial row counted complete and the own photo
+                // stayed an initial for the whole fresh window.
+                && selfProfile().has("avatar_url")
                 && (selfProfile().isNull("username")
+                    || "".equals(selfProfile().optString("username", "x"))
                     || (knownNames != null && knownNames.length() > 0));
         boolean fresh = System.currentTimeMillis()
                 - lastSelfProfileFetchAt[currentAccount()] < 60_000;
@@ -985,10 +998,62 @@ public final class FlashBridge {
                         if (done != null) done.run();
                     }
                     @Override public void onError(int code, String msg) {
+                        // Failed fetch (slow server) must not hold
+                        // the 60 s fresh window over a photo-less
+                        // partial identity; retry in ~10 s.
+                        lastSelfProfileFetchAt[currentAccount()] =
+                                System.currentTimeMillis() - 50_000;
                         if (done != null) done.run();
                     }
                 });
     }
+    /** Apply a fresh self profile row to the original current-user
+     *  object (profile header, Settings, bottom-nav avatar all read
+     *  UserConfig.getCurrentUser()). Caching alone left those
+     *  surfaces on the initial until a restart/dialogs reload. */
+    static void applySelfUser(JSONObject profile) {
+        if (profile == null) return;
+        try {
+            rememberViewerRole(profile);
+            JSONObject merged = selfProfile();
+            TLRPC.TL_user self = toUser(
+                    merged != null ? merged : profile, true);
+            if (self.id == 0) return;
+            UserConfig config = UserConfig.getInstance(currentAccount());
+            // Presence heartbeats also land here via realtime:
+            // only rewrite the saved identity when it changed.
+            TLRPC.User current = config.getCurrentUser();
+            long newPhotoId = self.photo instanceof
+                    TLRPC.TL_userProfilePhoto
+                    ? ((TLRPC.TL_userProfilePhoto) self.photo).photo_id
+                    : 0;
+            long oldPhotoId = current != null && current.photo
+                    instanceof TLRPC.TL_userProfilePhoto
+                    ? ((TLRPC.TL_userProfilePhoto) current.photo).photo_id
+                    : 0;
+            boolean unchanged = current != null
+                    && current.id == self.id
+                    && newPhotoId == oldPhotoId
+                    && java.util.Objects.equals(
+                            current.first_name, self.first_name)
+                    && java.util.Objects.equals(
+                            current.last_name, self.last_name)
+                    && java.util.Objects.equals(
+                            current.username, self.username);
+            if (!unchanged) {
+                config.setCurrentUser(self);
+                config.saveConfig(true);
+            }
+            MessagesController.getInstance(currentAccount())
+                    .putUser(self, true);
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) {
+                throw (VirtualMachineError) e;
+            }
+            FileLog.e(e);
+        }
+    }
+
     static String selfPhone() {
         String me = client().getUserId();
         String phone = me == null ? null : phoneByUser[currentAccount()].get(me);
@@ -2311,7 +2376,7 @@ public final class FlashBridge {
                         ? user.emoji_status
                         : new TLRPC.TL_emojiStatusEmpty();
                 updates.updates.add(statusUpdate);
-                if (user.self) rememberViewerRole(record);
+                if (user.self) applySelfUser(record);
                 pushUpdates(updates);
                 if (record.has("bio") || record.isNull("bio")) {
                     applyUserAbout(user.id,
@@ -2964,10 +3029,38 @@ public final class FlashBridge {
                     || "gift_transfers".equals(table)
                     || "stars_ledger".equals(table)) {
                 // Gift received/listed/pinned or catalog edited in
-                // Admin: profile gift tabs and the store reload from
-                // server on open; dialogs resync so a gift service
-                // message in an unknown chat still surfaces.
+                // Admin: dialogs resync so a gift service message
+                // in an unknown chat still surfaces, and an OPEN
+                // profile's Gifts tab/list reloads now -- ownership
+                // changes used to wait for re-entry, so a gift
+                // arriving (or a count healing) while the profile
+                // was open never added the tab.
                 loadDialogs(null);
+                if ("gift_ownership".equals(table)) {
+                    JSONObject giftChanged = record != null
+                            ? record : oldRecord;
+                    String giftOwnerId = giftChanged == null ? null
+                            : cleanText(giftChanged.optString(
+                                    "owner_id", null));
+                    String giftOwnerChatId = giftChanged == null ? null
+                            : cleanText(giftChanged.optString(
+                                    "owner_chat_id", null));
+                    org.telegram.messenger.AndroidUtilities
+                            .runOnUIThread(() -> {
+                                org.telegram.ui.Stars.StarsController
+                                        controller =
+                                        org.telegram.ui.Stars.StarsController
+                                                .getInstance(
+                                                        currentAccount());
+                                if (giftOwnerChatId != null) {
+                                    controller.invalidateProfileGifts(
+                                            -longId(giftOwnerChatId));
+                                } else if (giftOwnerId != null) {
+                                    controller.invalidateProfileGifts(
+                                            longId(giftOwnerId));
+                                }
+                            });
+                }
                 // Star rating (level) is spender-based: a gift
                 // purchase/resale/convert or an Admin rating change
                 // moves the buyer's badge. Refresh the cached
@@ -5910,6 +6003,23 @@ public final class FlashBridge {
                 premium && avatarVideo != null
                         && !avatarVideo.isEmpty()
                         && !"null".equals(avatarVideo));
+        // Seed the peer-photo download cache from the row we just
+        // mapped: the original avatar download then needs no extra
+        // profiles select (which also bypassed photo privacy and
+        // negative-cached failures for 5 minutes). An explicit
+        // empty avatar_url is a real removal/hide: drop the cache.
+        if (uid != null && !uid.isEmpty() && profile.has("avatar_url")) {
+            String avatarPath = FlashFiles.avatarPath(
+                    profile.optString("avatar_url", null));
+            if (avatarPath != null) {
+                avatarPathCache[currentAccount()].put(
+                        "user:" + uid, "avatars\n" + avatarPath);
+                avatarPathCacheAt[currentAccount()].put(
+                        "user:" + uid, System.currentTimeMillis());
+            } else {
+                invalidateAvatarCache(uid);
+            }
+        }
         String phone = phoneByUser[currentAccount()].get(uid);
         if (self && (phone == null || phone.isEmpty())) phone = selfPhone();
         // Number only where it belongs (Naruto 2026-12-25: the
@@ -6033,15 +6143,56 @@ public final class FlashBridge {
         return user;
     }
 
+    /** Fill unknown identity fields of {@code user} from an earlier
+     *  fuller object in the same payload. Only keys ABSENT from the
+     *  new row are unknown; an explicit "" is a server answer
+     *  (removed/hidden) and is never overwritten. */
+    private static void mergeKnownIdentity(TLRPC.TL_user known,
+            TLRPC.TL_user user, JSONObject profile) {
+        try {
+            if (!profile.has("avatar_url") && known.photo != null
+                    && !(known.photo
+                            instanceof TLRPC.TL_userProfilePhotoEmpty)
+                    && (user.photo == null || user.photo
+                            instanceof TLRPC.TL_userProfilePhotoEmpty)) {
+                user.photo = known.photo;
+            }
+            if (!profile.has("first_name")
+                    && !profile.has("display_name")
+                    && (user.first_name == null
+                        || user.first_name.isEmpty())
+                    && known.first_name != null
+                    && !known.first_name.isEmpty()) {
+                user.first_name = known.first_name;
+                if ((user.last_name == null
+                        || user.last_name.isEmpty())
+                        && known.last_name != null) {
+                    user.last_name = known.last_name;
+                }
+            }
+            if (!profile.has("username")
+                    && (user.username == null || user.username.isEmpty())
+                    && known.username != null
+                    && !known.username.isEmpty()) {
+                user.username = known.username;
+                if ((user.usernames == null || user.usernames.isEmpty())
+                        && known.usernames != null) {
+                    user.usernames.clear();
+                    user.usernames.addAll(known.usernames);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     private static void preserveCachedIdentity(TLRPC.TL_user user,
             JSONObject profile) {
         try {
             boolean needUsername = !profile.has("username")
                     && (user.username == null || user.username.isEmpty());
-            boolean needName = (!profile.has("first_name")
-                    && !profile.has("display_name"))
-                    || user.first_name == null
-                    || user.first_name.isEmpty();
+            // Explicit "" name keys are a server answer, not
+            // unknown: only absent name keys inherit the cache.
+            boolean needName = !profile.has("first_name")
+                    && !profile.has("display_name");
             boolean needPhoto = !profile.has("avatar_url");
             boolean needBadges = !profile.has("is_verified")
                     || !profile.has("is_premium")
@@ -6066,18 +6217,48 @@ public final class FlashBridge {
                         currentAccount()).getUser(user.id);
             } catch (Exception ignored) {}
             if (cached == null && user.self) {
+                // Cold start / profile before dialogs: no TL_user
+                // cache yet. Restore username AND photo/name from
+                // the durable self profile instead of returning an
+                // initial-only user that then poisons UserConfig
+                // (bottom nav/settings) and the users DB.
                 JSONObject self = cachedSelfProfile();
-                if (self != null && self.has("username")
-                        && !self.isNull("username")) {
-                    String name = cleanText(self.optString("username", null));
-                    if (needUsername && name != null) {
-                        user.username = name;
-                        TLRPC.TL_username active = new TLRPC.TL_username();
-                        active.username = name;
-                        active.active = true;
-                        active.editable = true;
-                        user.usernames.clear();
-                        user.usernames.add(active);
+                if (self != null) {
+                    if (needUsername && self.has("username")) {
+                        String name = cleanText(
+                                self.optString("username", null));
+                        if (name != null) {
+                            user.username = name;
+                            TLRPC.TL_username active =
+                                    new TLRPC.TL_username();
+                            active.username = name;
+                            active.active = true;
+                            active.editable = true;
+                            user.usernames.clear();
+                            user.usernames.add(active);
+                        }
+                    }
+                    if (needPhoto) {
+                        String avatar = cleanText(
+                                self.optString("avatar_url", null));
+                        if (avatar != null) {
+                            user.photo = FlashFiles.userPhoto(
+                                    avatar, self.optString("id"));
+                        }
+                    }
+                    if (needName && (user.first_name == null
+                            || user.first_name.isEmpty())) {
+                        String first = cleanText(
+                                self.optString("first_name", null));
+                        if (first == null) {
+                            String display = cleanText(self.optString(
+                                    "display_name", null));
+                            if (display != null
+                                    && !"Telegram".equals(display)) {
+                                first = display.split("\\s+", 2)[0];
+                            }
+                        }
+                        if (first != null) user.first_name = first;
                     }
                 }
                 return;
@@ -6088,8 +6269,7 @@ public final class FlashBridge {
                 user.usernames.clear();
                 user.usernames.addAll(cached.usernames);
             }
-            if ((needUsername || user.username == null)
-                    && cached.username != null
+            if (needUsername && cached.username != null
                     && !cached.username.isEmpty()) {
                 user.username = cached.username;
             }
@@ -6107,6 +6287,16 @@ public final class FlashBridge {
                     && !(cached.photo
                             instanceof TLRPC.TL_userProfilePhotoEmpty)) {
                 user.photo = cached.photo;
+            } else if (needPhoto && user.self) {
+                // Cached TL_user already poisoned empty: the durable
+                // self profile still knows the real avatar path.
+                JSONObject self = cachedSelfProfile();
+                String avatar = self == null ? null : cleanText(
+                        self.optString("avatar_url", null));
+                if (avatar != null) {
+                    user.photo = FlashFiles.userPhoto(
+                            avatar, self.optString("id"));
+                }
             }
             if (!profile.has("is_verified")) user.verified = cached.verified;
             if (!profile.has("is_premium")) user.premium = cached.premium;
@@ -6401,12 +6591,33 @@ public final class FlashBridge {
                 && !photoMedia.optString("path", "").isEmpty()
                 ? FlashFiles.userPhotoMedia(photoMedia)
                 : FlashFiles.userPhoto(bot.optString("photo_url", null), botId);
+        if (botId != null && !botId.isEmpty()) {
+            String botAvatarPath = photoMedia != null
+                    && !photoMedia.optString("path", "").isEmpty()
+                    ? photoMedia.optString("path", "")
+                    : FlashFiles.avatarPath(
+                            bot.optString("photo_url", null));
+            String botAvatarBucket = photoMedia != null
+                    && !photoMedia.optString("path", "").isEmpty()
+                    ? photoMedia.optString("bucket", "media")
+                    : "avatars";
+            if (botAvatarPath != null && !botAvatarPath.isEmpty()) {
+                avatarPathCache[currentAccount()].put(
+                        "user:" + botId,
+                        botAvatarBucket + "\n" + botAvatarPath);
+                avatarPathCacheAt[currentAccount()].put(
+                        "user:" + botId, System.currentTimeMillis());
+            } else if (bot.has("photo_url") || bot.has("photo_media")) {
+                invalidateAvatarCache(botId);
+            }
+        }
         user.status = new TLRPC.TL_userStatusOffline();
         // Partial bot row: absent name/username/photo inherit cache.
         try {
             TLRPC.User cachedBot = cachedUser(user.id);
             if (cachedBot != null) {
-                if ((user.first_name == null
+                if (!bot.has("display_name") && !bot.has("username")
+                        && (user.first_name == null
                         || user.first_name.isEmpty())
                         && cachedBot.first_name != null
                         && !cachedBot.first_name.isEmpty()) {
@@ -6968,6 +7179,19 @@ public final class FlashBridge {
             result.flags |= 1 << 13;
         }
         result.photo = FlashFiles.chatPhoto(chat.optString("avatar_url", null), chatId);
+        if (chatId != null && !chatId.isEmpty() && chat.has("avatar_url")) {
+            String chatAvatarPath = FlashFiles.avatarPath(
+                    chat.optString("avatar_url", null));
+            if (chatAvatarPath != null) {
+                avatarPathCache[currentAccount()].put(
+                        "chat:" + chatId, "avatars\n" + chatAvatarPath);
+                avatarPathCacheAt[currentAccount()].put(
+                        "chat:" + chatId, System.currentTimeMillis());
+            } else {
+                avatarPathCache[currentAccount()].remove("chat:" + chatId);
+                avatarPathCacheAt[currentAccount()].remove("chat:" + chatId);
+            }
+        }
         result.date = (int) epochSeconds(chat.optString("created_at", null));
         result.color = peerColor(chat, "color_index", "background_emoji_id",
                 "name");
@@ -7116,10 +7340,9 @@ public final class FlashBridge {
                     && !"direct".equals(type)) {
                 result.title = cached.title;
             }
-            // Photo: absent key or empty string = unknown; explicit
-            // JSON null in a full row = real removal, honoured.
-            boolean avatarUnknown = !chat.has("avatar_url")
-                    || "".equals(chat.optString("avatar_url", ""));
+            // Photo: absent key = unknown; explicit "" (stripped
+            // JSON null marker) = real removal, honoured.
+            boolean avatarUnknown = !chat.has("avatar_url");
             if (emptyPhoto(result.photo) && !emptyPhoto(cached.photo)
                     && avatarUnknown) {
                 result.photo = cached.photo;
@@ -7134,7 +7357,8 @@ public final class FlashBridge {
                 result.usernames.clear();
                 result.usernames.addAll(cached.usernames);
             }
-            if (result.username == null && cached.username != null
+            if (!chat.has("username") && result.username == null
+                    && cached.username != null
                     && !cached.username.isEmpty()) {
                 result.username = cached.username;
                 result.has_link = true;
@@ -9392,6 +9616,18 @@ public final class FlashBridge {
                                         if (profile != null) {
                                             TLRPC.TL_user user = toUser(profile,
                                                     me != null && me.equals(profile.optString("id")));
+                                            // Same peer appears in many
+                                            // dialogs; a later partial
+                                            // member profile must not
+                                            // overwrite the fuller user
+                                            // built earlier in this
+                                            // payload (photo/name -> #).
+                                            TLRPC.User earlier = users.get(user.id);
+                                            if (earlier instanceof TLRPC.TL_user) {
+                                                mergeKnownIdentity(
+                                                        (TLRPC.TL_user) earlier,
+                                                        user, profile);
+                                            }
                                             users.put(user.id, user);
                                         }
                                         String memberId = cleanText(
@@ -11668,9 +11904,22 @@ public final class FlashBridge {
         TLRPC.TL_user user = new TLRPC.TL_user();
         user.id = longId(uuid);
         user.access_hash = user.id;
-        user.first_name = "";
+        // A failed/empty profile read (slow server) must paint the
+        // last known identity, not "#": name and avatar path are
+        // already known from earlier rows in this process.
+        String knownName = uuid == null ? null
+                : cleanText(nameByUser[currentAccount()].get(uuid));
+        user.first_name = knownName == null ? "" : knownName;
         user.last_name = "";
-        user.photo = new TLRPC.TL_userProfilePhotoEmpty();
+        String cachedAvatar = uuid == null ? null
+                : avatarPathCache[currentAccount()].get("user:" + uuid);
+        int avatarSep = cachedAvatar == null ? -1
+                : cachedAvatar.indexOf('\n');
+        user.photo = avatarSep > 0
+                && "avatars".equals(cachedAvatar.substring(0, avatarSep))
+                ? FlashFiles.userPhoto(
+                        cachedAvatar.substring(avatarSep + 1), uuid)
+                : new TLRPC.TL_userProfilePhotoEmpty();
         user.status = new TLRPC.TL_userStatusOffline();
         user.min = true;
         applyUserFlags(user);
@@ -14583,6 +14832,10 @@ public final class FlashBridge {
                     return;
                 }
             }
+            // Definitive answers (found, or server says none) are
+            // cached; transient errors are NOT: negative-caching a
+            // slow-server failure kept the letter avatar for 5
+            // minutes after the server recovered.
             java.util.function.BiConsumer<String, String> answer =
                     (bucket, path) -> {
                         if (cacheKey != null) {
@@ -14594,6 +14847,8 @@ public final class FlashBridge {
                         }
                         callback.onAvatar(bucket, path);
                     };
+            java.util.function.BiConsumer<String, String> answerUncached =
+                    (bucket, path) -> callback.onAvatar(bucket, path);
             if (chatId != null) {
                 client().select("chats", "id=eq." + chatId + "&select=avatar_url",
                         new FlashSupabaseClient.Callback<JSONArray>() {
@@ -14607,28 +14862,45 @@ public final class FlashBridge {
                                         path);
                             }
                             @Override public void onError(int code, String msg) {
-                                answer.accept(null, null);
+                                answerUncached.accept(null, null);
                             }
                         });
             } else if (authorId != null) {
-                client().select("profiles", "id=eq." + authorId + "&select=avatar_url",
-                        new FlashSupabaseClient.Callback<JSONArray>() {
-                            @Override public void onSuccess(JSONArray rows) {
-                                JSONObject row = rows.length() > 0
-                                        ? rows.optJSONObject(0) : null;
-                                String path = row == null ? null
-                                        : FlashFiles.avatarPath(
-                                                row.optString("avatar_url", null));
-                                if (path != null) {
-                                    answer.accept("avatars", path);
-                                } else {
-                                    resolveBotAvatar(authorId, answer);
+                // Scrubbed read, not a direct profiles select: the
+                // direct select bypassed photo privacy (main photo
+                // for viewers who should see the public photo/none)
+                // and RLS-empty answers for other accounts fell
+                // through to the bot lookup + negative cache, which
+                // is exactly a real photo rendering as an initial.
+                try {
+                    client().rpc("flash_profiles_for",
+                            new JSONObject().put("p_ids",
+                                    new JSONArray().put(authorId)),
+                            new FlashSupabaseClient.Callback<JSONArray>() {
+                                @Override public void onSuccess(JSONArray rows) {
+                                    JSONObject row = rows.length() > 0
+                                            ? rows.optJSONObject(0) : null;
+                                    String path = row == null ? null
+                                            : FlashFiles.avatarPath(
+                                                    row.optString("avatar_url", null));
+                                    if (path != null) {
+                                        answer.accept("avatars", path);
+                                    } else if (row != null
+                                            && row.has("avatar_url")) {
+                                        // Server answered: no visible
+                                        // photo for this viewer.
+                                        answer.accept(null, null);
+                                    } else {
+                                        resolveBotAvatar(authorId, answer);
+                                    }
                                 }
-                            }
-                            @Override public void onError(int code, String msg) {
-                                resolveBotAvatar(authorId, answer);
-                            }
-                        });
+                                @Override public void onError(int code, String msg) {
+                                    resolveBotAvatar(authorId, answerUncached);
+                                }
+                            });
+                } catch (Exception e) {
+                    resolveBotAvatar(authorId, answerUncached);
+                }
             } else {
                 answer.accept(null, null);
             }
@@ -18341,6 +18613,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

@@ -1834,11 +1834,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     }
 
     public int getGiftsCount() {
-        final Page page = getCurrentPage();
-        if (page == null || page.list == list) {
-            if (list != null && list.totalCount > 0) return list.totalCount;
-        } else {
-            if (page.list != null && page.list.totalCount > 0) return page.list.totalCount;
+        // Tab visibility follows the ALL-gifts list, never the
+        // currently selected collection page: a small/empty
+        // collection must not shrink the count that gates (and
+        // heals) the Gifts tab, and loaded rows count even before
+        // a total lands.
+        if (list != null) {
+            final int loaded = Math.max(list.totalCount, list.gifts.size());
+            if (loaded > 0) return loaded;
         }
         if (dialogId >= 0) {
             final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
@@ -2161,3 +2164,4 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         });
     }
 }
+

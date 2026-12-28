@@ -63,11 +63,11 @@ public final class FlashStories {
             } else if (object instanceof TL_stories.TL_stories_getPinnedStories) {
                 TL_stories.TL_stories_getPinnedStories req =
                         (TL_stories.TL_stories_getPinnedStories) object;
-                list(req.peer, true, false, req.limit, cb);
+                list(req.peer, true, false, req.offset_id, req.limit, cb);
             } else if (object instanceof TL_stories.TL_stories_getStoriesArchive) {
                 TL_stories.TL_stories_getStoriesArchive req =
                         (TL_stories.TL_stories_getStoriesArchive) object;
-                list(req.peer, false, true, req.limit, cb);
+                list(req.peer, false, true, req.offset_id, req.limit, cb);
             } else if (object instanceof TL_stories.togglePinned) {
                 TL_stories.togglePinned req = (TL_stories.togglePinned) object;
                 togglePinned(req.peer, req.id, req.pinned, cb);
@@ -906,25 +906,51 @@ public final class FlashStories {
     }
 
     private static void list(TLRPC.InputPeer input, boolean pinned, boolean archive,
-                             int limit, RequestDelegate cb) {
+                             int offset, int limit, RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
+            if (authorId == null && chatId == null) {
+                // Unresolvable peer (id mapping missing): an honest
+                // empty end state, not author_id=eq.null rows that
+                // read as a load that never settles.
+                FlashBridge.ok(cb, new TL_stories.TL_stories_stories());
+                return;
+            }
             String filter = chatId != null ? "chat_id=eq." + chatId
                     : "author_id=eq." + authorId;
             if (pinned) filter += "&is_pinned=eq.true";
             if (archive) filter += "&expires_at=lte." + Instant.now().toString();
+            // Real pagination + total count. offset is the loaded
+            // count (story ids are uuid hashes, not a monotonic
+            // cursor -- see StoriesList.load). The old handler
+            // ignored the offset, returned the newest page every
+            // time and reported count = page size, so Posts either
+            // truncated at the first page or, with a cached total
+            // above it, skeleton-looped on the same page. One
+            // bounded read (500) slices the page in memory; views
+            // and reactions load for the page rows only.
             FlashBridge.client().select("stories",
-                    filter + "&select=*&order=created_at.desc&limit="
-                            + Math.max(1, Math.min(limit <= 0 ? 50 : limit, 100)),
+                    filter + "&select=*&order=created_at.desc&limit=500",
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            loadViewsAndReactions(rows, () -> {
+                            final int total = rows.length();
+                            final int from = Math.max(0,
+                                    Math.min(offset, total));
+                            final int pageLimit = Math.max(1,
+                                    Math.min(limit <= 0 ? 50 : limit, 100));
+                            final int to = Math.min(total, from + pageLimit);
+                            final JSONArray page = new JSONArray();
+                            for (int i = from; i < to; i++) {
+                                JSONObject row = rows.optJSONObject(i);
+                                if (row != null) page.put(row);
+                            }
+                            loadViewsAndReactions(page, () -> {
                                 TL_stories.TL_stories_stories res =
                                         new TL_stories.TL_stories_stories();
-                                for (int i = rows.length() - 1; i >= 0; i--) {
-                                    JSONObject row = rows.optJSONObject(i);
+                                for (int i = page.length() - 1; i >= 0; i--) {
+                                    JSONObject row = page.optJSONObject(i);
                                     if (row != null) res.stories.add(toStory(row));
                                 }
-                                res.count = res.stories.size();
+                                res.count = total;
                                 FlashBridge.ok(cb, res);
                             });
                         }
@@ -2089,6 +2115,7 @@ public final class FlashStories {
         }
     }
 }
+
 
 
 

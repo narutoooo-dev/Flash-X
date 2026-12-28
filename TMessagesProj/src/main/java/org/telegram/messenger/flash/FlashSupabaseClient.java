@@ -88,16 +88,31 @@ public final class FlashSupabaseClient {
      * boundary so every optString/optJSONObject falls back correctly.
      * isNull(key) still returns true for a missing key, so existing
      * isNull checks keep their meaning.
+     *
+     * Identity exception (profile-photo regression 2026-12-28):
+     * stripping avatar_url/username/name nulls made "photo removed
+     * or privacy-hidden" indistinguishable from "key unknown in a
+     * partial row". Partial rows then either resurrected a removed
+     * photo from cache or, when no cache existed yet, minted an
+     * empty-photo user that poisoned the cache/DB (own initial in
+     * profile/settings/bottom nav, "#" for a peer). Identity keys
+     * keep an explicit "" marker: has()=true means the server
+     * answered, absent still means unknown.
      */
     static JSONObject stripNulls(JSONObject json) {
         if (json == null) return null;
         java.util.Iterator<String> keys = json.keys();
         java.util.ArrayList<String> remove = new java.util.ArrayList<>();
+        java.util.ArrayList<String> markEmpty = new java.util.ArrayList<>();
         while (keys.hasNext()) {
             String key = keys.next();
             Object value = json.opt(key);
             if (value == null || value == JSONObject.NULL) {
-                remove.add(key);
+                if (isIdentityKey(key)) {
+                    markEmpty.add(key);
+                } else {
+                    remove.add(key);
+                }
             } else if (value instanceof JSONObject) {
                 stripNulls((JSONObject) value);
             } else if (value instanceof JSONArray) {
@@ -105,7 +120,21 @@ public final class FlashSupabaseClient {
             }
         }
         for (String key : remove) json.remove(key);
+        for (String key : markEmpty) {
+            try { json.put(key, ""); } catch (Exception ignored) {}
+        }
         return json;
+    }
+
+    private static boolean isIdentityKey(String key) {
+        return "avatar_url".equals(key)
+                || "fallback_avatar_url".equals(key)
+                || "avatar_video_url".equals(key)
+                || "photo_url".equals(key)
+                || "username".equals(key)
+                || "first_name".equals(key)
+                || "last_name".equals(key)
+                || "display_name".equals(key);
     }
 
     static JSONArray stripNulls(JSONArray array) {
@@ -1814,6 +1843,7 @@ public final class FlashSupabaseClient {
                 withDeadline(fn, 30_000, callback));
     }
 }
+
 
 
 

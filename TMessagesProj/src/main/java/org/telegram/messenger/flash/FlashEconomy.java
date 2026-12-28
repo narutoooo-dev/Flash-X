@@ -1348,110 +1348,241 @@ public final class FlashEconomy {
 
     private static void savedStarGifts(TL_stars.getSavedStarGifts req,
                                        RequestDelegate cb) {
-        // Collection memberships first (one indexed RPC): they fill
-        // SavedStarGift.collection_id (original menu checkmarks) and,
-        // for a collection tab (flags 64 + collection_id), the exact
-        // ordered ownership ids of that tab. Failure is non-fatal
-        // for the all-gifts tab; a collection tab then honestly
-        // shows empty instead of every gift.
-        String[] peer0 = giftPeer(req == null ? null : req.peer);
-        boolean collectionTab = req != null && (req.flags & 64) != 0
-                && req.collection_id != 0;
-        try {
-            JSONObject args = collectionPeerArgs(peer0);
-            FlashBridge.client().rpc(
-                    "flash_gift_collection_memberships", args,
-                    new FlashSupabaseClient.Callback<JSONArray>() {
-                        @Override public void onSuccess(JSONArray rows) {
-                            java.util.HashMap<String,
-                                    ArrayList<Integer>> memberships =
-                                    new java.util.HashMap<>();
-                            for (int i = 0; i < rows.length(); i++) {
-                                JSONObject row = rows.optJSONObject(i);
-                                if (row == null) continue;
-                                String own = row.optString(
-                                        "ownership_id", "");
-                                if (own.isEmpty()) continue;
-                                ArrayList<Integer> ids = memberships.get(own);
-                                if (ids == null) {
-                                    ids = new ArrayList<>();
-                                    memberships.put(own, ids);
-                                }
-                                ids.add(row.optInt("collection_id", 0));
-                            }
-                            if (!collectionTab) {
-                                savedStarGiftsInner(req, cb,
-                                        memberships, null);
-                                return;
-                            }
-                            try {
-                                JSONObject itemArgs =
-                                        collectionPeerArgs(peer0);
-                                itemArgs.put("p_collection_id",
-                                        req.collection_id);
-                                FlashBridge.client().rpc(
-                                        "flash_gift_collection_items",
-                                        itemArgs,
-                                        new FlashSupabaseClient
-                                                .Callback<JSONArray>() {
-                                            @Override public void
-                                            onSuccess(JSONArray ids) {
-                                                ArrayList<String> order =
-                                                        new ArrayList<>();
-                                                for (int i = 0;
-                                                     i < ids.length();
-                                                     i++) {
-                                                    String id = ids
-                                                            .optString(i, "");
-                                                    if (!id.isEmpty()) {
-                                                        order.add(id);
-                                                    }
-                                                }
-                                                savedStarGiftsInner(req, cb,
-                                                        memberships, order);
-                                            }
-                                            @Override public void
-                                            onError(int code, String msg) {
-                                                FlashBridge.err(cb, 400,
-                                                        giftError(msg));
-                                            }
-                                        });
-                            } catch (Exception e) {
-                                FlashBridge.err(cb, 400,
-                                        "STARGIFT_COLLECTION_NOT_FOUND");
-                            }
-                        }
-                        @Override public void onError(int code, String msg) {
-                            if (collectionTab) {
-                                FlashBridge.err(cb, 400, giftError(msg));
-                            } else {
-                                savedStarGiftsInner(req, cb,
-                                        new java.util.HashMap<>(), null);
-                            }
-                        }
-                    });
-        } catch (Exception e) {
-            savedStarGiftsInner(req, cb, new java.util.HashMap<>(),
-                    collectionTab ? new ArrayList<>() : null);
-        }
-    }
-
-    private static void savedStarGiftsInner(
-            TL_stars.getSavedStarGifts req, RequestDelegate cb,
-            java.util.HashMap<String, ArrayList<Integer>> memberships,
-            ArrayList<String> collectionOrder) {
+        // Memberships, collection order, the ownership rows and the
+        // channel notify opt-in are independent reads: fire them in
+        // parallel and join exactly once. They used to chain
+        // (memberships -> ownership -> profiles), so on a slow
+        // server the Gifts tab/list stacked 30 s deadlines and read
+        // as missing/endless (2026-12-28). Failure semantics kept:
+        // memberships failure is non-fatal for All Gifts, fatal for
+        // a collection tab; ownership failure is a real error so
+        // the client keeps its rows and retries, never an empty
+        // success that vanishes every gift.
         String me = FlashBridge.client().getUserId();
         String[] peer = giftPeer(req == null ? null : req.peer);
         boolean chatPeer = peer[1] != null;
         boolean ownProfile = !chatPeer && peer[0] != null
                 && peer[0].equals(me);
-        if (chatPeer && peer[1] == null) {
+        boolean collectionTab = req != null && (req.flags & 64) != 0
+                && req.collection_id != 0;
+        if (!chatPeer && peer[0] == null) {
             FlashBridge.ok(cb, new TL_stars.TL_payments_savedStarGifts());
             return;
         }
-        // Other people's profiles show displayed gifts only (RLS also
-        // enforces this server-side); your own list shows everything
-        // owned. Channel/group profiles show their displayed gifts.
+        final java.util.HashMap<String, ArrayList<Integer>> memberships =
+                new java.util.HashMap<>();
+        final ArrayList<String>[] orderBox = new ArrayList[1];
+        final JSONArray[] rowsBox = new JSONArray[1];
+        final boolean[] chatNotify = new boolean[2];
+        final String[] failure = new String[1];
+        final java.util.concurrent.atomic.AtomicInteger pending =
+                new java.util.concurrent.atomic.AtomicInteger(
+                        2 + (collectionTab ? 1 : 0) + (chatPeer ? 1 : 0));
+        final java.util.concurrent.atomic.AtomicBoolean answered =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        Runnable join = () -> {
+            if (pending.decrementAndGet() > 0
+                    || !answered.compareAndSet(false, true)) {
+                return;
+            }
+            if (failure[0] != null) {
+                FlashBridge.err(cb,
+                        "FLASH_ERROR".equals(failure[0]) ? 500 : 400,
+                        failure[0]);
+                return;
+            }
+            JSONArray rows = rowsBox[0] == null
+                    ? new JSONArray() : rowsBox[0];
+            ArrayList<String> collectionOrder = orderBox[0];
+            TL_stars.TL_payments_savedStarGifts res =
+                    new TL_stars.TL_payments_savedStarGifts();
+            ArrayList<String> fromIds = new ArrayList<>();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null || savedGiftExcluded(req, row)) {
+                    continue;
+                }
+                String ownershipId = row.optString("id", "");
+                if (collectionOrder != null
+                        && !collectionOrder.contains(ownershipId)) {
+                    continue;
+                }
+                TL_stars.TL_savedStarGift savedGift = toSavedGift(row);
+                ArrayList<Integer> collectionIds =
+                        memberships.get(ownershipId);
+                if (collectionIds != null && !collectionIds.isEmpty()) {
+                    savedGift.collection_id.addAll(collectionIds);
+                    savedGift.flags |= 1 << 15;
+                }
+                res.gifts.add(savedGift);
+                String from = row.optString("acquired_from", "");
+                fromIds.add(!from.isEmpty() && !"null".equals(from)
+                        && !row.optBoolean("name_hidden", false)
+                        ? from : "");
+            }
+            if (collectionOrder != null) {
+                java.util.Collections.sort(res.gifts,
+                        (a, b) -> Integer.compare(
+                                collectionOrder.indexOf(
+                                        FlashBridge.uuidForLong(a.saved_id)),
+                                collectionOrder.indexOf(
+                                        FlashBridge.uuidForLong(b.saved_id))));
+            } else if (req != null && req.sort_by_value) {
+                java.util.Collections.sort(res.gifts,
+                        (a, b) -> Long.compare(giftValue(b), giftValue(a)));
+            }
+            // Real pagination: count is the filtered total, the
+            // page is sliced by the numeric offset the client
+            // echoes back as next_offset. Ignoring offset/limit
+            // returned every gift on every page (and truncated
+            // silently at the old 200-row select cap).
+            final int total = res.gifts.size();
+            int offset = 0;
+            try {
+                offset = req == null || req.offset == null
+                        || req.offset.isEmpty()
+                        ? 0 : Integer.parseInt(req.offset);
+            } catch (Exception ignored) {
+                offset = 0;
+            }
+            final int from = Math.max(0, Math.min(offset, total));
+            final int pageLimit = Math.max(1, Math.min(
+                    req == null || req.limit <= 0 ? 30 : req.limit, 100));
+            final int to = Math.min(total, from + pageLimit);
+            ArrayList<TL_stars.SavedStarGift> page =
+                    new ArrayList<>(res.gifts.subList(from, to));
+            res.gifts.clear();
+            res.gifts.addAll(page);
+            res.count = total;
+            res.next_offset = to < total ? String.valueOf(to) : null;
+            if (chatPeer && chatNotify[0]) {
+                res.flags |= 2;
+                res.chat_notifications_enabled = chatNotify[1];
+            }
+            prefetchGiftArtwork(null, rows);
+            ArrayList<String> userIds = new ArrayList<>();
+            if (collectionOrder == null
+                    && !(req != null && req.sort_by_value)) {
+                for (int i = from; i < to && i < fromIds.size(); i++) {
+                    String fromId = fromIds.get(i);
+                    if (!fromId.isEmpty() && !userIds.contains(fromId)) {
+                        userIds.add(fromId);
+                    }
+                }
+            } else {
+                for (String fromId : fromIds) {
+                    if (!fromId.isEmpty() && !userIds.contains(fromId)) {
+                        userIds.add(fromId);
+                    }
+                }
+            }
+            if (userIds.isEmpty()) {
+                FlashBridge.ok(cb, res);
+            } else {
+                FlashBridge.loadProfiles(userIds, users -> {
+                    res.users.addAll(users);
+                    FlashBridge.ok(cb, res);
+                });
+            }
+        };
+        try {
+            FlashBridge.client().rpc("flash_gift_collection_memberships",
+                    collectionPeerArgs(peer),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            synchronized (memberships) {
+                                for (int i = 0; i < rows.length(); i++) {
+                                    JSONObject row = rows.optJSONObject(i);
+                                    if (row == null) continue;
+                                    String own = row.optString(
+                                            "ownership_id", "");
+                                    if (own.isEmpty()) continue;
+                                    ArrayList<Integer> ids =
+                                            memberships.get(own);
+                                    if (ids == null) {
+                                        ids = new ArrayList<>();
+                                        memberships.put(own, ids);
+                                    }
+                                    ids.add(row.optInt("collection_id", 0));
+                                }
+                            }
+                            join.run();
+                        }
+                        @Override public void onError(int code, String msg) {
+                            if (collectionTab && failure[0] == null) {
+                                failure[0] = giftError(msg);
+                            }
+                            join.run();
+                        }
+                    });
+        } catch (Exception e) {
+            if (collectionTab && failure[0] == null) {
+                failure[0] = "STARGIFT_COLLECTION_NOT_FOUND";
+            }
+            join.run();
+        }
+        if (collectionTab) {
+            try {
+                JSONObject itemArgs = collectionPeerArgs(peer);
+                itemArgs.put("p_collection_id", req.collection_id);
+                FlashBridge.client().rpc("flash_gift_collection_items",
+                        itemArgs,
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray ids) {
+                                ArrayList<String> order = new ArrayList<>();
+                                for (int i = 0; i < ids.length(); i++) {
+                                    String id = ids.optString(i, "");
+                                    if (!id.isEmpty()) order.add(id);
+                                }
+                                orderBox[0] = order;
+                                join.run();
+                            }
+                            @Override public void onError(int code,
+                                                          String msg) {
+                                if (failure[0] == null) {
+                                    failure[0] = giftError(msg);
+                                }
+                                join.run();
+                            }
+                        });
+            } catch (Exception e) {
+                if (failure[0] == null) {
+                    failure[0] = "STARGIFT_COLLECTION_NOT_FOUND";
+                }
+                join.run();
+            }
+        }
+        if (chatPeer) {
+            try {
+                FlashBridge.client().select("chat_members",
+                        "chat_id=eq." + peer[1]
+                                + "&user_id=eq." + me
+                                + "&select=notify_settings",
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray members) {
+                                JSONObject member = members.length() > 0
+                                        ? members.optJSONObject(0) : null;
+                                JSONObject notify = member == null ? null
+                                        : member.optJSONObject(
+                                                "notify_settings");
+                                chatNotify[0] = true;
+                                chatNotify[1] = notify != null && notify
+                                        .optBoolean("star_gifts", false);
+                                join.run();
+                            }
+                            @Override public void onError(int code,
+                                                          String msg) {
+                                join.run();
+                            }
+                        });
+            } catch (Exception e) {
+                join.run();
+            }
+        }
+        // Other people's profiles show displayed gifts only (RLS
+        // also enforces this server-side); your own list shows
+        // everything owned. Channel/group profiles show their
+        // displayed gifts.
         String filter = (chatPeer
                 ? "owner_chat_id=eq." + peer[1]
                 : "owner_id=eq." + peer[0])
@@ -1459,134 +1590,25 @@ public final class FlashEconomy {
                 + (ownProfile ? "" : "&is_displayed=eq.true")
                 + "&select=*,gifts_catalog(*),gift_craft_models(*)"
                 + "&order=pinned_to_top.desc,pinned_order.asc.nullslast,"
-                + "created_at.desc&limit=200";
-        // Channel gift-notification opt-in fetched in parallel
-        // with the gifts themselves (was a chained third RTT).
-        final boolean[] chatNotify = new boolean[2];
-        final java.util.concurrent.atomic.AtomicInteger notifyPending =
-                new java.util.concurrent.atomic.AtomicInteger(
-                        chatPeer ? 1 : 0);
-        final Runnable[] finishHolder = new Runnable[1];
-        if (chatPeer) {
-            FlashBridge.client().select("chat_members",
-                    "chat_id=eq." + peer[1]
-                            + "&user_id=eq." + me
-                            + "&select=notify_settings",
+                + "created_at.desc&limit=1000";
+        try {
+            FlashBridge.client().select("gift_ownership", filter,
                     new FlashSupabaseClient.Callback<JSONArray>() {
-                        @Override public void onSuccess(JSONArray members) {
-                            JSONObject member = members.length() > 0
-                                    ? members.optJSONObject(0) : null;
-                            JSONObject notify = member == null ? null
-                                    : member.optJSONObject("notify_settings");
-                            chatNotify[0] = true;
-                            chatNotify[1] = notify != null && notify
-                                    .optBoolean("star_gifts", false);
-                            if (notifyPending.decrementAndGet() <= 0
-                                    && finishHolder[0] != null) {
-                                finishHolder[0].run();
-                            }
+                        @Override public void onSuccess(JSONArray rows) {
+                            rowsBox[0] = rows;
+                            join.run();
                         }
                         @Override public void onError(int code, String msg) {
-                            if (notifyPending.decrementAndGet() <= 0
-                                    && finishHolder[0] != null) {
-                                finishHolder[0].run();
+                            if (failure[0] == null) {
+                                failure[0] = "FLASH_ERROR";
                             }
+                            join.run();
                         }
                     });
+        } catch (Exception e) {
+            if (failure[0] == null) failure[0] = "FLASH_ERROR";
+            join.run();
         }
-        FlashBridge.client().select("gift_ownership", filter,
-                new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray rows) {
-                        TL_stars.TL_payments_savedStarGifts res =
-                                new TL_stars.TL_payments_savedStarGifts();
-                        ArrayList<String> userIds = new ArrayList<>();
-                        for (int i = 0; i < rows.length(); i++) {
-                            JSONObject row = rows.optJSONObject(i);
-                            if (row == null
-                                    || savedGiftExcluded(req, row)) continue;
-                            String ownershipId = row.optString("id", "");
-                            if (collectionOrder != null
-                                    && !collectionOrder
-                                            .contains(ownershipId)) {
-                                continue;
-                            }
-                            TL_stars.TL_savedStarGift savedGift =
-                                    toSavedGift(row);
-                            ArrayList<Integer> collectionIds =
-                                    memberships.get(ownershipId);
-                            if (collectionIds != null
-                                    && !collectionIds.isEmpty()) {
-                                savedGift.collection_id
-                                        .addAll(collectionIds);
-                                savedGift.flags |= 1 << 15;
-                            }
-                            res.gifts.add(savedGift);
-                            String from = row.optString(
-                                    "acquired_from", "");
-                            if (!from.isEmpty() && !"null".equals(from)
-                                    && !row.optBoolean("name_hidden", false)
-                                    && !userIds.contains(from)) {
-                                userIds.add(from);
-                            }
-                        }
-                        if (collectionOrder != null) {
-                            java.util.Collections.sort(res.gifts,
-                                    (a, b) -> Integer.compare(
-                                            collectionOrder.indexOf(
-                                                    FlashBridge.uuidForLong(
-                                                            a.saved_id)),
-                                            collectionOrder.indexOf(
-                                                    FlashBridge.uuidForLong(
-                                                            b.saved_id))));
-                        } else if (req != null && req.sort_by_value) {
-                            java.util.Collections.sort(res.gifts,
-                                    (a, b) -> Long.compare(
-                                            giftValue(b), giftValue(a)));
-                        }
-                        res.count = res.gifts.size();
-                        prefetchGiftArtwork(null, rows);
-                        Runnable finish = () -> {
-                            if (chatPeer && chatNotify[0]) {
-                                res.flags |= 2;
-                                res.chat_notifications_enabled =
-                                        chatNotify[1];
-                            }
-                            FlashBridge.ok(cb, res);
-                        };
-                        finishHolder[0] = () -> {
-                            // Re-enter through the same finish once
-                            // the parallel notify read lands.
-                            if (chatPeer && chatNotify[0]) {
-                                res.flags |= 2;
-                                res.chat_notifications_enabled =
-                                        chatNotify[1];
-                            }
-                            FlashBridge.ok(cb, res);
-                        };
-                        Runnable gatedFinish = () -> {
-                            if (notifyPending.get() > 0) {
-                                // finishHolder runs when notify lands.
-                                return;
-                            }
-                            finish.run();
-                        };
-                        if (userIds.isEmpty()) {
-                            gatedFinish.run();
-                        } else {
-                            FlashBridge.loadProfiles(userIds, users -> {
-                                res.users.addAll(users);
-                                gatedFinish.run();
-                            });
-                        }
-                    }
-                    @Override public void onError(int code, String msg) {
-                        // profile-gifts: an empty SUCCESS here made
-                        // every gift vanish from the original grid
-                        // on one transient failure. A real error
-                        // keeps the cached gifts and offers retry.
-                        FlashBridge.err(cb, 500, "FLASH_ERROR");
-                    }
-                });
     }
 
     private static long giftValue(TL_stars.SavedStarGift saved) {
@@ -4634,5 +4656,6 @@ public final class FlashEconomy {
     }
 
 }
+
 
 
