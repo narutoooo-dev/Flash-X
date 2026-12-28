@@ -342,13 +342,38 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="vnd.android.cursor.item/vnd.org.telegram.messenger.android.profile"/>
             </intent-filter>
-            <intent-filter>
+            <!-- Our own web links (https://flash.deltadev.me/<username>,
+                 /+<invite>, /<username>/<message>, ...): verified App
+                 Links so they open the in-app preview like t.me does in
+                 Telegram. Verification needs /.well-known/assetlinks.json
+                 on the site with this package + signing fingerprint;
+                 until that is live (and signing is stable) Android falls
+                 back to the browser/chooser and the user can allow
+                 "Open supported links" manually. Reserved web pages
+                 (flashx/privacy, flashx/faq, privacy, faq) are routed
+                 to the in-app browser in LinkManager, never resolved
+                 as usernames. -->
+            <intent-filter android:autoVerify="true"
+                android:icon="@mipmap/ic_launcher"
+                android:roundIcon="@mipmap/ic_launcher_round"
+                android:priority="1">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:host="flash.deltadev.me" android:scheme="http" />
                 <data android:host="flash.deltadev.me" android:scheme="https" />
+                <data android:host="www.flash.deltadev.me" android:scheme="http" />
+                <data android:host="www.flash.deltadev.me" android:scheme="https" />
+            </intent-filter>
+            <!-- Legacy Telegram hosts, compatibility only: never
+                 autoVerify (not our domains, cannot be verified). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="t.me" android:scheme="http" />
                 <data android:host="t.me" android:scheme="https" />
+                <data android:host="telegram.me" android:scheme="http" />
                 <data android:host="telegram.me" android:scheme="https" />
             </intent-filter>
             <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:priority="1">
@@ -829,6 +854,7 @@
     </application>
 
 </manifest>
+
 
 
 

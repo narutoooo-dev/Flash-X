@@ -136,6 +136,19 @@ public class LinkManager {
         if (path == null || path.length() <= 1) return false;
         path = path.substring(1);
 
+        // Reserved web pages on our domain (flashx/privacy,
+        // flashx/faq, privacy, faq, flashteam/privacy|faq) are
+        // web pages, never usernames: an external tap must not
+        // resolve "flashx"/"privacy"/"faq" as a profile. Open the
+        // original in-app browser, same as an in-app tap (Browser
+        // already keeps these out of the internal-link path).
+        if (Browser.isFlashLinkHost(host) && Browser.isFlashWebPath(path)) {
+            if (!Browser.openInTelegramBrowser(activity, uri.toString(), progress)) {
+                Browser.openUrl(activity, uri);
+            }
+            return true;
+        }
+
         final List<String> segments = uri.getPathSegments();
         if (segments == null || segments.isEmpty()) return false;
 
@@ -1917,6 +1930,7 @@ public class LinkManager {
     }
 
 }
+
 
 
 

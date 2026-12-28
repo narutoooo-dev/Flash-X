@@ -18,5 +18,47 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Admin inherits TMessagesProj, whose LaunchActivity claims
+             flash.deltadev.me / t.me / flashx:// / tg:// links: without
+             this, tapping a profile/invite link offers Flash X Admin
+             in the chooser next to the main app. Admin never opens
+             chat links, so drop the VIEW filters (exact copies of the
+             library ones, for the manifest merger) and unexport the
+             activity in this package only. -->
+        <activity
+            android:name="org.telegram.ui.LaunchActivity"
+            android:exported="false"
+            tools:replace="exported">
+            <intent-filter android:autoVerify="true"
+                android:icon="@mipmap/ic_launcher"
+                android:roundIcon="@mipmap/ic_launcher_round"
+                android:priority="1"
+                tools:node="remove">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="flash.deltadev.me" android:scheme="http" />
+                <data android:host="flash.deltadev.me" android:scheme="https" />
+                <data android:host="www.flash.deltadev.me" android:scheme="http" />
+                <data android:host="www.flash.deltadev.me" android:scheme="https" />
+            </intent-filter>
+            <intent-filter tools:node="remove">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="t.me" android:scheme="http" />
+                <data android:host="t.me" android:scheme="https" />
+                <data android:host="telegram.me" android:scheme="http" />
+                <data android:host="telegram.me" android:scheme="https" />
+            </intent-filter>
+            <intent-filter android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:priority="1" tools:node="remove">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tg" />
+                <data android:scheme="flashx" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
+

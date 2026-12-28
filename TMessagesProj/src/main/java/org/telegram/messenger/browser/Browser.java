@@ -234,9 +234,20 @@ public class Browser {
         final String flash = flashLinkPath(link);
         if (flash != null) {
             final String name = flash.split("[/?#]")[0];
+            // route prefixes (LaunchActivity) are not usernames:
+            // /c/<id>/<msg>, /m/<slug>, /boost/<name>, /s/<name>, ...
             return TextUtils.isEmpty(name) || name.startsWith("+")
                 || "contact".equals(name) || "joinchat".equals(name)
-                || "s".equals(name) || isFlashWebPath(flash) ? null : name;
+                || "s".equals(name) || "c".equals(name) || "m".equals(name)
+                || "boost".equals(name) || "folder".equals(name)
+                || "addlist".equals(name) || "msg".equals(name)
+                || "share".equals(name) || "invoice".equals(name)
+                || "bg".equals(name) || "nft".equals(name)
+                || "auction".equals(name) || "addstickers".equals(name)
+                || "addemoji".equals(name) || "addtheme".equals(name)
+                || "setlanguage".equals(name) || "confirmphone".equals(name)
+                || "call".equals(name) || "login".equals(name)
+                || isFlashWebPath(flash) ? null : name;
         }
         if (link.startsWith("t.me/")) {
             return link.substring(5);
@@ -281,7 +292,8 @@ public class Browser {
             || clean.equals("privacy") || clean.startsWith("privacy/")
             || clean.equals("faq") || clean.startsWith("faq/")
             || clean.equals("flashteam/privacy") || clean.startsWith("flashteam/privacy/")
-            || clean.equals("flashteam/faq") || clean.startsWith("flashteam/faq/");
+            || clean.equals("flashteam/faq") || clean.startsWith("flashteam/faq/")
+            || clean.startsWith(".well-known/");
     }
 
     public static boolean urlMustNotHaveConfirmation(String url) {
@@ -1097,6 +1109,7 @@ public class Browser {
     }
 
 }
+
 
 
 
