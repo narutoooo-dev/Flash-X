@@ -23258,12 +23258,20 @@ public class ChatActivity extends BaseFragment implements
                 if (chatAdapter != null) {
                     chatAdapter.updateRowsSafe();
                 }
-                if (flashHistoryRetryAttempt < 3 && !paused
-                        && !endReached[0]) {
+                // No attempt cap: a server outage longer than the
+                // old 3 retries (~1 min with the 15 s watchdog)
+                // left an open chat blank forever even after the
+                // server recovered (2026-12-28 device). Backoff
+                // caps at 60 s while the chat stays open; a
+                // successful load resets the attempt counter.
+                if (!paused && !endReached[0]) {
                     flashHistoryRetryAttempt++;
                     long delay = flashHistoryRetryAttempt == 1 ? 2000
                             : flashHistoryRetryAttempt == 2 ? 5000
-                            : 10000;
+                            : flashHistoryRetryAttempt == 3 ? 10000
+                            : flashHistoryRetryAttempt == 4 ? 20000
+                            : flashHistoryRetryAttempt == 5 ? 40000
+                            : 60000;
                     AndroidUtilities.runOnUIThread(() -> {
                         if (!paused && !loading && !endReached[0]) {
                             checkScrollForLoad(true);

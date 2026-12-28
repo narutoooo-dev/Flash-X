@@ -3662,6 +3662,21 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         return false;
     }
 
+    // Own profile can arrive as dialog 0 without the my_profile
+    // argument (bottom-nav path), so isSelf()/myProfile alone
+    // missed it: the Gifts tab gate stayed closed and the loaded
+    // gifts list never matched (2026-12-28 device, 13.4.24).
+    // dialog_id 0 in a profile layout is always the signed-in
+    // user; giftsContainer only exists on profile screens.
+    protected boolean isOwnProfileAlias() {
+        if (isSelf() || dialog_id == 0) {
+            return true;
+        }
+        return profileActivity != null
+                && dialog_id == profileActivity.getUserConfig()
+                        .getClientUserId();
+    }
+
     protected int getInitialTab() {
         return 0;
     }
@@ -6429,7 +6444,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             // self aliases or the loaded list never adds the tab.
             final long selfId = profileActivity.getUserConfig()
                     .getClientUserId();
-            boolean selfAlias = isSelf()
+            boolean selfAlias = isOwnProfileAlias()
                     && (dialogId == 0 || dialogId == selfId)
                     && (dialog_id == 0 || dialog_id == selfId);
             if (dialogId == dialog_id || selfAlias) {
@@ -6860,7 +6875,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         // worn gifts visible around the avatar (2026-12-28,
         // 13.4.24). Other users/channels keep the original rule:
         // tab only when displayed gifts exist.
-        boolean hasGifts = giftsContainer != null && (isSelf()
+        boolean hasGifts = giftsContainer != null && (isOwnProfileAlias()
                 || loadedGifts > 0
                 || userInfo != null && userInfo.stargifts_count > 0
                 || info != null && info.stargifts_count > 0);
