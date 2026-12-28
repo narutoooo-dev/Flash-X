@@ -3715,6 +3715,57 @@ public final class FlashBridge {
     }
 
     /**
+     * Registered-account evidence in this slot, dead-marked session
+     * included. This -- not hasSession()/hasLiveSessionFor() -- is
+     * the routing question for onboarding: a dead fingerprint (access
+     * expired during an install + rotation-race rejection) read as
+     * "no session", so a signed-in install opened Intro/Start
+     * Messaging and asked for the number again (2026-12-28, 13.4.22).
+     * Evidence disappears only on explicit logout / ban clear.
+     */
+    public static boolean hasStoredSessionEvidence(int account) {
+        try {
+            return clientFor(account).hasStoredSessionEvidence();
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+            FileLog.e(e);
+            return false;
+        }
+    }
+
+    /**
+     * Best registered slot to open instead of onboarding/login, or
+     * -1 when this install has no registered account at all (fresh
+     * install, or every account explicitly logged out / banned and
+     * cleared). Live session first, then dead-marked evidence with a
+     * saved identity: both open the signed-in shell with cached
+     * chats while refresh/re-probe runs behind it. Restores first so
+     * every slot's config/identity is actually loaded.
+     */
+    public static int registeredAccountSlot() {
+        try {
+            restoreSessionOnColdStart();
+            int evidenceSlot = -1;
+            for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                if (!UserConfig.getInstance(a).isClientActivated()
+                        || !hasStoredSessionEvidence(a)) {
+                    continue;
+                }
+                if (hasLiveSessionFor(a,
+                        UserConfig.getInstance(a).getClientUserId())) {
+                    return a;
+                }
+                if (evidenceSlot == -1) evidenceSlot = a;
+            }
+            return evidenceSlot;
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+            FileLog.e(e);
+            return -1;
+        }
+    }
+
+    /**
      * Cold-start session restore, called by LaunchActivity BEFORE it
      * chooses Welcome/login vs the chat list (2026-12-21: an in-place
      * update returned to Welcome although the session was alive).
@@ -3739,6 +3790,23 @@ public final class FlashBridge {
      * Returns true when the account should open signed-in.
      */
     public static boolean restoreSessionOnColdStart() {
+        // Load EVERY slot's config first. Cold start only loaded the
+        // (initially 0) selected slot, so other slots read as
+        // currentUser=null here: legacy-session migration saw no
+        // identities, rebuilds saved into a not-loaded config
+        // (saveConfig silently no-ops), and a registered account in
+        // a non-zero slot could be missed by routing entirely.
+        // Slot 0's load also reads the persisted selectedAccount.
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            try {
+                UserConfig.getInstance(a).loadConfig();
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) e;
+                }
+                FileLog.e(e);
+            }
+        }
         // Restore EVERY signed-in slot (badges/realtime/push need all
         // accounts alive, like original Telegram), then answer for
         // the selected slot LaunchActivity is routing on.
@@ -3798,8 +3866,15 @@ public final class FlashBridge {
 
     private static boolean restoreSlotOnColdStart(int account) {
         try {
-            if (!hasSession()) return false;
+            // Evidence, not liveness: a dead-marked session (access
+            // expired during install + rotation-race rejection) is
+            // still this registered account. Returning false here is
+            // what routed a signed-in install to Intro/Start
+            // Messaging. Only a slot with NO stored session at all
+            // (fresh, explicitly logged out, ban-cleared) is out.
+            if (!client().hasStoredSessionEvidence()) return false;
             UserConfig config = UserConfig.getInstance(account);
+            config.loadConfig();
             String me = client().getUserId();
             TLRPC.User saved = config.getCurrentUser();
             if (saved != null && me != null && saved.id != longId(me)) {
@@ -3808,13 +3883,24 @@ public final class FlashBridge {
                 // keep painting it; rebuild from THIS slot's own
                 // session and let the authoritative dialogs sync
                 // reconcile the chat list to this account.
-                config.setCurrentUser(null);
+                // (setCurrentUser(null) is a no-op guard; the old
+                // code never actually dropped the foreign identity.)
+                config.clearCurrentUser();
                 saved = null;
             }
             if (saved == null) {
                 JSONObject cached = cachedSelfProfile();
                 TLRPC.TL_user self = toUser(cached, true);
-                if (self.id == 0) return false;
+                if (self.id == 0) {
+                    // Tokens on disk but identity unreadable right
+                    // now (partial/keystore read): keep the evidence,
+                    // probe/refresh silently -- a later foreground
+                    // rebuilds the identity. Routing treats this
+                    // slot as registered (login at worst, never
+                    // onboarding); no data is touched.
+                    client().ensureFreshSession();
+                    return false;
+                }
                 config.setCurrentUser(self);
                 config.saveConfig(true);
                 try {
@@ -3825,7 +3911,15 @@ public final class FlashBridge {
                     FileLog.e(e);
                 }
             }
-            startupSync();
+            if (hasSession()) {
+                startupSync();
+            } else {
+                // Dead-marked: open the signed-in shell on cached
+                // chats and re-probe/refresh behind it. Never
+                // onboarding, never a number re-entry for a
+                // registered account.
+                client().ensureFreshSession();
+            }
             return true;
         } catch (Throwable e) {
             if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
@@ -4080,7 +4174,17 @@ public final class FlashBridge {
 
     public static void startupSync() {
         try {
-            if (!hasSession()) return;
+            if (!hasSession()) {
+                // Dead-marked registered session: silent re-probe
+                // behind the signed-in shell instead of doing
+                // nothing forever (the shell then never healed and
+                // the next cold start onboarded). No bootstrap with
+                // a dead token; the watcher resyncs once live.
+                if (client().hasStoredSessionEvidence()) {
+                    client().ensureFreshSession();
+                }
+                return;
+            }
             fetchAnnouncementBanner();
             long now = System.currentTimeMillis();
             // Dedupe only same-second bursts (onCreate + onResume +
@@ -18001,6 +18105,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

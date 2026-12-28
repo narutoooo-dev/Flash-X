@@ -6661,6 +6661,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
     public void setChatInfo(TLRPC.ChatFull chatInfo) {
         boolean stories_pinned_available = this.info != null && this.info.stories_pinned_available;
+        final int prevGiftsCount = this.info != null ? this.info.stargifts_count : 0;
         info = chatInfo;
         if (info != null && info.migrated_from_chat_id != 0 && mergeDialogId == 0) {
             mergeDialogId = -info.migrated_from_chat_id;
@@ -6671,8 +6672,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 }
             }
         }
-        if (info != null && (stories_pinned_available != info.stories_pinned_available)) {
-            if (scrollSlidingTextTabStrip != null) {
+        if (info != null && (stories_pinned_available != info.stories_pinned_available || prevGiftsCount != info.stargifts_count)) {
+            if (stories_pinned_available != info.stories_pinned_available && scrollSlidingTextTabStrip != null) {
                 scrollSlidingTextTabStrip.setInitialTabId(isArchivedOnlyStoriesView() ? TAB_ARCHIVED_STORIES : TAB_STORIES);
             }
             updateTabs(true);
@@ -6804,7 +6805,28 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         boolean hasEditBotPreviews = user != null && user.bot && user.bot_has_main_app && user.bot_can_edit;
         boolean hasBotPreviews = user != null && user.bot && !user.bot_can_edit && (userInfo != null && userInfo.bot_info != null && userInfo.bot_info.has_preview_medias) && !hasEditBotPreviews;
         boolean hasStories = (DialogObject.isUserDialog(dialog_id) || DialogObject.isChatDialog(dialog_id)) && !DialogObject.isEncryptedDialog(dialog_id) && (userInfo != null && userInfo.stories_pinned_available || info != null && info.stories_pinned_available || isStoriesView()) && includeStories();
-        boolean hasGifts = giftsContainer != null && (userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
+        // Worn/pinned gifts around the avatar prove the gifts list
+        // loaded, even when the full-info count is stale or zero
+        // (cached userFull, a failed count read, a channel full that
+        // never carried it -- 2026-12-28 own profile: bubbles shown,
+        // Posts/Archived Posts only, no Gifts tab). The original
+        // Gifts tab follows the real list, own and other alike, and
+        // the count heals so open_gifts/initial-tab gates agree.
+        final int loadedGifts = giftsContainer == null ? 0
+                : giftsContainer.getGiftsCount();
+        if (loadedGifts > 0) {
+            if (userInfo != null && userInfo.stargifts_count < loadedGifts) {
+                userInfo.stargifts_count = loadedGifts;
+                userInfo.flags2 |= 1 << 8;
+            }
+            if (info != null && info.stargifts_count < loadedGifts) {
+                info.stargifts_count = loadedGifts;
+                if (info instanceof TLRPC.TL_channelFull) {
+                    info.flags2 |= 1 << 18;
+                }
+            }
+        }
+        boolean hasGifts = giftsContainer != null && (loadedGifts > 0 || userInfo != null && userInfo.stargifts_count > 0 || info != null && info.stargifts_count > 0);
         final TLRPC.ProfileTab main_tab = info != null ? info.main_tab : userInfo != null ? userInfo.main_tab : null;
         int changed = 0;
         if (wasReordering != scrollSlidingTextTabStrip.isReordering()) {
@@ -13439,3 +13461,4 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         colors.add(Theme.key_chat_mediaTimeBackground);
     }
 }
+

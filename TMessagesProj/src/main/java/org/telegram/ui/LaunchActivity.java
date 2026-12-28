@@ -1205,40 +1205,124 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             currentAccount = UserConfig.clampAccount(UserConfig.selectedAccount);
             UserConfig.selectedAccount = currentAccount;
             if (restored
-                    && UserConfig.getInstance(currentAccount).isClientActivated()) {
+                    && UserConfig.getInstance(currentAccount).isClientActivated()
+                    && FlashBridge.hasStoredSessionEvidence(currentAccount)) {
+                UserConfig.saveSelectedAccount();
                 return true;
             }
-            // Selected slot has no live session (revoked/dead or
-            // never finished) but another account is signed in:
-            // open that account like the original logout switch
-            // instead of flashing the phone login over a signed-in
-            // app. A login already in progress for the selected
-            // slot (add-account) is never yanked away.
-            if (LoginActivity.loadCurrentState(false, currentAccount)
-                    .getInt("currentViewNum", 0) == 0) {
-                for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                    if (a != currentAccount
-                            && UserConfig.getInstance(a).isClientActivated()
-                            && FlashBridge.hasLiveSessionFor(a,
-                                    UserConfig.getInstance(a).getClientUserId())) {
-                        currentAccount = a;
-                        UserConfig.selectedAccount = a;
-                        UserConfig.getInstance(0).saveConfig(false);
-                        return true;
-                    }
-                }
+            // Selected slot is not a registered account (empty, or
+            // its session was explicitly cleared) but another slot
+            // is: open that registered account instead of onboarding/
+            // phone login. Evidence includes a dead-marked session:
+            // hasLiveSessionFor() alone read false for it and a
+            // signed-in install landed on Intro/Start Messaging
+            // after the 13.4.22 install, asking for the number
+            // again. A stale login-in-progress state must not block
+            // this either -- after a normal login the registered
+            // account is never asked for its number again on
+            // relaunch/update/main-icon tap. (Warm add-account login
+            // is a presented fragment over the shell and is never
+            // touched by cold-start routing.)
+            int registered = FlashBridge.registeredAccountSlot();
+            if (registered != -1) {
+                currentAccount = registered;
+                UserConfig.selectedAccount = registered;
+                UserConfig.saveSelectedAccount();
+                return true;
             }
             return false;
         } catch (Throwable e) {
             if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
             FileLog.e(e);
+            // Routing failure must never onboard a registered
+            // account: saved identity + stored session evidence
+            // (dead-marked included) opens the signed-in shell.
             return UserConfig.getInstance(currentAccount).isClientActivated()
-                    && FlashBridge.hasSession();
+                    && FlashBridge.hasStoredSessionEvidence(currentAccount);
+        }
+    }
+
+    /**
+     * Self-heal entry for Intro/Login fragments that find themselves
+     * on screen although a registered account exists on this install
+     * (broken state carried over an update): replace the whole stack
+     * with the original chat list of that account. No logout, no
+     * data loss, no new screen. Explicit logout clears the session
+     * evidence first, so this can never resurrect a logged-out
+     * account.
+     */
+    public void openRegisteredAccount(int account) {
+        try {
+            int slot = UserConfig.clampAccount(account);
+            if (slot != UserConfig.selectedAccount) {
+                switchToAccount(slot, true);
+                return;
+            }
+            UserConfig.selectedAccount = slot;
+            UserConfig.saveSelectedAccount();
+            currentAccount = slot;
+            checkCurrentAccount();
+            if (AndroidUtilities.isTablet()) {
+                layersActionBarLayout.removeAllFragments();
+                rightActionBarLayout.removeAllFragments();
+                if (!tabletFullSize) {
+                    if (rightActionBarLayout.getFragmentStack().isEmpty()) {
+                        backgroundTablet.setVisibility(View.VISIBLE);
+                    }
+                    rightActionBarLayout.getView().setVisibility(View.GONE);
+                }
+                layersActionBarLayout.getView().setVisibility(View.GONE);
+            }
+            actionBarLayout.removeAllFragments();
+            MainTabsActivity mainTabsActivity = new MainTabsActivity();
+            actionBarLayout.addFragmentToStack(mainTabsActivity,
+                    INavigationLayout.FORCE_ATTACH_VIEW_AS_FIRST);
+            actionBarLayout.rebuildFragments(
+                    INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
+            if (AndroidUtilities.isTablet()) {
+                layersActionBarLayout.rebuildFragments(
+                        INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
+                rightActionBarLayout.rebuildFragments(
+                        INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
+            }
+            try {
+                FlashBridge.startupSync();
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) e;
+                }
+                FileLog.e(e);
+            }
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+            FileLog.e(e);
         }
     }
 
     private BaseFragment getClientNotActivatedFragment() {
-        if (LoginActivity.loadCurrentState(false, currentAccount).getInt("currentViewNum", 0) != 0) {
+        // Intro/Start Messaging is ONLY for an install with no
+        // registered account at all. Any saved identity or stored
+        // session evidence (dead-marked included) means this device
+        // already registered: original login at worst, never
+        // onboarding. loadCurrentState can also return null.
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            try {
+                UserConfig.getInstance(a).loadConfig();
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) e;
+                }
+                FileLog.e(e);
+            }
+            if (UserConfig.getInstance(a).isClientActivated()
+                    || FlashBridge.hasStoredSessionEvidence(a)) {
+                return new LoginActivity();
+            }
+        }
+        Bundle loginState = LoginActivity.loadCurrentState(
+                false, currentAccount);
+        if (loginState != null
+                && loginState.getInt("currentViewNum", 0) != 0) {
             return new LoginActivity();
         }
         return new IntroActivity();
@@ -1349,13 +1433,22 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     public void switchToAccount(int account, boolean removeAll, GenericProvider<Void, MainTabsActivity> dialogsActivityProvider) {
         if (account == UserConfig.selectedAccount || !UserConfig.isValidAccount(account)) {
+            // Same slot: still commit the selection -- the disk copy
+            // may be stale (deferred save lost to an update/kill),
+            // and the next main-icon relaunch must land here.
+            if (account == UserConfig.selectedAccount) {
+                UserConfig.saveSelectedAccount();
+            }
             return;
         }
         switchingAccount = true;
 
         ConnectionsManager.getInstance(currentAccount).setAppPaused(true, false);
         UserConfig.selectedAccount = account;
-        UserConfig.getInstance(0).saveConfig(false);
+        // Synchronous: saveConfig(false) deferred this to idle+apply,
+        // so an update/kill right after switching relaunched into
+        // the previous slot and onboarded a signed-in account.
+        UserConfig.saveSelectedAccount();
 
         checkCurrentAccount();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.activeAccountChanged, account);
@@ -1402,18 +1495,16 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void switchToAvailableAccountOrLogout() {
-        int account = -1;
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (UserConfig.getInstance(a).isClientActivated()) {
-                account = a;
-                break;
-            }
-        }
+        // Registered = saved identity + stored session evidence.
+        // The just-logged-out slot had both cleared synchronously,
+        // so it can never be resurrected here; a dead-marked other
+        // account still counts and opens its shell.
+        int account = FlashBridge.registeredAccountSlot();
         if (termsOfServiceView != null) {
             termsOfServiceView.setVisibility(View.GONE);
         }
         if (account != -1) {
-            switchToAccount(account, true);
+            openRegisteredAccount(account);
         } else {
             RestrictedLanguagesSelectActivity.checkRestrictedLanguages(true);
             clearFragments();
@@ -7476,19 +7567,20 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
             FileLog.e(e);
         }
-        // Dead-session recovery, WITHOUT a login overlay: the old
-        // watcher presented the phone LoginActivity over whatever
-        // was open (Saved Messages included) the moment a persisted
-        // dead fingerprint was seen, although the account shell and
-        // chats were signed in on screen -- the reported flash.
-        // Now: account-bound single watcher, silent recovery first
-        // (adopt a newer stored pair + refresh + resync behind the
-        // current screens), and re-login is only ever offered by
-        // REPLACING the root when the user is already at the chat
-        // list root of that same account and recovery has failed
-        // repeatedly. Over a chat/profile/any pushed fragment it
-        // never presents anything; the session and cached data are
-        // never wiped here.
+        // Dead-session recovery, WITHOUT any login/onboarding: a
+        // dead fingerprint is not proof of revocation (rotation
+        // race / lost rotation response look identical), and the
+        // previous watcher still replaced the root with the phone
+        // login after two failed recoveries -- then the next cold
+        // start onboarded to Start Messaging entirely (13.4.22).
+        // Now: account-bound single watcher, silent recovery +
+        // spaced token re-probe behind the current screens, shell
+        // and cached data always kept, number never re-asked for a
+        // registered account. The ONLY automatic exit left is a
+        // session that is definitively GONE (no stored evidence at
+        // all: explicit logout elsewhere / ban clear) while sitting
+        // at the chat-list root -- original login replaces the
+        // root, never presented over an open chat.
         final int watcherAccount = currentAccount;
         final int watcherGeneration = ++deadSessionWatcherGeneration;
         final int[] deadSessionChecks = {0};
@@ -7503,26 +7595,44 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     return;
                 }
                 if (FlashBridge.sessionDead(watcherAccount)) {
+                    deadAtRootChecks[0] = 0;
                     if (FlashBridge.recoverSession(watcherAccount)
                             || !FlashBridge.sessionDead(watcherAccount)) {
-                        deadAtRootChecks[0] = 0;
-                    } else {
-                        BaseFragment last =
-                                actionBarLayout.getLastFragment();
-                        boolean atRoot = last instanceof MainTabsActivity
-                                || (last instanceof DialogsActivity
-                                        && ((DialogsActivity) last)
-                                                .isMainDialogList());
-                        // Two failed recoveries while sitting at the
-                        // root of this account: replace the root with
-                        // the original login (same slot, data kept),
-                        // never present it over an open chat.
-                        if (atRoot && ++deadAtRootChecks[0] >= 2) {
+                        // Healed behind the current screens: resync
+                        // dialogs/profile/realtime now, no relaunch
+                        // and no number re-entry needed.
+                        FlashBridge.startupSync();
+                    }
+                    // Still dead-marked: recoverSession/ensureFresh
+                    // already scheduled the spaced silent re-probe.
+                    // Keep the signed-in shell exactly as it is.
+                } else if (UserConfig.getInstance(watcherAccount)
+                                .isClientActivated()
+                        && !FlashBridge.hasStoredSessionEvidence(
+                                watcherAccount)) {
+                    // Session definitively gone (logout/ban clear),
+                    // not merely dead-marked. Only at the root, and
+                    // only after repeated confirmation, replace the
+                    // root with the original login (same slot, data
+                    // kept); over a chat it never presents anything.
+                    BaseFragment last =
+                            actionBarLayout.getLastFragment();
+                    boolean atRoot = last instanceof MainTabsActivity
+                            || (last instanceof DialogsActivity
+                                    && ((DialogsActivity) last)
+                                            .isMainDialogList());
+                    if (atRoot && ++deadAtRootChecks[0] >= 2) {
+                        int registered =
+                                FlashBridge.registeredAccountSlot();
+                        if (registered != -1
+                                && registered != watcherAccount) {
+                            openRegisteredAccount(registered);
+                        } else {
                             clearFragments();
                             actionBarLayout.rebuildLogout();
                             presentFragment(new LoginActivity());
-                            return;
                         }
+                        return;
                     }
                 } else {
                     deadAtRootChecks[0] = 0;
@@ -9851,6 +9961,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 }
+
 
 
 

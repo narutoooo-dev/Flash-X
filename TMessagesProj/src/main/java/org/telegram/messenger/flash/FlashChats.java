@@ -2273,6 +2273,37 @@ final class FlashChats {
     private static void loadFullExtras(TLRPC.ChatFull full, JSONObject chat,
                                        boolean channel, Runnable done) {
         String chatId = chat.optString("id");
+        // Channel/group Gifts tab gate: SharedMediaLayout only adds
+        // TAB_GIFTS when chatInfo.stargifts_count > 0, and the full
+        // chat never set it (only stargifts_available), so a channel
+        // with worn/displayed gifts had no Gifts section at all.
+        // Count the same displayed rows getSavedStarGifts serves for
+        // a chat peer; flags2.18 is stargifts_count on TL_channelFull.
+        java.util.concurrent.atomic.AtomicInteger pending =
+                new java.util.concurrent.atomic.AtomicInteger(2);
+        Runnable join = () -> {
+            if (pending.decrementAndGet() == 0) done.run();
+        };
+        try {
+            FlashBridge.client().select("gift_ownership",
+                    "owner_chat_id=eq." + chatId
+                            + "&status=eq.owned&is_displayed=eq.true"
+                            + "&select=id&limit=1000",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            full.stargifts_count = rows.length();
+                            if (full.stargifts_count > 0 && channel) {
+                                full.flags2 |= 1 << 18;
+                            }
+                            join.run();
+                        }
+                        @Override public void onError(int code, String msg) {
+                            join.run();
+                        }
+                    });
+        } catch (Throwable ignored) {
+            join.run();
+        }
         FlashBridge.client().select("chat_join_requests",
                 "chat_id=eq." + chatId + "&status=eq.pending"
                         + "&select=user_id&order=created_at.desc&limit=5",
@@ -2289,10 +2320,10 @@ final class FlashChats {
                             }
                             full.flags |= 1 << 28;
                         }
-                        loadFullPacks(full, chat, channel, done);
+                        loadFullPacks(full, chat, channel, join);
                     }
                     @Override public void onError(int code, String msg) {
-                        loadFullPacks(full, chat, channel, done);
+                        loadFullPacks(full, chat, channel, join);
                     }
                 });
     }
@@ -6037,9 +6068,14 @@ final class FlashChats {
                                     RequestDelegate cb) {
         ArrayList<String> ids = new ArrayList<>();
         if (input != null) {
+            HashSet<Integer> seenInput = new HashSet<>();
+            HashSet<String> seenUuids = new HashSet<>();
             for (Integer messageId : input) {
+                if (messageId == null || !seenInput.add(messageId)) {
+                    continue;
+                }
                 String uuid = FlashBridge.uuidForInt(messageId);
-                if (uuid != null) ids.add(uuid);
+                if (uuid != null && seenUuids.add(uuid)) ids.add(uuid);
             }
         }
         if (ids.isEmpty()) {
@@ -6053,7 +6089,14 @@ final class FlashChats {
                         buildMessagesResult(rows, cb);
                     }
                     @Override public void onError(int code, String msg) {
-                        FlashBridge.ok(cb, new TLRPC.TL_messages_messages());
+                        // A transient failure is not "these posts do
+                        // not exist": answering empty success made
+                        // Statistics prune/re-request forever and
+                        // hid the failure from every caller. Callers
+                        // that only check the response type see the
+                        // same no-messages outcome as before.
+                        FlashBridge.err(cb, 500,
+                                "FLASH_GET_MESSAGES_FAILED");
                     }
                 });
     }
@@ -7572,10 +7615,22 @@ final class FlashChats {
                         finish.run();
                     }
                 });
+        // Recent Posts identity is the server seq (the TL message
+        // id everywhere else). The old select omitted seq (and
+        // created_at, which buildStats reads), so intId() fell
+        // back to a UUID hash whenever the seq was not already
+        // cached/persisted on this device; channels.getMessages
+        // then returned the post under its seq id, the original
+        // screen's id map never matched, and its bottom progress
+        // cell spun forever re-requesting the same batch.
+        // seq.desc rides messages_chat_seq_idx (chat_id, seq desc);
+        // deleted posts are not recent posts.
         FlashBridge.client().select("messages",
                 "chat_id=eq." + chatId
-                        + "&select=id,views_count,forwards_count,sender_id"
-                        + "&order=created_at.desc&limit=50",
+                        + "&deleted_at=is.null"
+                        + "&select=id,seq,created_at,views_count,"
+                        + "forwards_count,sender_id"
+                        + "&order=seq.desc&limit=50",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray messages) {
                         messagesBox[0] = messages;
@@ -7679,13 +7734,18 @@ final class FlashChats {
             stats.reactions_by_emotion_graph = graphError();
             stats.story_interactions_graph = graphError();
             stats.story_reactions_by_emotion_graph = graphError();
+            HashSet<Integer> seenPostIds = new HashSet<>();
             for (int i = 0; i < messages.length(); i++) {
                 JSONObject msg = messages.optJSONObject(i);
                 if (msg == null) continue;
+                // messageIdOf registers uuid<->seq and returns the
+                // same id toMessage() will use for this post, so
+                // the screen can always attach the loaded message.
+                int msgId = FlashBridge.messageIdOf(msg);
+                if (msgId <= 0 || !seenPostIds.add(msgId)) continue;
                 TL_stats.TL_postInteractionCountersMessage counter =
                         new TL_stats.TL_postInteractionCountersMessage();
-                counter.msg_id = FlashBridge.intId(
-                        msg.optString("id", ""));
+                counter.msg_id = msgId;
                 counter.views = (int) msg.optLong("views_count", 0);
                 counter.forwards =
                         (int) msg.optLong("forwards_count", 0);
@@ -8583,6 +8643,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

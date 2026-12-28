@@ -1544,7 +1544,7 @@ final class FlashExtra {
         FlashBridge.loadVisiblePhones(prefetchIds, gate);
         FlashBridge.applyPeerPhoneSettings(peerHolder,
                 selfPrefetch ? null : userId, row -> gate.run());
-        applyGiftCount(giftHolder, userId, selfPrefetch, gate);
+        applyGiftCount(giftHolder, userId, selfPrefetch, account, gate);
         applyStarRating(giftHolder, userId, gate);
         applySavedMusic(giftHolder, userId, gate);
         applyWalletCard(giftHolder, userId, selfPrefetch, account, gate);
@@ -1927,24 +1927,37 @@ final class FlashExtra {
     }
 
     private static void applyGiftCount(TLRPC.TL_userFull full,
-            String userId, boolean self, Runnable done) {
-        String filter = "owner_id=eq." + userId
-                + "&status=eq.owned"
-                + (self ? "" : "&is_displayed=eq.true")
-                + "&select=id&limit=1000";
-        FlashBridge.client().select("gift_ownership", filter,
-                new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray rows) {
-                        full.stargifts_count = rows.length();
-                        if (full.stargifts_count > 0) {
-                            full.flags2 |= 1 << 8;
+            String userId, boolean self, int account, Runnable done) {
+        // Exactly-once gate member: a synchronous throw here used to
+        // kill getFullUser before the main chain even started, so
+        // the profile stayed on the cached userFull (count 0, no
+        // Gifts tab) while worn gifts still rendered from the list.
+        java.util.concurrent.atomic.AtomicBoolean finished =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        Runnable finish = () -> {
+            if (finished.compareAndSet(false, true)) done.run();
+        };
+        try {
+            String filter = "owner_id=eq." + userId
+                    + "&status=eq.owned"
+                    + (self ? "" : "&is_displayed=eq.true")
+                    + "&select=id&limit=1000";
+            FlashBridge.clientFor(account).select("gift_ownership", filter,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            full.stargifts_count = rows.length();
+                            if (full.stargifts_count > 0) {
+                                full.flags2 |= 1 << 8;
+                            }
+                            finish.run();
                         }
-                        done.run();
-                    }
-                    @Override public void onError(int code, String msg) {
-                        done.run();
-                    }
-                });
+                        @Override public void onError(int code, String msg) {
+                            finish.run();
+                        }
+                    });
+        } catch (Throwable ignored) {
+            finish.run();
+        }
     }
 
     /**
@@ -4181,6 +4194,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

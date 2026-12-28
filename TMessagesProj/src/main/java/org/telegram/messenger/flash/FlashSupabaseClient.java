@@ -317,6 +317,17 @@ public final class FlashSupabaseClient {
     // shell whose sends/history/stories all fail silently
     // (2026-12-23 22:10). A fresh login replaces the pair and clears it.
     private volatile String sessionDeadFingerprint;
+    // When the dead fingerprint was persisted (0 = legacy fingerprint
+    // from a build that did not record it). A dead mark is NOT proof
+    // of revocation -- a rotation race / lost rotation response looks
+    // identical -- so it must never be a one-way door to onboarding:
+    // the token is re-probed silently, spaced out, behind the
+    // signed-in shell (2026-12-28: Start Messaging after the 13.4.22
+    // install although the account/chats/session were on device).
+    private volatile long sessionDeadAtMs;
+    private volatile long lastDeadProbeAtMs;
+    private final java.util.concurrent.atomic.AtomicBoolean
+            deadProbeQueued = new java.util.concurrent.atomic.AtomicBoolean();
     // Silent session renewal (2026-12-24 stable-session condition:
     // after one login the session stays like Telegram/WhatsApp --
     // no logout, no stuck skeleton, no red sends because of token
@@ -330,17 +341,22 @@ public final class FlashSupabaseClient {
     private volatile java.util.concurrent.ScheduledFuture<?> proactiveRefreshFuture;
 
     private void scheduleRefreshRetry(long delayMs) {
-        if (isSessionDead()) return;
+        // A dead fingerprint still schedules: the fire below turns
+        // into a spaced silent re-probe instead of giving up forever.
         try {
             java.util.concurrent.ScheduledFuture<?> prev = refreshRetryFuture;
             if (prev != null && !prev.isDone()) return; // one pending retry
             refreshRetryFuture = refreshScheduler.schedule(() -> {
                 refreshRetryFuture = null;
                 reloadStoredSessionIfNeeded();
+                if (isSessionDead()) {
+                    probeDeadSession();
+                    return;
+                }
                 if (refreshToken == null) {
                     // Stored session still unreadable (keystore
                     // hiccup): keep probing while it exists on disk.
-                    if (store.hasRaw("refresh_token") && !isSessionDead()) {
+                    if (store.hasRaw("refresh_token")) {
                         scheduleRefreshRetry(30_000);
                     }
                     return;
@@ -389,6 +405,7 @@ public final class FlashSupabaseClient {
         refreshToken = store.get("refresh_token");
         userId = store.get("user_id");
         sessionDeadFingerprint = store.get("session_dead_fingerprint");
+        sessionDeadAtMs = parseLong(store.get("session_dead_at_ms"));
         if (userId == null && accessToken != null) {
             // Partial read (one value undecryptable): recover identity
             // from the access token instead of demanding a fresh login
@@ -512,6 +529,94 @@ public final class FlashSupabaseClient {
                 || store.hasRaw("access_token", "refresh_token", "user_id");
     }
 
+    private static long parseLong(String value) {
+        try {
+            return value == null ? 0 : Long.parseLong(value);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Registered-account evidence on disk, INCLUDING a session whose
+     * refresh token was marked dead. Routing must use this, never
+     * hasStoredSession()/hasSessionTokens(): those read false for a
+     * dead fingerprint, which is exactly how a signed-in install
+     * landed on the Intro/Start Messaging onboarding after an update
+     * (access token expired during install + rotation-race rejection
+     * = dead mark, account blob and chats still on device). Only an
+     * explicit logout / ban clear removes this evidence.
+     */
+    public boolean hasStoredSessionEvidence() {
+        reloadStoredSessionIfNeeded();
+        return accessToken != null || refreshToken != null
+                || userId != null
+                || store.hasRaw("access_token", "refresh_token", "user_id");
+    }
+
+    /**
+     * Silent re-probe of a dead-marked refresh token, at most once
+     * per spacing window. Legacy fingerprints (no dead_at, e.g. the
+     * installed 13.4.22 broken state) probe on the first foreground
+     * after this fix installs -- self-heal with no number re-entry.
+     * Runs on the refresh pool; the signed-in shell stays up either
+     * way and a rejection simply re-marks dead and reschedules.
+     */
+    public void probeDeadSession() {
+        if (!isSessionDead()) return;
+        if (refreshToken == null) {
+            // Dead-marked but currently unreadable (keystore hiccup):
+            // keep re-reading on a spacing window, never give up.
+            if (store.hasRaw("refresh_token")) {
+                scheduleRefreshRetry(30_000);
+            }
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long earliest = Math.max(sessionDeadAtMs, lastDeadProbeAtMs)
+                + 300_000;
+        if (sessionDeadAtMs > 0 && now < earliest) {
+            scheduleRefreshRetry(Math.max(5_000, earliest - now));
+            return;
+        }
+        if (!deadProbeQueued.compareAndSet(false, true)) return;
+        lastDeadProbeAtMs = now;
+        final String stale = accessToken;
+        try {
+            refreshPool.execute(() -> {
+              try {
+                // Adopt a newer committed pair first; only present
+                // our token when the store still holds it.
+                if (recoverStoredSession()) return;
+                synchronized (FlashSupabaseClient.this) {
+                    if (!isSessionDead()) return;
+                    // Clear the mark before presenting: if the
+                    // process dies mid-probe, the next cold start
+                    // still opens the signed-in shell and probes
+                    // again instead of onboarding.
+                    sessionDeadFingerprint = null;
+                    sessionDeadAtMs = 0;
+                    rejectedRefreshToken = null;
+                    rejectedRefreshAtMs = 0;
+                    refreshBackoffUntilMs = 0;
+                    java.util.Map<String, String> cleared =
+                            new java.util.LinkedHashMap<>();
+                    cleared.put("session_dead_fingerprint", null);
+                    cleared.put("session_dead_at_ms", null);
+                    store.putAll(cleared);
+                }
+                refreshOnce(stale, true);
+              } finally {
+                deadProbeQueued.set(false);
+              }
+            });
+        } catch (Throwable e) {
+            deadProbeQueued.set(false);
+            if (e instanceof VirtualMachineError) throw (VirtualMachineError) e;
+            FileLog.e(e);
+        }
+    }
+
     /**
      * The constructor reads the store exactly once; a keystore/decrypt
      * hiccup at cold start therefore used to strand a live stored
@@ -535,6 +640,8 @@ public final class FlashSupabaseClient {
             sessionDeadFingerprint = storedDead != null
                     && storedDead.equals(fingerprint(storedRefresh))
                     ? storedDead : null;
+            sessionDeadAtMs = sessionDeadFingerprint != null
+                    ? parseLong(store.get("session_dead_at_ms")) : 0;
             userId = storedUser != null ? storedUser
                     : FlashSessionStore.jwtSubject(storedAccess);
             return;
@@ -573,6 +680,8 @@ public final class FlashSupabaseClient {
             sessionDeadFingerprint = storedDead != null
                     && storedDead.equals(fingerprint(storedRefresh))
                     ? storedDead : null;
+            sessionDeadAtMs = sessionDeadFingerprint != null
+                    ? parseLong(store.getFresh("session_dead_at_ms")) : 0;
             if (storedUser != null) userId = storedUser;
             rejectedRefreshToken = null;
             rejectedRefreshAtMs = 0;
@@ -595,7 +704,8 @@ public final class FlashSupabaseClient {
         }
         refreshRetryAttempt = 0;
         scheduleProactiveRefresh();
-        if (refresh != null && !refresh.equals(store.get("refresh_token"))) {
+        if (refresh != null
+                && !refresh.equals(store.getFresh("refresh_token"))) {
             // Commit/encrypt failed: in-memory session is live but a
             // kill now would strand the superseded pair. Retry the
             // synchronous save shortly while tokens still match.
@@ -617,22 +727,30 @@ public final class FlashSupabaseClient {
         rejectedRefreshAtMs = 0;
         refreshBackoffUntilMs = 0;
         sessionDeadFingerprint = null;
+        sessionDeadAtMs = 0;
         java.util.Map<String, String> session = new java.util.LinkedHashMap<>();
         session.put("access_token", access);
         session.put("refresh_token", refresh);
         session.put("user_id", uid);
         session.put("session_dead_fingerprint", null);
+        session.put("session_dead_at_ms", null);
         // Synchronous commit + read-back verify: rotation revokes the
         // old refresh token server-side, so the new pair must be on
         // disk before use. A silent commit/encrypt failure used to
         // leave the previous (dead) pair behind after process death.
+        // Verify against the file on disk, not this process's
+        // SharedPreferences cache: a cache-only read-back can pass
+        // while the commit never landed, and the next relaunch then
+        // presents the superseded pair and asks for the number again.
         boolean saved = store.putAll(session)
-                && refresh != null && refresh.equals(store.get("refresh_token"))
-                && access != null && access.equals(store.get("access_token"));
+                && refresh != null
+                && refresh.equals(store.getFresh("refresh_token"))
+                && access != null
+                && access.equals(store.getFresh("access_token"));
         if (!saved) {
             saved = store.putAll(session)
                     && refresh != null
-                    && refresh.equals(store.get("refresh_token"));
+                    && refresh.equals(store.getFresh("refresh_token"));
             FileLog.e("FlashSupabaseClient session save verify "
                     + (saved ? "recovered on retry" : "FAILED; "
                     + "in-memory session kept, will retry on refresh"));
@@ -666,8 +784,9 @@ public final class FlashSupabaseClient {
         rejectedRefreshAtMs = 0;
         refreshBackoffUntilMs = 0;
         sessionDeadFingerprint = null;
+        sessionDeadAtMs = 0;
         store.clear("access_token", "refresh_token", "user_id",
-                "session_dead_fingerprint");
+                "session_dead_fingerprint", "session_dead_at_ms");
     }
 
     /**
@@ -682,10 +801,15 @@ public final class FlashSupabaseClient {
             // A dead fingerprint must not be a one-way door: another
             // process/variant may have rotated and committed a newer
             // pair to this store after the rejection that marked us
-            // dead. Adopt it silently; only a store that still holds
-            // the rejected token stays dead (cold-start root routing
-            // then offers the original login, never an overlay).
-            if (!recoverStoredSession()) return;
+            // dead -- adopt it silently. If the store still holds
+            // the rejected token, re-probe that token itself on the
+            // spacing window (rotation race / lost response heals
+            // with no number re-entry); the signed-in shell and
+            // cached data stay up either way, never onboarding.
+            if (!recoverStoredSession()) {
+                probeDeadSession();
+                return;
+            }
         }
         if (refreshToken == null) {
             // Session exists on disk but could not be read right now
@@ -1216,6 +1340,8 @@ public final class FlashSupabaseClient {
             sessionDeadFingerprint = storedDead != null
                     && storedDead.equals(fingerprint(storedRefresh))
                     ? storedDead : null;
+            sessionDeadAtMs = sessionDeadFingerprint != null
+                    ? parseLong(store.getFresh("session_dead_at_ms")) : 0;
             if (storedUser != null) userId = storedUser;
             FileLog.e("FlashSupabaseClient adopted newer stored session");
             if (accessToken != null
@@ -1302,6 +1428,9 @@ public final class FlashSupabaseClient {
                     sessionDeadFingerprint = newerDead != null
                             && newerDead.equals(fingerprint(newerRefresh))
                             ? newerDead : null;
+                    sessionDeadAtMs = sessionDeadFingerprint != null
+                            ? parseLong(store.getFresh(
+                                    "session_dead_at_ms")) : 0;
                     if (newerUser != null) userId = newerUser;
                     refreshBackoffUntilMs = 0;
                     FileLog.e("FlashSupabaseClient refresh rejected for "
@@ -1352,12 +1481,23 @@ public final class FlashSupabaseClient {
                     // the original login in the SAME account slot.
                     // Cached chats/messages are not wiped.
                     sessionDeadFingerprint = fingerprint(usedRefreshToken);
+                    sessionDeadAtMs = System.currentTimeMillis();
                     if (sessionDeadFingerprint != null) {
-                        store.put("session_dead_fingerprint",
+                        java.util.Map<String, String> dead =
+                                new java.util.LinkedHashMap<>();
+                        dead.put("session_dead_fingerprint",
                                 sessionDeadFingerprint);
+                        dead.put("session_dead_at_ms",
+                                String.valueOf(sessionDeadAtMs));
+                        store.putAll(dead);
                     }
-                    FileLog.e("FlashSupabaseClient session dead; "
-                            + "original re-login required, data kept");
+                    // Not a logout and never onboarding: routing
+                    // keeps the signed-in shell on this evidence and
+                    // the token is re-probed silently on the spacing
+                    // window. Only explicit logout / ban clear it.
+                    scheduleRefreshRetry(300_000);
+                    FileLog.e("FlashSupabaseClient session dead-marked; "
+                            + "shell+data kept, silent re-probe scheduled");
                 } else {
                     FileLog.e("FlashSupabaseClient refresh rejected; "
                             + "access token still valid, session kept");
@@ -1674,6 +1814,7 @@ public final class FlashSupabaseClient {
                 withDeadline(fn, 30_000, callback));
     }
 }
+
 
 
 

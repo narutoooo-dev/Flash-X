@@ -958,9 +958,45 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         AndroidUtilities.removeAltFocusable(getParentActivity(), classGuid);
     }
 
+    private boolean registeredHealPosted;
+
     @Override
     public void onResume() {
         super.onResume();
+        // Self-heal the carried-over broken state: this phone-input
+        // screen is showing although a registered account (saved
+        // identity + stored session, dead-marked included) exists
+        // on this install -- e.g. Start Messaging was tapped before
+        // the fix update. Open its original chat list instead of
+        // asking for the number again. Never fights a login already
+        // in progress (code/password/register views), add-account,
+        // change-phone/email or cancel-deletion modes, and explicit
+        // logout clears the evidence so it cannot resurrect.
+        if (!registeredHealPosted && !newAccount
+                && activityMode == MODE_LOGIN
+                && currentViewNum == VIEW_PHONE_INPUT
+                && getParentActivity() instanceof LaunchActivity) {
+            registeredHealPosted = true;
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    if (getParentActivity() instanceof LaunchActivity
+                            && currentViewNum == VIEW_PHONE_INPUT) {
+                        int registered =
+                                FlashBridge.registeredAccountSlot();
+                        if (registered != -1) {
+                            clearAllLoginState();
+                            ((LaunchActivity) getParentActivity())
+                                    .openRegisteredAccount(registered);
+                        }
+                    }
+                } catch (Throwable e) {
+                    if (e instanceof VirtualMachineError) {
+                        throw (VirtualMachineError) e;
+                    }
+                    FileLog.e(e);
+                }
+            });
+        }
         if (newAccount) {
             ConnectionsManager.getInstance(currentAccount).setAppPaused(false, false);
         }
@@ -1077,6 +1113,29 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         SharedPreferences.Editor editor = preferences.edit();
         editor.clear();
         editor.commit();
+    }
+
+    /** After a successful login, no stale login-in-progress state
+     *  may survive in EITHER file (main or add-account for this
+     *  slot): a leftover currentViewNum routed later cold starts
+     *  back to the phone screen although the account was already
+     *  registered and signed in. Synchronous commits only. */
+    private void clearAllLoginState() {
+        clearCurrentState();
+        try {
+            ApplicationLoader.applicationContext
+                    .getSharedPreferences("logininfo2", Context.MODE_PRIVATE)
+                    .edit().clear().commit();
+            ApplicationLoader.applicationContext
+                    .getSharedPreferences("logininfo2_" + currentAccount,
+                            Context.MODE_PRIVATE)
+                    .edit().clear().commit();
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) {
+                throw (VirtualMachineError) e;
+            }
+            FileLog.e(e);
+        }
     }
 
     private void putBundleToEditor(Bundle bundle, SharedPreferences.Editor editor, String prefix) {
@@ -1644,7 +1703,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         if (getParentActivity() != null) {
             AndroidUtilities.setLightStatusBar(getParentActivity(), false);
         }
-        clearCurrentState();
+        clearAllLoginState();
+        // The just-logged-in slot is the selected account from now
+        // on, committed synchronously: relaunch/update/main-icon
+        // tap must land in its chats, never back here. Add-account
+        // must NOT pre-select here: switchToAccount below detects
+        // the change from the old selected slot and commits it.
+        if (!newAccount) {
+            UserConfig.selectedAccount = currentAccount;
+            UserConfig.saveSelectedAccount();
+        }
         if (getParentActivity() instanceof LaunchActivity) {
             if (newAccount) {
                 newAccount = false;
@@ -1700,7 +1768,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         MessagesController.getInstance(currentAccount).cleanup();
         UserConfig.getInstance(currentAccount).syncContacts = syncContacts;
         UserConfig.getInstance(currentAccount).setCurrentUser(res.user);
+        // Saved user committed synchronously (saveConfig(true));
+        // selection committed synchronously too, except add-account
+        // where switchToAccount in needFinishActivity performs and
+        // commits the switch. A kill/update immediately after login
+        // still relaunches signed-in instead of onboarding.
         UserConfig.getInstance(currentAccount).saveConfig(true);
+        if (!newAccount) {
+            UserConfig.selectedAccount = currentAccount;
+            UserConfig.saveSelectedAccount();
+        }
         MessagesStorage.getInstance(currentAccount).cleanup(true);
         ArrayList<TLRPC.User> users = new ArrayList<>();
         users.add(res.user);
@@ -3216,9 +3293,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             // Saved account, dead session: verify again
                             // INTO ITS OWN slot so its chats/cache stay
                             // attached instead of orphaning them in a
-                            // different account slot.
+                            // different account slot. Commit the slot
+                            // now: a kill during the code step must
+                            // relaunch into this account's shell, not
+                            // a previous empty slot's onboarding.
                             currentAccount = a;
                             UserConfig.selectedAccount = a;
+                            UserConfig.saveSelectedAccount();
                         }
                     }
                 }
@@ -10811,6 +10892,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         parentLayout = null;
     }
 }
+
 
 
 

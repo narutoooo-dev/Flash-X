@@ -23,6 +23,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
@@ -34,9 +35,6 @@ import android.opengl.GLES20;
 import android.opengl.GLUtils;
 import android.os.Looper;
 import android.os.Parcelable;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.style.ImageSpan;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
@@ -66,6 +64,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.flash.FlashBridge;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
@@ -113,7 +112,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     private int lastPage = 0;
     private boolean justCreated = false;
     private boolean startPressed = false;
-    private Drawable logoDrawable;
     private CharSequence[] titles;
     private String[] messages;
     private int currentViewPagerPage;
@@ -134,7 +132,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         MessagesController.getGlobalMainSettings().edit().putLong("intro_crashed_time", System.currentTimeMillis()).apply();
 
         titles = new CharSequence[]{
-                null,
+                LocaleController.getString(R.string.Page1Title),
                 LocaleController.getString(R.string.Page2Title),
                 LocaleController.getString(R.string.Page3Title),
                 LocaleController.getString(R.string.Page5Title),
@@ -152,56 +150,74 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         return true;
     }
 
-    private static android.graphics.drawable.Drawable selectedAppIcon(
-            Context context) {
+    // The onboarding logo is the launcher icon variant the user
+    // selected (standard or any Premium icon), rendered exactly
+    // like the icon picker renders it (background + foreground
+    // layers of LauncherIconController) and clipped to a circle.
+    // It replaces the old purple-circle + plane GL textures in
+    // their original 150dp slot, so it sits in the original
+    // onboarding layout, blended into the light/dark background
+    // by the existing mask texture, with no square corners and
+    // nothing overlapping the title or message text.
+    private static Bitmap selectedAppIconBitmap(Context context) {
+        final int size = dp(ICON_HEIGHT_DP);
         try {
-            android.content.pm.PackageManager pm =
-                    context.getPackageManager();
-            android.content.Intent launch =
-                    pm.getLaunchIntentForPackage(context.getPackageName());
-            android.graphics.drawable.Drawable icon = launch != null
-                    && launch.getComponent() != null
-                    ? pm.getActivityIcon(launch.getComponent())
-                    : pm.getApplicationIcon(context.getPackageName());
-            int size = dp(84);
-            android.graphics.Bitmap bitmap = android.graphics.Bitmap
-                    .createBitmap(size, size,
-                            android.graphics.Bitmap.Config.ARGB_8888);
-            android.graphics.Canvas canvas =
-                    new android.graphics.Canvas(bitmap);
-            icon.setBounds(0, 0, size, size);
-            icon.draw(canvas);
-            android.graphics.Bitmap masked = android.graphics.Bitmap
-                    .createBitmap(size, size,
-                            android.graphics.Bitmap.Config.ARGB_8888);
-            android.graphics.Canvas maskCanvas =
-                    new android.graphics.Canvas(masked);
-            android.graphics.Paint paint = new android.graphics.Paint(
-                    android.graphics.Paint.ANTI_ALIAS_FLAG);
-            paint.setShader(new android.graphics.BitmapShader(bitmap,
-                    android.graphics.Shader.TileMode.CLAMP,
-                    android.graphics.Shader.TileMode.CLAMP));
-            maskCanvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
-            return new android.graphics.drawable.BitmapDrawable(
-                    context.getResources(), masked);
+            LauncherIconController.LauncherIcon selected =
+                    LauncherIconController.LauncherIcon.DEFAULT;
+            for (LauncherIconController.LauncherIcon icon :
+                    LauncherIconController.LauncherIcon.values()) {
+                if (LauncherIconController.isEnabled(icon)) {
+                    selected = icon;
+                    break;
+                }
+            }
+            Bitmap bitmap = Bitmap.createBitmap(size, size,
+                    Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            Path clip = new Path();
+            clip.addCircle(size / 2f, size / 2f, size / 2f,
+                    Path.Direction.CW);
+            canvas.clipPath(clip);
+            // Adaptive-icon layers live on a 108dp canvas of which
+            // the circular mask shows the central 72dp, so both
+            // layers are drawn at 1.5x the circle diameter, the
+            // same proportion the launcher itself uses.
+            final int layerSize = size * 3 / 2;
+            final int inset = (size - layerSize) / 2;
+            Drawable background = context.getResources()
+                    .getDrawable(selected.background).mutate();
+            background.setBounds(inset, inset,
+                    inset + layerSize, inset + layerSize);
+            background.draw(canvas);
+            Drawable foreground = context.getResources()
+                    .getDrawable(selected.foreground).mutate();
+            foreground.setBounds(inset, inset,
+                    inset + layerSize, inset + layerSize);
+            foreground.draw(canvas);
+            return bitmap;
         } catch (Exception e) {
-            return context.getResources()
-                    .getDrawable(R.mipmap.ic_launcher).mutate();
+            // Never fall back to a square launcher drawable: keep
+            // the original circular logo instead.
+            Bitmap bitmap = Bitmap.createBitmap(size, size,
+                    Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(0xFF5B21B6);
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
+            try {
+                Drawable plane = context.getResources()
+                        .getDrawable(R.drawable.intro_tg_plane).mutate();
+                plane.setBounds(size / 2 - dp(41), size / 2 - dp(37),
+                        size / 2 + dp(41), size / 2 + dp(37));
+                plane.draw(canvas);
+            } catch (Exception ignored) {
+            }
+            return bitmap;
         }
     }
 
     @Override
     public View createView(Context context) {
-        // Login/welcome logo = the app icon variant the user
-        // selected (standard/Premium), circular-masked so no
-        // ugly square corners on light or dark backgrounds.
-        logoDrawable = selectedAppIcon(context);
-        logoDrawable.setBounds(0, 0, dp(84), dp(84));
-        SpannableStringBuilder ssb = new SpannableStringBuilder(LocaleController.getString(R.string.Page1Title));
-        ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        titles[0] = ssb;
-
-
         actionBar.setAddToContainer(false);
 
         ScrollView scrollView = new ScrollView(context);
@@ -480,10 +496,46 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         return fragmentView;
     }
 
+    private boolean registeredHealPosted;
+
     @SuppressLint("SourceLockedOrientationActivity")
     @Override
     public void onResume() {
         super.onResume();
+        // Self-heal: onboarding must never sit in front of a
+        // registered account. If a saved identity + stored session
+        // (dead-marked included) exists on this install, open its
+        // original chat list instead of Start Messaging -- this is
+        // the carried-over 13.4.22 broken state healing itself on
+        // the first main-icon tap after the fix, with no number
+        // re-entry and no data loss. Explicit logout clears the
+        // evidence first (and sets isOnLogout), so a logged-out
+        // install still onboards normally.
+        if (!registeredHealPosted && !isOnLogout && !startPressed
+                && !destroyed
+                && getParentActivity() instanceof LaunchActivity) {
+            registeredHealPosted = true;
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    if (!destroyed && !startPressed
+                            && getParentActivity()
+                                    instanceof LaunchActivity) {
+                        int registered =
+                                FlashBridge.registeredAccountSlot();
+                        if (registered != -1) {
+                            destroyed = true;
+                            ((LaunchActivity) getParentActivity())
+                                    .openRegisteredAccount(registered);
+                        }
+                    }
+                } catch (Throwable e) {
+                    if (e instanceof VirtualMachineError) {
+                        throw (VirtualMachineError) e;
+                    }
+                    FileLog.e(e);
+                }
+            });
+        }
         if (justCreated) {
             if (LocaleController.isRTL) {
                 viewPager.setCurrentItem(6);
@@ -833,16 +885,13 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             loadTexture(R.drawable.intro_powerful_star, 18);
             loadTexture(R.drawable.intro_private_door, 19);
             loadTexture(R.drawable.intro_private_screw, 20);
-            loadTexture(R.drawable.intro_tg_plane, 21);
-            loadTexture(v -> {
-                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                paint.setColor(0xFF5B21B6); // Flash X logo circle color, it should not be colored by the theme
-                int size = dp(ICON_HEIGHT_DP);
-                Bitmap bm = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-                Canvas c = new Canvas(bm);
-                c.drawCircle(size / 2f, size / 2f, size / 2f, paint);
-                return bm;
-            }, 22);
+            // The selected app icon already carries its glyph, so
+            // the old plane layer is transparent; drawing it would
+            // double-brand the logo.
+            loadTexture(v -> Bitmap.createBitmap(dp(82), dp(74),
+                    Bitmap.Config.ARGB_8888), 21);
+            loadTexture(v -> selectedAppIconBitmap(
+                    ApplicationLoader.applicationContext), 22);
             loadTexture(telegramMaskProvider, 23);
 
             updateTelegramTextures();
@@ -1005,7 +1054,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
     private void updateColors(boolean fromTheme) {
         startMessagingButtonBackground.setColors(new int[]{getThemedColor(Theme.key_featuredStickers_addButton), getThemedColor(Theme.key_featuredStickers_addButton2)});
-        logoDrawable.clearColorFilter();
         fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         switchLanguageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
         startMessagingButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
@@ -1044,7 +1092,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     };
 
     // last colors applied by onThemeColorsChanged(): avoids per-frame allocations
-    private int lastButtonColor1, lastButtonColor2, lastLogoColor, lastDarkThemeColor;
+    private int lastButtonColor1, lastButtonColor2, lastDarkThemeColor;
 
     @Override
     public void onThemeColorsChanged() {
@@ -1058,11 +1106,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 lastButtonColor1 = buttonColor1;
                 lastButtonColor2 = buttonColor2;
                 startMessagingButtonBackground.setColors(new int[]{buttonColor1, buttonColor2});
-            }
-            final int logoColor = Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f);
-            if (logoDrawable != null && logoColor != lastLogoColor) {
-                lastLogoColor = logoColor;
-                logoDrawable.clearColorFilter();
             }
             fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             if (switchLanguageTextView != null) {

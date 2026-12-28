@@ -97,6 +97,29 @@ public class UserConfig extends BaseController {
         return num;
     }
 
+    /**
+     * Persist the selected account slot SYNCHRONOUSLY. The slot used
+     * to ride saveConfig(false) (doOnIdle + apply), so an update /
+     * process death right after login or an account switch relaunched
+     * into the previous (empty/dead) slot and showed Intro/Start
+     * Messaging although the registered account was signed in in
+     * another slot. selectedAccount lives in slot 0's prefs file;
+     * commit it there directly, whichever slot is selected.
+     */
+    public static void saveSelectedAccount() {
+        try {
+            selectedAccount = clampAccount(selectedAccount);
+            getInstance(0).getPreferences().edit()
+                    .putInt("selectedAccount", selectedAccount)
+                    .commit();
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) {
+                throw (VirtualMachineError) e;
+            }
+            FileLog.e(e);
+        }
+    }
+
     public static UserConfig getInstance(int num) {
         num = clampAccount(num);
         UserConfig localInstance = Instance[num];
@@ -288,6 +311,18 @@ public class UserConfig extends BaseController {
     public TLRPC.User getCurrentUser() {
         synchronized (sync) {
             return currentUser;
+        }
+    }
+
+    /** Explicit identity clear for session restore only: a
+     *  contaminated slot (saved user belongs to another account's
+     *  session) must drop the foreign identity before rebuilding
+     *  from its own session. setCurrentUser(null) stays a no-op
+     *  guard for every other caller. */
+    public void clearCurrentUser() {
+        synchronized (sync) {
+            currentUser = null;
+            clientUserId = 0;
         }
     }
 
@@ -581,7 +616,18 @@ public class UserConfig extends BaseController {
     }
 
     public void clearConfig() {
-        getPreferences().edit().clear().apply();
+        // Synchronous clear, and never lose selectedAccount with it:
+        // slot 0's file holds it, and onAuthSuccess clearConfig()s
+        // the login slot before saving the fresh user -- an async
+        // clear + deferred selectedAccount write is how a just
+        // logged-in account relaunched into onboarding.
+        SharedPreferences.Editor clearEditor = getPreferences().edit();
+        clearEditor.clear();
+        if (currentAccount == 0) {
+            clearEditor.putInt("selectedAccount",
+                    clampAccount(selectedAccount));
+        }
+        clearEditor.commit();
 
         sharingMyLocationUntil = 0;
         lastMyLocationShareTime = 0;
@@ -760,5 +806,6 @@ public class UserConfig extends BaseController {
         return selectedAccount;
     }
 }
+
 
 

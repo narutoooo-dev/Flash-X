@@ -6354,6 +6354,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         createBirthdayEffect();
         if (myProfile) {
             contentView.addView(bottomButtonsContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 60, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL));
+            // Above the main-tabs bottom nav from the first frame:
+            // the exact inset margin lands in onApplyWindowInsets,
+            // but until it is delivered the Add-a-post button sat at
+            // the very bottom, under the glass nav.
+            ViewGroup.MarginLayoutParams bottomLp =
+                    (ViewGroup.MarginLayoutParams) bottomButtonsContainer.getLayoutParams();
+            if (bottomLp != null) {
+                bottomLp.bottomMargin = AndroidUtilities.navigationBarHeight
+                        + additionFloatingButtonOffset;
+                bottomButtonsContainer.setLayoutParams(bottomLp);
+            }
         }
 
         if (actionsView != null && actionsView.hasCall()) {
@@ -17987,6 +17998,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         keys.add(Theme.key_avatar_actionBarSelectorBlue);
     }
 }
+
 
 
 

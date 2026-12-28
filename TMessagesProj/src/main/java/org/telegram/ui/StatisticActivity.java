@@ -223,6 +223,17 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
     private final ArrayList<RecentPostInfo> recentStoriesLoaded = new ArrayList<>();
     private final ArrayList<RecentPostInfo> recentAllSortedDataLoaded = new ArrayList<>();
     private boolean messagesIsLoading;
+    // Recent Posts pagination must always reach an end state:
+    // a successful batch prunes requested ids the server did not
+    // return (deleted/inaccessible), errors retry a bounded
+    // number of times, and a watchdog frees a batch whose
+    // callback never arrives. recentPostsExhausted hides the
+    // original progress cell instead of spinning/re-requesting
+    // forever; reopening Statistics retries from fresh stats.
+    private boolean recentPostsExhausted;
+    private int recentPostsLoadGeneration;
+    private int recentPostsFailedAttempts;
+    private boolean recentStorageAnswered;
     private boolean initialLoading = true;
     private DiffUtilsCallback diffUtilsCallback;
     private StoriesController.StoriesList storiesList;
@@ -312,13 +323,35 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                 minDateOverview = stats.period.min_date * 1000L;
 
                 recentPostsAll.clear();
+                recentPostsLoaded.clear();
+                recentPostIdtoIndexMap.clear();
+                recentStoriesAll.clear();
+                recentStoriesLoaded.clear();
+                recentStoriesIdtoIndexMap.clear();
+                recentPostsExhausted = false;
+                recentPostsFailedAttempts = 0;
+                recentStorageAnswered = false;
+                // A batch from the previous stats answer is stale
+                // (generation bump below); do not let its loading
+                // flag block this answer's pagination forever.
+                messagesIsLoading = false;
+                loadFromId = -1;
+                final int statsGeneration = ++recentPostsLoadGeneration;
 
                 int msgPos = 0;
                 int storiesPos = 0;
                 List<Integer> storiesIds = new ArrayList<>();
+                HashSet<Integer> seenRecentIds = new HashSet<>();
                 for (TL_stats.PostInteractionCounters interactionCounters : stats.recent_posts_interactions) {
                     RecentPostInfo recentPostInfo = new RecentPostInfo();
                     recentPostInfo.counters = interactionCounters;
+                    if (recentPostInfo.getId() <= 0
+                            || !seenRecentIds.add(recentPostInfo.getId())) {
+                        // A duplicate id can never be attached twice
+                        // (the map holds one index); keeping it left
+                        // a permanent null entry and endless spinner.
+                        continue;
+                    }
 
                     if (interactionCounters instanceof TL_stats.TL_postInteractionCountersMessage) {
                         recentPostsAll.add(recentPostInfo);
@@ -344,6 +377,18 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                     int lastPostId = recentPostsAll.get(0).getId();
                     int count = recentPostsAll.size();
                     getMessagesStorage().getMessages(-chatId, 0, false, count, lastPostId, 0, 0, classGuid, 0, 0, 0, 0, true, false, null);
+                    // If the local-storage answer never arrives the
+                    // section would sit unloaded; fall through to
+                    // the server batch (same original screen).
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (statsGeneration == recentPostsLoadGeneration
+                                && !recentStorageAnswered
+                                && !messagesIsLoading
+                                && recentPostsLoaded.size()
+                                        != recentPostsAll.size()) {
+                            loadMessages();
+                        }
+                    }, 4000);
                 }
 
                 AndroidUtilities.runOnUIThread(() -> {
@@ -479,6 +524,8 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
 
     @Override
     public void onFragmentDestroy() {
+        recentPostsLoadGeneration++;
+        messagesIsLoading = false;
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
@@ -549,13 +596,19 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
         } else if (id == NotificationCenter.messagesDidLoad) {
             int guid = (Integer) args[10];
             if (guid == classGuid) {
+                recentStorageAnswered = true;
                 ArrayList<MessageObject> messArr = (ArrayList<MessageObject>) args[2];
                 ArrayList<RecentPostInfo> deletedMessages = new ArrayList<>();
+                HashSet<Integer> seenIds = new HashSet<>();
                 int n = messArr.size();
                 for (int i = 0; i < n; i++) {
                     MessageObject messageObjectFormCache = messArr.get(i);
+                    if (!seenIds.add(messageObjectFormCache.getId())) {
+                        continue;
+                    }
                     int index = recentPostIdtoIndexMap.get(messageObjectFormCache.getId(), -1);
-                    if (index >= 0 && recentPostsAll.get(index).getId() == messageObjectFormCache.getId()) {
+                    if (index >= 0 && index < recentPostsAll.size()
+                            && recentPostsAll.get(index).getId() == messageObjectFormCache.getId()) {
                         if (messageObjectFormCache.deleted) {
                             deletedMessages.add(recentPostsAll.get(index));
                         } else {
@@ -564,25 +617,19 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                     }
                 }
 
+                // Removing entries shifts every later index: rebuild
+                // the map, or later batches look up stale positions
+                // and never attach (endless progress cell).
                 recentPostsAll.removeAll(deletedMessages);
+                rebuildRecentPostIndex();
+                refreshRecentPostsLoaded();
 
-                recentPostsLoaded.clear();
-                n = recentPostsAll.size();
-                for (int i = 0; i < n; i++) {
-                    RecentPostInfo postInfo = recentPostsAll.get(i);
-                    if (postInfo.message == null) {
-                        loadFromId = postInfo.getId();
-                        break;
-                    } else {
-                        recentPostsLoaded.add(postInfo);
-                    }
-                }
-
-                if (recentPostsLoaded.size() < 20) {
+                if (recentPostsLoaded.size() < 20
+                        && recentPostsLoaded.size() != recentPostsAll.size()) {
                     loadMessages();
                 }
                 sortAllLoadedData();
-                if (adapter != null) {
+                if (adapter != null && diffUtilsCallback != null) {
                     recyclerListView.setItemAnimator(null);
                     diffUtilsCallback.update();
                 }
@@ -837,7 +884,8 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
         recyclerListView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                if (recentPostsAll.size() != recentPostsLoaded.size()) {
+                if (!recentPostsExhausted
+                        && recentPostsAll.size() != recentPostsLoaded.size()) {
                     if (!messagesIsLoading && layoutManager.findLastVisibleItemPosition() > adapter.getItemCount() - 20) {
                         loadMessages();
                     }
@@ -1558,7 +1606,8 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                     count = recentPostsEndRow = recentPostsStartRow + recentAllSortedDataLoaded.size() - 1;
                     count++;
 
-                    if (recentPostsLoaded.size() != recentPostsAll.size()) {
+                    if (!recentPostsExhausted
+                            && recentPostsLoaded.size() != recentPostsAll.size()) {
                         progressCell = count++;
                     } else {
                         emptyCells.add(count++);
@@ -2468,65 +2517,174 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
         }
     }
 
+    private void rebuildRecentPostIndex() {
+        recentPostIdtoIndexMap.clear();
+        for (int i = 0; i < recentPostsAll.size(); i++) {
+            recentPostIdtoIndexMap.put(recentPostsAll.get(i).getId(), i);
+        }
+    }
+
+    private void refreshRecentPostsLoaded() {
+        // Every attached post is shown, not only the loaded prefix:
+        // one missing post must not hide all later loaded posts
+        // behind a spinner that can never advance past it.
+        recentPostsLoaded.clear();
+        loadFromId = -1;
+        for (int i = 0; i < recentPostsAll.size(); i++) {
+            RecentPostInfo postInfo = recentPostsAll.get(i);
+            if (postInfo.message == null) {
+                if (loadFromId == -1) {
+                    loadFromId = postInfo.getId();
+                }
+            } else {
+                recentPostsLoaded.add(postInfo);
+            }
+        }
+        if (recentPostsLoaded.size() == recentPostsAll.size()) {
+            recentPostsExhausted = false;
+            recentPostsFailedAttempts = 0;
+        }
+    }
+
+    private void updateRecentPostsUi() {
+        sortAllLoadedData();
+        if (adapter != null && diffUtilsCallback != null
+                && recyclerListView != null) {
+            recyclerListView.setItemAnimator(null);
+            diffUtilsCallback.update();
+        }
+    }
+
     private void loadMessages() {
+        if (messagesIsLoading || recentPostsExhausted) {
+            return;
+        }
         TLRPC.TL_channels_getMessages req = new TLRPC.TL_channels_getMessages();
         req.id = new ArrayList<>();
-        int index = recentPostIdtoIndexMap.get(loadFromId);
-        int n = recentPostsAll.size();
-        int count = 0;
-        for (int i = index; i < n; i++) {
-            if (recentPostsAll.get(i).message == null) {
-                req.id.add(recentPostsAll.get(i).getId());
-                count++;
-                if (count > 50) {
-                    break;
-                }
+        HashSet<Integer> requestedIds = new HashSet<>();
+        for (int i = 0; i < recentPostsAll.size()
+                && req.id.size() < 50; i++) {
+            RecentPostInfo postInfo = recentPostsAll.get(i);
+            if (postInfo.message == null
+                    && requestedIds.add(postInfo.getId())) {
+                req.id.add(postInfo.getId());
             }
+        }
+        if (req.id.isEmpty()) {
+            // Pagination end: nothing missing, no empty request,
+            // no progress cell.
+            refreshRecentPostsLoaded();
+            updateRecentPostsUi();
+            return;
         }
         req.channel = MessagesController.getInstance(currentAccount).getInputChannel(chatId);
         messagesIsLoading = true;
+        final int generation = ++recentPostsLoadGeneration;
+        final boolean[] answered = {false};
+
+        // Watchdog: a callback that never arrives (dropped
+        // request, stalled parallel identity load) must not pin
+        // messagesIsLoading + the progress cell forever. A late
+        // answer for this generation is still accepted below.
+        AndroidUtilities.runOnUIThread(() -> {
+            if (generation == recentPostsLoadGeneration
+                    && messagesIsLoading && !answered[0]) {
+                messagesIsLoading = false;
+                onRecentPostsLoadFailed(generation);
+            }
+        }, 45000);
 
         getConnectionsManager().sendRequest(req, (response, error) -> {
             final ArrayList<MessageObject> messageObjects = new ArrayList<>();
+            final boolean success = error == null
+                    && response instanceof TLRPC.messages_Messages;
 
-            if (response instanceof TLRPC.messages_Messages) {
+            if (success) {
                 ArrayList<TLRPC.Message> messages = ((TLRPC.messages_Messages) response).messages;
+                HashSet<Integer> seenIds = new HashSet<>();
                 for (int i = 0; i < messages.size(); i++) {
-                    messageObjects.add(new MessageObject(currentAccount, messages.get(i), false, true));
+                    if (seenIds.add(messages.get(i).id)) {
+                        messageObjects.add(new MessageObject(currentAccount, messages.get(i), false, true));
+                    }
                 }
                 getMessagesStorage().putMessages(messages, false, true, true, 0, 0, 0);
             }
 
             AndroidUtilities.runOnUIThread(() -> {
-                messagesIsLoading = false;
-                if (messageObjects.isEmpty()) {
+                if (generation != recentPostsLoadGeneration
+                        || answered[0]) {
                     return;
                 }
-                int size = messageObjects.size();
-                for (int i = 0; i < size; i++) {
+                answered[0] = true;
+                messagesIsLoading = false;
+                if (!success) {
+                    // Transient error: keep the posts, retry a
+                    // bounded number of times, then end pagination
+                    // (loaded posts stay, spinner stops).
+                    onRecentPostsLoadFailed(generation);
+                    return;
+                }
+                recentPostsFailedAttempts = 0;
+                HashSet<Integer> returnedIds = new HashSet<>();
+                for (int i = 0; i < messageObjects.size(); i++) {
                     MessageObject messageObjectFormCache = messageObjects.get(i);
+                    returnedIds.add(messageObjectFormCache.getId());
                     int localIndex = recentPostIdtoIndexMap.get(messageObjectFormCache.getId(), -1);
-                    if (localIndex >= 0 && recentPostsAll.get(localIndex).getId() == messageObjectFormCache.getId()) {
+                    if (localIndex >= 0 && localIndex < recentPostsAll.size()
+                            && recentPostsAll.get(localIndex).getId() == messageObjectFormCache.getId()
+                            && !messageObjectFormCache.deleted) {
                         recentPostsAll.get(localIndex).message = messageObjectFormCache;
                     }
                 }
-
-                recentPostsLoaded.clear();
-                size = recentPostsAll.size();
-                for (int i = 0; i < size; i++) {
+                // Requested but not returned on a successful batch
+                // = deleted / inaccessible / no longer exists.
+                // Prune exactly those ids: every batch then either
+                // attaches posts or shrinks the missing set, so
+                // pagination provably terminates (the old code
+                // returned early on an empty batch and re-asked
+                // for the same ids on every scroll, forever).
+                ArrayList<RecentPostInfo> missing = new ArrayList<>();
+                for (int i = 0; i < recentPostsAll.size(); i++) {
                     RecentPostInfo postInfo = recentPostsAll.get(i);
-                    if (postInfo.message == null) {
-                        loadFromId = postInfo.getId();
-                        break;
-                    } else {
-                        recentPostsLoaded.add(postInfo);
+                    if (postInfo.message == null
+                            && requestedIds.contains(postInfo.getId())) {
+                        missing.add(postInfo);
                     }
                 }
-                sortAllLoadedData();
-                recyclerListView.setItemAnimator(null);
-                diffUtilsCallback.update();
+                if (!missing.isEmpty()) {
+                    recentPostsAll.removeAll(missing);
+                    rebuildRecentPostIndex();
+                }
+                refreshRecentPostsLoaded();
+                updateRecentPostsUi();
+                if (recentPostsLoaded.size() != recentPostsAll.size()
+                        && (recentPostsLoaded.size() < 20
+                                || (layoutManager != null && adapter != null
+                                        && layoutManager.findLastVisibleItemPosition()
+                                                > adapter.getItemCount() - 20))) {
+                    loadMessages();
+                }
             });
         });
+    }
+
+    private void onRecentPostsLoadFailed(int generation) {
+        if (generation != recentPostsLoadGeneration) {
+            return;
+        }
+        recentPostsFailedAttempts++;
+        if (recentPostsFailedAttempts >= 3) {
+            recentPostsExhausted = true;
+            refreshRecentPostsLoaded();
+            updateRecentPostsUi();
+            return;
+        }
+        AndroidUtilities.runOnUIThread(() -> {
+            if (generation == recentPostsLoadGeneration
+                    && !messagesIsLoading && !recentPostsExhausted) {
+                loadMessages();
+            }
+        }, 1500L * recentPostsFailedAttempts);
     }
 
     private PorterDuffColorFilter shadowFilter;
@@ -3609,3 +3767,4 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
         keys.add(Theme.key_windowBackgroundWhiteGrayText3);
     }
 }
+
