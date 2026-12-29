@@ -16944,7 +16944,13 @@ public final class FlashBridge {
             return "sticker";
         }
         if (mime.startsWith("image/gif")) return "gif";
-        if (mime.startsWith("image/")) return "photo";
+        if (mime.startsWith("image/")) {
+            // Sent as a document/file (e.g. 100x100 PNG to @stickers):
+            // keep it a file with original bytes/dimensions, never
+            // recompress/retype it as a photo.
+            return input instanceof TLRPC.TL_inputMediaUploadedDocument
+                    ? "file" : "photo";
+        }
         if (mime.startsWith("video/")) return "video";
         if (mime.startsWith("audio/")) return "audio";
         return "file";

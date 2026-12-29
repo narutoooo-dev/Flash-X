@@ -274,15 +274,31 @@ public final class FlashFiles {
     public static void upload(String bucket, String path, byte[] bytes, String mime,
                               Runnable done, Runnable error) {
         executeBound(() -> {
-            try {
-                FlashBridge.client().rawBytes("POST",
-                        FlashServerConfig.STORAGE_URL + "/object/" + bucket + "/" + path,
-                        bytes, mime == null ? "application/octet-stream" : mime, true, null);
-                if (done != null) done.run();
-            } catch (Exception e) {
-                FileLog.e(e);
-                if (error != null) error.run();
+            // One transient storage/network failure used to leave the
+            // message on the red clock forever (small @stickers PNG
+            // included). Same path + x-upsert makes retry idempotent.
+            Exception last = null;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                try {
+                    FlashBridge.client().rawBytes("POST",
+                            FlashServerConfig.STORAGE_URL + "/object/" + bucket + "/" + path,
+                            bytes, mime == null ? "application/octet-stream" : mime, true, null);
+                    if (done != null) done.run();
+                    return;
+                } catch (Exception e) {
+                    last = e;
+                    FileLog.e(e);
+                    if (attempt < 2) {
+                        try { Thread.sleep(800L * (attempt + 1)); }
+                        catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
             }
+            if (last != null) FileLog.e(last);
+            if (error != null) error.run();
         });
     }
 
@@ -1136,6 +1152,7 @@ public final class FlashFiles {
         });
     }
 }
+
 
 
 
