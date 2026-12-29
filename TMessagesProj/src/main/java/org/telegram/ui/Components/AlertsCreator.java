@@ -2118,10 +2118,9 @@ public class AlertsCreator {
         } else if (user.fake) {
             textView.setRightDrawable(Theme.dialogs_fakeDrawable);
         } else if (user.verified) {
+            // Flash X verified badge logo artwork: full-colour, no theme tint.
             Drawable verifiedBackground = context.getResources().getDrawable(R.drawable.verified_area).mutate();
-            ThemeBind.drawableColorFilter(textView, verifiedBackground, Theme.key_chats_verifiedBackground, PorterDuff.Mode.MULTIPLY);
             Drawable verifiedCheck = context.getResources().getDrawable(R.drawable.verified_check).mutate();
-            ThemeBind.drawableColorFilter(textView, verifiedCheck, Theme.key_chats_verifiedCheck, PorterDuff.Mode.MULTIPLY);
             Drawable verifiedDrawable = new CombinedDrawable(verifiedBackground, verifiedCheck);
             textView.setRightDrawable(verifiedDrawable);
         }
@@ -2239,10 +2238,9 @@ public class AlertsCreator {
         } else if (user.fake) {
             titleView.setRightDrawable(Theme.dialogs_fakeDrawable);
         } else if (user.verified) {
+            // Flash X verified badge logo artwork: full-colour, no theme tint.
             Drawable verifiedBackground = context.getResources().getDrawable(R.drawable.verified_area).mutate();
-            ThemeBind.drawableColorFilter(titleView, verifiedBackground, Theme.key_chats_verifiedBackground, PorterDuff.Mode.MULTIPLY);
             Drawable verifiedCheck = context.getResources().getDrawable(R.drawable.verified_check).mutate();
-            ThemeBind.drawableColorFilter(titleView, verifiedCheck, Theme.key_chats_verifiedCheck, PorterDuff.Mode.MULTIPLY);
             Drawable verifiedDrawable = new CombinedDrawable(verifiedBackground, verifiedCheck);
             titleView.setRightDrawable(verifiedDrawable);
         }

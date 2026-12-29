@@ -7818,8 +7818,14 @@ public class Theme {
         setDrawableColorByKey(dialogs_pollMentionDrawableMuted, key_chats_unreadCounterMuted);
 
         setDrawableColorByKey(dialogs_forum_arrowDrawable, key_chats_message);
-        setDrawableColorByKey(dialogs_verifiedDrawable, key_chats_verifiedBackground);
-        setDrawableColorByKey(dialogs_verifiedCheckDrawable, key_chats_verifiedCheck);
+        // Flash X verified badge is the full-colour QR-centre logo artwork
+        // (verified_area + verified_check); never tint it with theme colours.
+        if (dialogs_verifiedDrawable != null) {
+            dialogs_verifiedDrawable.setColorFilter(null);
+        }
+        if (dialogs_verifiedCheckDrawable != null) {
+            dialogs_verifiedCheckDrawable.setColorFilter(null);
+        }
         setDrawableColorByKey(dialogs_holidayDrawable, key_actionBarDefaultTitle);
         setDrawableColorByKey(dialogs_scamDrawable, key_chats_draft);
         setDrawableColorByKey(dialogs_fakeDrawable, key_chats_draft);
@@ -8780,8 +8786,9 @@ public class Theme {
         profile_aboutTextPaint.setColor(getColor(key_windowBackgroundWhiteBlackText));
         profile_aboutTextPaint.linkColor = getColor(key_windowBackgroundWhiteLinkText);
 
-        setDrawableColorByKey(profile_verifiedDrawable, key_profile_verifiedBackground);
-        setDrawableColorByKey(profile_verifiedCheckDrawable, key_profile_verifiedCheck);
+        // Flash X verified badge logo artwork stays full-colour (see dialogs).
+        profile_verifiedDrawable.setColorFilter(null);
+        profile_verifiedCheckDrawable.setColorFilter(null);
     }
 
     public static Drawable getThemedDrawableByKey(Context context, int resId, int key, Theme.ResourcesProvider resourcesProvider) {

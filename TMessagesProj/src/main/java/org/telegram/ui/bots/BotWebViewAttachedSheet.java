@@ -849,7 +849,6 @@ public class BotWebViewAttachedSheet implements NotificationCenter.NotificationC
     }
 
     private boolean navBarColorThemed;
-    private int verifiedDrawableColor;
 
     // called on every theme color update frame (from WindowView.updateColors)
     private void updateThemeColors() {
@@ -878,14 +877,7 @@ public class BotWebViewAttachedSheet implements NotificationCenter.NotificationC
                     windowView.invalidate();
                 }
             }
-            if (verifiedDrawable != null) {
-                final int color = Theme.getColor(Theme.key_featuredStickers_addButton);
-                if (color != verifiedDrawableColor) {
-                    verifiedDrawableColor = color;
-                    verifiedDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
-                    actionBar.getTitleTextView().invalidate();
-                }
-            }
+            // Verified badge logo artwork keeps its colours on theme updates.
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -1022,8 +1014,8 @@ public class BotWebViewAttachedSheet implements NotificationCenter.NotificationC
         actionBar.setTitle(title);
         TLRPC.UserFull userInfo = MessagesController.getInstance(currentAccount).getUserFull(botId);
         if (userbot != null && userbot.verified || userInfo != null && userInfo.user != null && userInfo.user.verified) {
+            // Flash X verified badge logo artwork: full-colour, no SRC_IN tint.
             verifiedDrawable = getContext().getResources().getDrawable(R.drawable.verified_profile).mutate();
-            verifiedDrawable.setColorFilter(new PorterDuffColorFilter(verifiedDrawableColor = Theme.getColor(Theme.key_featuredStickers_addButton), PorterDuff.Mode.SRC_IN));
             verifiedDrawable.setAlpha(0xFF);
             actionBar.getTitleTextView().setDrawablePadding(dp(2));
             actionBar.getTitleTextView().setRightDrawable(new Drawable() {

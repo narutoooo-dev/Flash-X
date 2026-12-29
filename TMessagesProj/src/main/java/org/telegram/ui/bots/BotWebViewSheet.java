@@ -1453,8 +1453,8 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
         actionBar.setTitle(title);
         final TLRPC.UserFull userInfo = fakeWebView ? null : MessagesController.getInstance(currentAccount).getUserFull(botId);
         if (userbot != null && userbot.verified || userInfo != null && userInfo.user != null && userInfo.user.verified) {
+            // Flash X verified badge logo artwork: full-colour, no SRC_IN tint.
             verifiedDrawable = getContext().getResources().getDrawable(R.drawable.verified_profile).mutate();
-            ThemeBind.drawableColorFilter(actionBar.getTitleTextView(), verifiedDrawable, Theme.key_featuredStickers_addButton, resourcesProvider, PorterDuff.Mode.SRC_IN);
             verifiedDrawable.setAlpha(0xFF);
             actionBar.getTitleTextView().setDrawablePadding(dp(2));
             actionBar.getTitleTextView().setRightDrawable(new Drawable() {
