@@ -24,10 +24,15 @@
              in the chooser next to the main app. Admin never opens
              chat links, so drop the VIEW filters (exact copies of the
              library ones, for the manifest merger) and unexport the
-             activity in this package only. -->
+             activity in this package only. tools:ignore: lint in this
+             app module cannot resolve the library class hierarchy
+             (LaunchActivity -> BasePermissionsActivity ->
+             FragmentActivity -> Activity) and falsely reports
+             Instantiatable for the redeclaration. -->
         <activity
             android:name="org.telegram.ui.LaunchActivity"
             android:exported="false"
+            tools:ignore="Instantiatable"
             tools:replace="exported">
             <intent-filter android:autoVerify="true"
                 android:icon="@mipmap/ic_launcher"
