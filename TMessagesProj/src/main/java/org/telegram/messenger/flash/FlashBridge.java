@@ -15021,8 +15021,8 @@ public final class FlashBridge {
                 if (prevStars != null) {
                     // Larger copy of the same row: count only the
                     // delta, reactor total fixed below by max.
-                    row = new JSONObject(row.toString());
                     try {
+                        row = new JSONObject(row.toString());
                         row.put("stars_amount", stars - prevStars);
                     } catch (Exception ignored) {}
                 }
@@ -19559,6 +19559,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 
