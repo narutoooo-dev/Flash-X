@@ -447,7 +447,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         titleView.setTextSize(22);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setGravity(Gravity.CENTER);
-        titleView.setSingleLine();
         titleBotDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleView, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_EMOJI_STATUS);
         topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
@@ -1837,6 +1836,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         showDialog(builder.create());
     }
 }
+
 
 
 
