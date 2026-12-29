@@ -17571,7 +17571,7 @@ public final class FlashBridge {
             // / user retry re-sends with the same random_id, which
             // the server dedups.
             FlashGuard.delayed("send-queue-watchdog-" + chatUuid,
-                    90_000, () -> {
+                    1_560_000, () -> {
                         if (delivered.compareAndSet(false, true)) {
                             FileLog.e("FlashBridge send watchdog"
                                     + " account=" + sendAccount
@@ -18281,6 +18281,19 @@ public final class FlashBridge {
                                         java.util.Collections.singleton(
                                                 chatUuid));
                                 err(cb, 400, "PEER_ID_INVALID");
+                            } else if (code == -1 || code == -2
+                                    || code == -3 || code == 500
+                                    || code == 502 || code == 503
+                                    || code == 504
+                                    || m.contains("FLASH_SERVER_BUSY")) {
+                                // Transient transport/gateway/busy
+                                // after the long auto-retry ladder:
+                                // timeout surface (retry reuses
+                                // random_id, server dedups), never
+                                // a permanent-looking generic error.
+                                // Permanent refusals above stay red
+                                // with their specific original error.
+                                err(cb, 408, "FLASH_SEND_TIMEOUT");
                             } else if (code == 429) {
                                 // Rate limited after client retries:
                                 // original FLOOD_WAIT surface, not a
@@ -19582,6 +19595,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

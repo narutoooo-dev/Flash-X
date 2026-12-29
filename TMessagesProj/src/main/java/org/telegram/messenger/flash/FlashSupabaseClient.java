@@ -1351,7 +1351,17 @@ public final class FlashSupabaseClient {
                 pool.execute(task);
             }
         } catch (java.util.concurrent.RejectedExecutionException e) {
-            safeError(effectiveCallback, -3, "FLASH_SERVER_BUSY");
+            if ("send_message".equals(label)
+                    && transientRetriesLeft > 1) {
+                // Queue-full is transient: keep the bubble pending
+                // and retry, never an instant red send.
+                scheduleTransientRetry(method, url, body,
+                        effectiveCallback, transientRetriesLeft,
+                        label, -3, "FLASH_SERVER_BUSY",
+                        deadlineAtMs, retryIndex);
+            } else {
+                safeError(effectiveCallback, -3, "FLASH_SERVER_BUSY");
+            }
         }
     }
 
@@ -1374,6 +1384,14 @@ public final class FlashSupabaseClient {
                 : retryIndex == 1 ? 1500
                 : retryIndex == 2 ? 4000
                 : retryIndex == 3 ? 8000 : 15000;
+        if ("send_message".equals(label) && retryIndex >= 4) {
+            // Pending bubble rides out a long network/server
+            // outage instead of turning red: 15/30/60 s capped
+            // ladder inside the 25 min send deadline. Same
+            // p_client_msg_id on every attempt = no duplicates.
+            delayMs = retryIndex == 4 ? 15000
+                    : retryIndex == 5 ? 30000 : 60000;
+        }
         if (label != null && (label.startsWith("select:")
                 || label.startsWith("update:"))) {
             delayMs = retryIndex <= 0 ? 500 : 1500;
@@ -2022,7 +2040,7 @@ public final class FlashSupabaseClient {
                 || "flash_history_page".equals(fn)
                 || "flash_thread_history".equals(fn)
                 || "flash_saved_history".equals(fn);
-        long deadlineMs = "send_message".equals(fn) ? 75_000
+        long deadlineMs = "send_message".equals(fn) ? 1_500_000
                 : "wallet_transfer".equals(fn) ? 45_000
                 : walletRead ? 15_000
                 : historyRead ? 20_000
@@ -2037,7 +2055,7 @@ public final class FlashSupabaseClient {
                 : walletRead ? 1
                 : "flash_presence_heartbeat".equals(fn) ? 1
                 : historyRead ? 3
-                : idempotent ? 7 : retryableRead ? 4 : 1;
+                : "send_message".equals(fn) ? 20 : idempotent ? 7 : retryableRead ? 4 : 1;
         FileLog.d("FlashSupabaseClient rpc start " + fn
                 + " account=" + account + " attempts=" + attempts);
         requestArray("POST", FlashServerConfig.REST_URL + "/rpc/" + fn, args,
@@ -2060,6 +2078,7 @@ public final class FlashSupabaseClient {
                 "anon:" + fn, System.currentTimeMillis() + 30_000, 0);
     }
 }
+
 
 
 

@@ -66,8 +66,12 @@ public final class FlashConnection {
 
     /** A Supabase HTTP response arrived (any status code): server reached. */
     static void onHttpReached(int account) {
-        lastHttpReachedAt[FlashSupabaseClient.clampAccount(account)] =
-                System.currentTimeMillis();
+        int slot = FlashSupabaseClient.clampAccount(account);
+        lastHttpReachedAt[slot] = System.currentTimeMillis();
+        // A reached answer is newer evidence than any earlier
+        // transport failure: clear it so a stale failure stamp
+        // cannot keep painting Connecting after recovery.
+        lastTransportFailureAt[slot] = 0;
         publish();
     }
 
@@ -79,7 +83,11 @@ public final class FlashConnection {
     }
 
     static void onRealtimeOpen(int account) {
-        realtimeOpen[FlashSupabaseClient.clampAccount(account)] = true;
+        int slot = FlashSupabaseClient.clampAccount(account);
+        realtimeOpen[slot] = true;
+        // Inbox join ack is DB-backed evidence: clear stale failure.
+        lastTransportFailureAt[slot] = 0;
+        lastHttpReachedAt[slot] = System.currentTimeMillis();
         publish();
     }
 
@@ -200,17 +208,20 @@ public final class FlashConnection {
             probeInFlight = true;
             lastProbeAt = now;
         }
+        final long probeStartMs = System.currentTimeMillis();
         new Thread(() -> {
             boolean reached = false;
             try {
                 java.net.HttpURLConnection conn =
                         (java.net.HttpURLConnection) new java.net.URL(
-                                FlashServerConfig.AUTH_URL + "/health")
+                                FlashServerConfig.REST_URL + "/app_config?select=key&limit=1")
                                 .openConnection();
                 conn.setConnectTimeout(3000);
                 conn.setReadTimeout(3000);
                 conn.setRequestProperty("apikey",
                         FlashServerConfig.SUPABASE_PUBLISHABLE_KEY);
+                conn.setRequestProperty("Authorization", "Bearer "
+                        + FlashServerConfig.SUPABASE_PUBLISHABLE_KEY);
                 int code = conn.getResponseCode();
                 reached = code > 0 && code < 502;
                 // Drain + keep-alive instead of disconnect(): the
@@ -236,11 +247,25 @@ public final class FlashConnection {
                         continue;
                     }
                     if (reached) {
-                        // Auth-plane health only: GoTrue answering
-                        // while Postgres times out must not stamp
-                        // "server reached" and mask a choking DB
-                        // behind a false Connected header.
-                    } else {
+                        // DB-plane probe (PostgREST app_config):
+                        // success is truthful recovery evidence.
+                        // Clear the failure stamp and stamp reached
+                        // for every signed-in account; previously
+                        // probe success did nothing, so one failure
+                        // painted Connecting for 30 s (and each
+                        // failed probe re-stamped it) even after
+                        // the server/network recovered.
+                        // Only clear failures older than this
+                        // probe: a real REST failure landing
+                        // during the probe still wins.
+                        if (lastTransportFailureAt[a] <= probeStartMs) {
+                            lastTransportFailureAt[a] = 0;
+                            lastHttpReachedAt[a] =
+                                    System.currentTimeMillis();
+                        }
+                    } else if (!realtimeOpen[a]) {
+                        // An acked realtime socket is stronger
+                        // evidence than a failed probe.
                         lastTransportFailureAt[a] =
                                 System.currentTimeMillis();
                     }
@@ -363,7 +388,20 @@ public final class FlashConnection {
                             boolean wasValidated = networkValidated;
                             applyCaps(caps);
                             if (networkValidated && !wasValidated) {
+                                // Android just validated internet:
+                                // failures from before validation
+                                // (captive/switching network) are
+                                // stale. Clear them, repaint, kick
+                                // resync/unsent flush, and probe the
+                                // DB plane -- a real choke re-stamps
+                                // failure within seconds.
+                                for (int a = 0;
+                                        a < lastTransportFailureAt.length;
+                                        a++) {
+                                    lastTransportFailureAt[a] = 0;
+                                }
                                 onNetworkRestored();
+                                maybeProbe();
                             } else {
                                 publish();
                             }
@@ -393,6 +431,7 @@ public final class FlashConnection {
         }, 15_000);
     }
 }
+
 
 
 
