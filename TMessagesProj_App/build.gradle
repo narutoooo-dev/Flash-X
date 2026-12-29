@@ -152,7 +152,9 @@ android {
     defaultConfig {
         minSdk 23
         targetSdk 36
-        versionName "13.4.13"
+        // Single source: gradle.properties (was stale 13.4.13
+        // while BUILD_VERSION_STRING moved on; fixed 13.4.29).
+        versionName APP_VERSION_NAME
         ndkVersion "27.2.12479018"
 
         multiDexEnabled true
@@ -184,6 +186,7 @@ telegramApp {
 }
 
 apply plugin: 'com.google.gms.google-services'
+
 
 
 

@@ -35,6 +35,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.os.Bundle;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -102,6 +104,7 @@ import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.SettingsSearchCell;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
+import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
@@ -460,6 +463,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         officialView = new SimpleTextView(context);
         officialView.setTextSize(13);
         officialView.setGravity(Gravity.CENTER);
+        // Full official sentence wraps to two lines; SimpleTextView
+        // defaults to one line and truncated it (13.4.29).
+        officialView.setMaxLines(2);
         officialView.setVisibility(View.GONE);
         officialBotDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(officialView, dp(16), AnimatedEmojiDrawable.CACHE_TYPE_EMOJI_STATUS);
         topView.addView(officialView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 24, 192 - 12, 24, 0));
@@ -553,12 +559,22 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             else titleBotDrawable.set((android.graphics.drawable.Drawable) null, false);
             titleView.setLeftDrawable(!titleBotDrawable.isEmpty() ? titleBotDrawable : null);
         }
-        if (officialView != null && officialBotDrawable != null) {
-            officialBotDrawable.setCurrentAccount(currentAccount);
-            if (official) officialBotDrawable.set(user.bot_verification_icon, false);
-            else officialBotDrawable.set((android.graphics.drawable.Drawable) null, false);
-            officialView.setLeftDrawable(!officialBotDrawable.isEmpty() ? officialBotDrawable : null);
-            officialView.setText("This account is verified as official by the representatives of Flash Team.");
+        if (officialView != null) {
+            // Icon inline at the start of the text, exactly like
+            // the original profile official row (AnimatedEmojiSpan),
+            // so it stays beside the first line when centered and
+            // wrapped -- a left drawable pinned it to the edge.
+            if (official) {
+                SpannableStringBuilder sb = new SpannableStringBuilder();
+                sb.append("x");
+                sb.setSpan(new AnimatedEmojiSpan(user.bot_verification_icon,
+                        officialView.getPaint().getFontMetricsInt()),
+                        0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.append(" This account is verified as official by the representatives of Flash Team.");
+                officialView.setText(sb);
+            } else {
+                officialView.setText("");
+            }
             officialView.setVisibility(official ? View.VISIBLE : View.GONE);
         }
         if (official != officialHeaderShown) {
@@ -761,7 +777,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         TLRPC.User headerUser = getUserConfig().getCurrentUser();
         boolean officialHeader = headerUser != null && headerUser.bot_verification_icon != 0;
-        items.add(UItem.asCustomShadow(topView, (officialHeader ? 224 : 200) - 12));
+        items.add(UItem.asCustomShadow(topView, (officialHeader ? 240 : 200) - 12));
 
         accountNumbers.clear();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -1836,6 +1852,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         showDialog(builder.create());
     }
 }
+
 
 
 

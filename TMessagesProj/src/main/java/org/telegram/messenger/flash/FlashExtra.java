@@ -2154,7 +2154,7 @@ final class FlashExtra {
                         full.video_calls_available = false;
                         if (bot.optBoolean("is_official", false)) {
                             full.bot_verification = FlashBridge
-                                    .officialVerification("account");
+                                    .officialVerification("bot");
                             full.flags2 |= 1 << 12;
                         }
                         full.notify_settings = new TLRPC.TL_peerNotifySettings();
@@ -4359,6 +4359,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

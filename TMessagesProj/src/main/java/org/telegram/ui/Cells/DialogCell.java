@@ -1544,14 +1544,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         } else if (chat.fake) {
                             drawScam = 2;
                             Theme.dialogs_fakeDrawable.checkText();
-                        } else if (DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) {
-                            drawPremium = true;
-                            nameLayoutEllipsizeByGradient = true;
-                            emojiStatus.center = LocaleController.isRTL;
-                            emojiStatus.set(DialogObject.getEmojiStatusDocumentId(chat.emoji_status), false);
-                            emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(chat.emoji_status), false);
                         } else {
-                            drawVerified = !forbidVerified && chat.verified;
+                            if (DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) {
+                                drawPremium = true;
+                                nameLayoutEllipsizeByGradient = true;
+                                emojiStatus.center = LocaleController.isRTL;
+                                emojiStatus.set(DialogObject.getEmojiStatusDocumentId(chat.emoji_status), false);
+                                emojiStatus.setParticles(DialogObject.isEmojiStatusCollectible(chat.emoji_status), false);
+                            }
+                            if (!drawPremium) {
+                                drawVerified = !forbidVerified && chat.verified;
+                            }
+                            // Representative X sits before the name
+                            // even when an emoji status is worn
+                            // (13.4.29); blue verified unchanged.
                             drawBotVerified = !forbidVerified && chat.bot_verification_icon != 0;
                         }
                     } else if (user != null) {
@@ -6620,3 +6626,4 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
     }
 }
+

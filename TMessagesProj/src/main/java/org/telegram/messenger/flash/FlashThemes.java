@@ -3757,6 +3757,34 @@ final class FlashThemes {
                 });
     }
 
+
+    // Representative-official X badge document (embedded artwork).
+    // Live path: FlashThemes.handle intercepts
+    // messages.getCustomEmojiDocuments before FlashChats, and the
+    // badge pack (flash-official-verification) is inactive so it
+    // never leaks into the emoji picker -- therefore the document
+    // must be added here, or AnimatedEmojiDrawable waits forever
+    // and the X never renders anywhere (13.4.29 root fix; logic
+    // moved from the now-dead FlashChats.addOfficialBadge).
+    private static void addOfficialBadge(
+            org.telegram.tgnet.Vector<TLRPC.Document> result) {
+        try {
+            JSONObject media = FlashFiles.mediaJson("flashassets",
+                    "flash_official/representative_badge_x_v2.tgs",
+                    "application/x-tgsticker", 512, 512, 0, 1301,
+                    "representative_badge_x_v2.tgs", "custom_emoji");
+            media.put("emoji", "\u2715");
+            media.put("text_color", false);
+            media.put("free", true);
+            TLRPC.TL_document doc = FlashFiles.document(media);
+            if (doc != null) {
+                doc.id = FlashBridge.officialIconId();
+                doc.access_hash = doc.id;
+                result.objects.add(doc);
+            }
+        } catch (Exception ignored) {}
+    }
+
     private static void customEmojiDocuments(ArrayList<Long> documentIds,
                                              RequestDelegate cb) {
         org.telegram.tgnet.Vector<TLRPC.Document> result =
@@ -3766,6 +3794,12 @@ final class FlashThemes {
             return;
         }
         Set<Long> wanted = new HashSet<>(documentIds);
+        // Badge first, synchronously: present on every completion
+        // and error path below, and counted as found so the gift
+        // fallback never duplicates it.
+        if (wanted.contains(FlashBridge.officialIconId())) {
+            addOfficialBadge(result);
+        }
         emojiItems(items -> {
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.optJSONObject(i);
@@ -3774,6 +3808,8 @@ final class FlashThemes {
                 long legacyId = FlashFiles.stableId(
                         item.optString("bucket", "media") + "/"
                                 + item.optString("path", ""));
+                if (id == FlashBridge.officialIconId()
+                        || legacyId == FlashBridge.officialIconId()) continue;
                 if (!wanted.contains(id) && !wanted.contains(legacyId)) continue;
                 TLRPC.TL_document document = itemDocument(item, true);
                 if (document != null) result.objects.add(document);
@@ -4726,6 +4762,7 @@ final class FlashThemes {
         FlashBridge.ok(cb, res);
     }
 }
+
 
 
 
