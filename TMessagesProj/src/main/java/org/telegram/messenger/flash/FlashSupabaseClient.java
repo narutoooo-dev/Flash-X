@@ -1385,12 +1385,11 @@ public final class FlashSupabaseClient {
                 : retryIndex == 2 ? 4000
                 : retryIndex == 3 ? 8000 : 15000;
         if ("send_message".equals(label) && retryIndex >= 4) {
-            // Pending bubble rides out a long network/server
-            // outage instead of turning red: 15/30/60 s capped
-            // ladder inside the 25 min send deadline. Same
-            // p_client_msg_id on every attempt = no duplicates.
-            delayMs = retryIndex == 4 ? 15000
-                    : retryIndex == 5 ? 30000 : 60000;
+            // Last retries inside the 75 s send deadline: capped
+            // 15 s spacing, same p_client_msg_id on every attempt
+            // = no duplicates. Past the deadline the original
+            // unsent queue owns the retry, not a stuck clock.
+            delayMs = 15000;
         }
         if (label != null && (label.startsWith("select:")
                 || label.startsWith("update:"))) {
@@ -2040,7 +2039,14 @@ public final class FlashSupabaseClient {
                 || "flash_history_page".equals(fn)
                 || "flash_thread_history".equals(fn)
                 || "flash_saved_history".equals(fn);
-        long deadlineMs = "send_message".equals(fn) ? 1_500_000
+        // Send deadline 75 s (was 25 min): a /newbot to BotFather
+        // sat on the pending clock with no reply and no error for
+        // the whole ladder (2026-12-30 video) because every retry
+        // kept failing inside a 25-minute deadline. 75 s rides out
+        // a session renewal / network blip, then the original
+        // timeout surface + unsent-queue retry (same random_id,
+        // server dedup) takes over instead of a stuck clock.
+        long deadlineMs = "send_message".equals(fn) ? 75_000
                 : "wallet_transfer".equals(fn) ? 45_000
                 : walletRead ? 15_000
                 : historyRead ? 20_000
@@ -2055,7 +2061,7 @@ public final class FlashSupabaseClient {
                 : walletRead ? 1
                 : "flash_presence_heartbeat".equals(fn) ? 1
                 : historyRead ? 3
-                : "send_message".equals(fn) ? 20 : idempotent ? 7 : retryableRead ? 4 : 1;
+                : "send_message".equals(fn) ? 7 : idempotent ? 7 : retryableRead ? 4 : 1;
         FileLog.d("FlashSupabaseClient rpc start " + fn
                 + " account=" + account + " attempts=" + attempts);
         requestArray("POST", FlashServerConfig.REST_URL + "/rpc/" + fn, args,
@@ -2078,6 +2084,7 @@ public final class FlashSupabaseClient {
                 "anon:" + fn, System.currentTimeMillis() + 30_000, 0);
     }
 }
+
 
 
 

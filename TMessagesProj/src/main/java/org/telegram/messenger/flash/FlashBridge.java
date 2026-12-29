@@ -11005,15 +11005,18 @@ public final class FlashBridge {
 
     /** Overall history deadline: whichever stage stalls (resolve,
      *  RPC, fallback chain, profile/chat joins), the original screen
-     *  gets exactly one answer within 15 s instead of a spinner that
-     *  never clears. The underlying request keeps running and a
-     *  retry joins it through historyRpc single-flight, so a slow
-     *  server still delivers the page on the retry. */
+     *  gets exactly one answer instead of a spinner that never
+     *  clears. 22 s sits ABOVE the 20 s history RPC deadline: at
+     *  15 s the watchdog errored first and the RPC's late success
+     *  was dropped as already-delivered, so the channel stayed on
+     *  its skeleton with only the cached message (2026-12-30
+     *  video, Flash Team). The underlying request keeps running
+     *  and a retry joins it through historyRpc single-flight. */
     private static RequestDelegate historyWatchdog(RequestDelegate cb) {
         if (cb == null) return null;
         java.util.concurrent.atomic.AtomicBoolean delivered =
                 new java.util.concurrent.atomic.AtomicBoolean();
-        FlashGuard.delayed("history-watchdog", 15_000, () -> {
+        FlashGuard.delayed("history-watchdog", 22_000, () -> {
             if (delivered.compareAndSet(false, true)) {
                 err(cb, 500, "FLASH_HISTORY_TIMEOUT");
             }
@@ -11324,6 +11327,65 @@ public final class FlashBridge {
                     }
                     JSONArray pageMsgs = result == null ? null
                             : result.optJSONArray("messages");
+                    if (offsetId > 0 && pageMsgs != null
+                            && pageMsgs.length() == 0) {
+                        // Empty older page: either the true start of
+                        // history, or a poisoned cache whose only row
+                        // is the FIRST message (Flash Team channel,
+                        // 2026-12-30 video: skeleton over seq 1 while
+                        // the server held 13 posts). The screen's
+                        // retry pages OLDER than that lone row, so
+                        // answering empty here wedged it forever.
+                        // Probe the newest first page once: if it
+                        // reaches back to the cursor AND holds rows
+                        // newer than it, the cache was truncated --
+                        // answer that page (original loader merges
+                        // by message id, no duplicates; has_more=
+                        // false ends the skeleton). A long history
+                        // whose first page starts far above the
+                        // cursor keeps the honest empty end page.
+                        final JSONObject emptyPage = result;
+                        historyRpc("h|" + chatUuid + "|0|" + limit,
+                                "flash_chat_history",
+                                new JSONObject()
+                                        .put("p_chat", chatUuid)
+                                        .put("p_limit", limit)
+                                        .put("p_before_seq",
+                                                JSONObject.NULL),
+                                first -> {
+                            JSONArray firstMsgs = first == null ? null
+                                    : first.optJSONArray("messages");
+                            boolean truncated = false;
+                            if (firstMsgs != null
+                                    && firstMsgs.length() > 0
+                                    && oldestSeqOf(first) <= offsetId) {
+                                for (int i = 0;
+                                        i < firstMsgs.length(); i++) {
+                                    JSONObject row =
+                                            firstMsgs.optJSONObject(i);
+                                    if (row != null
+                                            && row.optLong("seq", 0)
+                                                    > offsetId) {
+                                        truncated = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (truncated) {
+                                historyPrefetch[currentAccount()]
+                                        .put(chatUuid, first);
+                                historyPrefetchAt[currentAccount()]
+                                        .put(chatUuid,
+                                                System.currentTimeMillis());
+                                buildEmbeddedHistory(chatUuid, peer,
+                                        first, 0, cb);
+                            } else {
+                                buildEmbeddedHistory(chatUuid, peer,
+                                        emptyPage, offsetId, cb);
+                            }
+                        });
+                        return;
+                    }
                     if (result == null || pageMsgs == null
                             || (pageMsgs.length() == 0
                                 && result.optLong("count", 0) > 0
@@ -17571,7 +17633,7 @@ public final class FlashBridge {
             // / user retry re-sends with the same random_id, which
             // the server dedups.
             FlashGuard.delayed("send-queue-watchdog-" + chatUuid,
-                    1_560_000, () -> {
+                    90_000, () -> {
                         if (delivered.compareAndSet(false, true)) {
                             FileLog.e("FlashBridge send watchdog"
                                     + " account=" + sendAccount
@@ -19595,6 +19657,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 
