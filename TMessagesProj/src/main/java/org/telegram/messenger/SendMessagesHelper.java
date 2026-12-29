@@ -10890,7 +10890,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 }
                 opts.inJustDecodeBounds = false;
                 opts.inSampleSize = (int) scaleFactor;
-                opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                // This bitmap seeds the pending bubble's image cache:
+                // RGB_565 quantised it (green/blue tint) until the
+                // message reloaded, so the sender saw shifted colours
+                // the recipient never had. Full colour, sRGB.
+                ImageLoader.applySRGBDecodeOptions(opts);
                 is = new FileInputStream(file);
                 bitmap[0] = BitmapFactory.decodeStream(is, null, opts);
                 is.close();
@@ -12632,3 +12636,4 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         }}
     }
 }
+

@@ -280,7 +280,8 @@ public final class FlashSupabaseClient {
         // payload) on the 4-thread priority lane.
         if ("flash_chat_history".equals(label)
                 || "flash_history_page".equals(label)
-                || "flash_thread_history".equals(label)) return 2;
+                || "flash_thread_history".equals(label)
+                || "flash_saved_history".equals(label)) return 2;
         if ("flash_bootstrap".equals(label)
                 || "get_dialogs_full".equals(label)
                 || "mark_read_seq".equals(label)
@@ -415,7 +416,8 @@ public final class FlashSupabaseClient {
             case "create_direct_chat": case "bot_open_chat":
             case "flash_bootstrap": case "get_dialogs_full":
             case "flash_chat_history": case "flash_history_page":
-            case "flash_thread_history": case "mark_read_seq":
+            case "flash_thread_history": case "flash_saved_history":
+            case "mark_read_seq":
             case "mark_read": case "flash_delete_messages":
             case "select:messages": case "update:messages":
             case "update:polls":
@@ -1086,7 +1088,8 @@ public final class FlashSupabaseClient {
         // a stuck spinner.
         return code == 500 && ("flash_chat_history".equals(label)
                 || "flash_history_page".equals(label)
-                || "flash_thread_history".equals(label));
+                || "flash_thread_history".equals(label)
+                || "flash_saved_history".equals(label));
     }
 
     private static String truncateForLog(String msg) {
@@ -1125,6 +1128,7 @@ public final class FlashSupabaseClient {
                 || "flash_chat_history".equals(label)
                 || "flash_history_page".equals(label)
                 || "flash_thread_history".equals(label)
+                || "flash_saved_history".equals(label)
                 || "wallet_me".equals(label);
         final String dedupKey = callback != null && !retried
                 && retryIndex == 0
@@ -1208,7 +1212,8 @@ public final class FlashSupabaseClient {
                             || "get_dialogs_full".equals(label)
                             || "flash_chat_history".equals(label)
                             || "flash_history_page".equals(label)
-                            || "flash_thread_history".equals(label);
+                            || "flash_thread_history".equals(label)
+                            || "flash_saved_history".equals(label);
                     if (stillValid && readRpc) {
                         // Paint first: a still-valid token serves
                         // this read now; renewal runs in parallel
@@ -1252,7 +1257,8 @@ public final class FlashSupabaseClient {
                 // was dropped and surfaces retried into the choke.
                 int readMs = "flash_chat_history".equals(label)
                         || "flash_history_page".equals(label)
-                        || "flash_thread_history".equals(label) ? 5_000
+                        || "flash_thread_history".equals(label)
+                        || "flash_saved_history".equals(label) ? 5_000
                         : "flash_bootstrap".equals(label)
                         || "get_dialogs_full".equals(label)
                         || "wallet_me".equals(label)
@@ -1987,6 +1993,7 @@ public final class FlashSupabaseClient {
                 || "flash_chat_history".equals(fn)
                 || "flash_history_page".equals(fn)
                 || "flash_thread_history".equals(fn)
+                || "flash_saved_history".equals(fn)
                 // Idempotent writes: read cursor is monotonic,
                 // delete is tombstone-idempotent, presence is a
                 // heartbeat stamp. One blip used to lose the read
@@ -2013,7 +2020,8 @@ public final class FlashSupabaseClient {
         // bounded while still riding out a slow server.
         boolean historyRead = "flash_chat_history".equals(fn)
                 || "flash_history_page".equals(fn)
-                || "flash_thread_history".equals(fn);
+                || "flash_thread_history".equals(fn)
+                || "flash_saved_history".equals(fn);
         long deadlineMs = "send_message".equals(fn) ? 75_000
                 : "wallet_transfer".equals(fn) ? 45_000
                 : walletRead ? 15_000
@@ -2052,6 +2060,7 @@ public final class FlashSupabaseClient {
                 "anon:" + fn, System.currentTimeMillis() + 30_000, 0);
     }
 }
+
 
 
 

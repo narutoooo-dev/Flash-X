@@ -153,8 +153,16 @@ public class ReactionsLayoutInBubble {
     }
 
     public static boolean equalsTLReaction(TLRPC.Reaction reaction, TLRPC.Reaction reaction1) {
+        // Paid == paid (was false: duplicate star buttons, count
+        // animation never reused) and emoticons compare without
+        // U+FE0F (heart twins are one reaction).
+        if (reaction instanceof TLRPC.TL_reactionPaid && reaction1 instanceof TLRPC.TL_reactionPaid) {
+            return true;
+        }
         if (reaction instanceof TLRPC.TL_reactionEmoji && reaction1 instanceof TLRPC.TL_reactionEmoji) {
-            return TextUtils.equals(((TLRPC.TL_reactionEmoji) reaction).emoticon, ((TLRPC.TL_reactionEmoji) reaction1).emoticon);
+            String a = ((TLRPC.TL_reactionEmoji) reaction).emoticon;
+            String b = ((TLRPC.TL_reactionEmoji) reaction1).emoticon;
+            return TextUtils.equals(a == null ? null : a.replace("\uFE0F", ""), b == null ? null : b.replace("\uFE0F", ""));
         }
         if (reaction instanceof TLRPC.TL_reactionCustomEmoji && reaction1 instanceof TLRPC.TL_reactionCustomEmoji) {
             return ((TLRPC.TL_reactionCustomEmoji) reaction).document_id == ((TLRPC.TL_reactionCustomEmoji) reaction1).document_id;
@@ -242,7 +250,10 @@ public class ReactionsLayoutInBubble {
                     ReactionButton old = null;
                     for (int j = 0; j < oldButtons.size(); ++j) {
                         ReactionButton btn = oldButtons.get(j);
-                        if (btn.reaction.equals(reactionCount.reaction)) {
+                        // Value equality: TL objects are rebuilt on
+                        // every update, identity never matched, so
+                        // count/star animation restarted each time.
+                        if (equalsTLReaction(btn.reaction, reactionCount.reaction)) {
                             old = btn;
                             break;
                         }
@@ -1672,7 +1683,7 @@ public class ReactionsLayoutInBubble {
             imageReceiver.setAutoRepeat(0);
             imageReceiver.onAttachedToWindow();
             animatedReactions.put(reaction, imageReceiver);
-        } else if (tags && reaction.documentId != 0) {
+        } else if (reaction.isStar || reaction.documentId != 0) {
             for (int i = 0; i < reactionButtons.size(); ++i) {
                 if (reaction.isSame(reactionButtons.get(i).reaction)) {
                     reactionButtons.get(i).startAnimation();
@@ -1705,8 +1716,10 @@ public class ReactionsLayoutInBubble {
             VisibleReaction visibleReaction = new VisibleReaction();
             if (reaction instanceof TLRPC.TL_reactionPaid) {
                 visibleReaction.isStar = true;
+                visibleReaction.hash = 0x57A2L;
             } else if (reaction instanceof TLRPC.TL_reactionEmoji) {
-                visibleReaction.emojicon = ((TLRPC.TL_reactionEmoji) reaction).emoticon;
+                String e = ((TLRPC.TL_reactionEmoji) reaction).emoticon;
+                visibleReaction.emojicon = e == null ? "" : e.replace("\uFE0F", "");
                 visibleReaction.hash = visibleReaction.emojicon.hashCode();
             } else if (reaction instanceof TLRPC.TL_reactionCustomEmoji) {
                 visibleReaction.documentId = ((TLRPC.TL_reactionCustomEmoji) reaction).document_id;
@@ -1744,8 +1757,9 @@ public class ReactionsLayoutInBubble {
 
         public static VisibleReaction fromEmojicon(TLRPC.TL_availableReaction reaction) {
             VisibleReaction visibleReaction = new VisibleReaction();
-            visibleReaction.emojicon = reaction.reaction;
+            visibleReaction.emojicon = reaction.reaction == null ? "" : reaction.reaction.replace("\uFE0F", "");
             visibleReaction.hash = visibleReaction.emojicon.hashCode();
+            visibleReaction.premium = reaction.premium;
             return visibleReaction;
         }
 
@@ -1764,7 +1778,7 @@ public class ReactionsLayoutInBubble {
                     visibleReaction.hash = visibleReaction.emojicon.hashCode();
                 }
             } else {
-                visibleReaction.emojicon = reaction;
+                visibleReaction.emojicon = reaction.replace("\uFE0F", "");
                 visibleReaction.hash = visibleReaction.emojicon.hashCode();
             }
             return visibleReaction;
@@ -1782,19 +1796,28 @@ public class ReactionsLayoutInBubble {
             if (this == o) return true;
             if (o == null || getClass() != o.getClass()) return false;
             VisibleReaction that = (VisibleReaction) o;
-            return documentId == that.documentId && Objects.equals(emojicon, that.emojicon);
+            // Star/effect are distinct reactions (star used to
+            // equal an empty emoji and dedupe away in the row).
+            return isStar == that.isStar && isEffect == that.isEffect
+                    && effectId == that.effectId
+                    && documentId == that.documentId
+                    && Objects.equals(emojicon, that.emojicon);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(emojicon, documentId);
+            return Objects.hash(emojicon, documentId, isStar, isEffect, effectId);
         }
 
         public boolean isSame(TLRPC.Reaction reaction) {
+            if (isStar) {
+                return reaction instanceof TLRPC.TL_reactionPaid;
+            }
             if (reaction instanceof TLRPC.TL_reactionEmoji) {
-                return TextUtils.equals(((TLRPC.TL_reactionEmoji) reaction).emoticon, emojicon);
+                String e = ((TLRPC.TL_reactionEmoji) reaction).emoticon;
+                return TextUtils.equals(e == null ? null : e.replace("\uFE0F", ""), emojicon);
             } else if (reaction instanceof TLRPC.TL_reactionCustomEmoji) {
-                return ((TLRPC.TL_reactionCustomEmoji) reaction).document_id == documentId;
+                return documentId != 0 && ((TLRPC.TL_reactionCustomEmoji) reaction).document_id == documentId;
             }
             return false;
         }
@@ -1908,4 +1931,5 @@ public class ReactionsLayoutInBubble {
         path.close();
     }
 }
+
 

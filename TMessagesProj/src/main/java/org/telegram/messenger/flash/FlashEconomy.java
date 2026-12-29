@@ -3732,12 +3732,15 @@ public final class FlashEconomy {
         final String messageUuid = FlashBridge.uuidForInt(req.msg_id);
         FlashBridge.resolveChat(req.peer, new FlashBridge.ChatResolver() {
             @Override public void onChat(String chatId, TLRPC.Peer peerTl) {
-                if (!data.startsWith("bf:") || messageUuid == null) {
+                if ((!data.startsWith("bf:") && !data.startsWith("stk:"))
+                        || messageUuid == null) {
                     FlashBridge.ok(cb, new TLRPC.TL_messages_botCallbackAnswer());
                     return;
                 }
                 try {
-                    FlashBridge.client().rpc("botfather_callback",
+                    FlashBridge.client().rpc(data.startsWith("stk:")
+                                    ? "stickers_callback"
+                                    : "botfather_callback",
                             new JSONObject().put("p_chat", chatId)
                                     .put("p_message", messageUuid)
                                     .put("p_data", data),
@@ -4699,6 +4702,7 @@ public final class FlashEconomy {
     }
 
 }
+
 
 
 

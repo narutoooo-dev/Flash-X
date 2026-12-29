@@ -799,10 +799,15 @@ public class MediaDataController extends BaseController {
             reactionsList.clear();
             reactionsMap.clear();
             enabledReactionsList.clear();
+            java.util.HashSet<String> seenReactions = new java.util.HashSet<>();
             for (TLRPC.TL_availableReaction r : reactions) {
                 // Cached rows from older builds can deserialize to
                 // null / null emoticon and crashed Add reaction.
-                if (r != null && r.reaction != null && !r.reaction.isEmpty()) {
+                // Dedupe normalized emoticons: FE0F twins in a
+                // stale cache showed the same reaction twice in
+                // the picker and overwrote reactionsMap.
+                if (r != null && r.reaction != null && !r.reaction.isEmpty()
+                        && seenReactions.add(r.reaction.replace("\uFE0F", ""))) {
                     reactionsList.add(r);
                 }
             }
@@ -10538,5 +10543,6 @@ public class MediaDataController extends BaseController {
         });
     }
 }
+
 
 

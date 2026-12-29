@@ -17,6 +17,7 @@ import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.ColorSpace;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PointF;
@@ -1496,6 +1497,14 @@ public class ImageLoader {
                         }
 
                         opts.inDither = false;
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            // The window is sRGB (no wide-gamut color
+                            // mode anywhere): convert wide-gamut
+                            // sources at decode so picker, bubble and
+                            // viewer all show the same colours the
+                            // re-encoded file carries.
+                            opts.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
+                        }
                         if (mediaId != null && mediaThumbPath == null) {
                             if (mediaIsVideo) {
                                 if (mediaId == 0) {
@@ -4026,6 +4035,40 @@ public class ImageLoader {
         return photoW / photoH > 10.0f || photoH / photoW > 10.0f;
     }
 
+    /**
+     * Convert a bitmap to sRGB, or return it unchanged when it already
+     * is (or on pre-Oreo, where decode is always sRGB). Wide-gamut
+     * sources (Display P3 / Adobe RGB camera JPEGs, HEIC) decode to a
+     * wide-gamut bitmap; Bitmap.compress(JPEG) then writes those raw
+     * channel values with NO ICC profile, so every later decode reads
+     * them as sRGB and greens/blues shift. Converting at decode/encode
+     * time is the only point where the original colours survive.
+     * Caller owns the returned bitmap only when it differs from input.
+     */
+    public static Bitmap toSRGB(Bitmap bitmap) {
+        if (bitmap == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return bitmap;
+        }
+        ColorSpace colorSpace = bitmap.getColorSpace();
+        if (colorSpace == null || colorSpace.isSrgb()) {
+            return bitmap;
+        }
+        Bitmap converted = Bitmap.createBitmap(bitmap.getWidth(),
+                bitmap.getHeight(), Bitmap.Config.ARGB_8888, bitmap.hasAlpha(),
+                ColorSpace.get(ColorSpace.Named.SRGB));
+        new Canvas(converted).drawBitmap(bitmap, 0, 0, null);
+        return converted;
+    }
+
+    /** Decode options that never shift colours: full 8-bit channels,
+     *  converted to sRGB instead of reinterpreted as sRGB later. */
+    public static void applySRGBDecodeOptions(BitmapFactory.Options opts) {
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            opts.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
+        }
+    }
+
     public static Bitmap loadBitmap(String path, Uri uri, float maxWidth, float maxHeight, boolean useMaxScale) {
         BitmapFactory.Options bmOptions = new BitmapFactory.Options();
         bmOptions.inJustDecodeBounds = true;
@@ -4065,6 +4108,10 @@ public class ImageLoader {
             scaleFactor = 1;
         }
         bmOptions.inJustDecodeBounds = false;
+        // Send/editor decode: this bitmap is JPEG-encoded (no ICC) or
+        // drawn in the sRGB window, so convert gamut here, never
+        // reinterpret wide-gamut values as sRGB (green/blue shift).
+        applySRGBDecodeOptions(bmOptions);
         bmOptions.inSampleSize = (int) scaleFactor;
         if (bmOptions.inSampleSize % 2 != 0) {
             int sample = 1;
@@ -4258,6 +4305,17 @@ public class ImageLoader {
             scaledBitmap = Bitmap.createScaledBitmap(bitmap, w, h, true);
         } else {
             scaledBitmap = bitmap;
+        }
+        // JPEG/WEBP written below carries no ICC profile: a wide-gamut
+        // bitmap would be stored as raw values and read back as sRGB
+        // (shifted greens/blues for sender and recipient alike).
+        Bitmap srgbBitmap = toSRGB(scaledBitmap);
+        boolean srgbConverted = srgbBitmap != scaledBitmap;
+        if (srgbConverted) {
+            if (scaledBitmap != bitmap) {
+                scaledBitmap.recycle();
+            }
+            scaledBitmap = srgbBitmap;
         }
 
         boolean check = photoSize != null;
@@ -4806,3 +4864,4 @@ public class ImageLoader {
         }
     }
 }
+

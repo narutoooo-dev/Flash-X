@@ -1268,8 +1268,25 @@ final class FlashChats {
                     FlashBridge.err(cb, 400, "STICKERSET_INVALID");
                     return;
                 }
-                insertStickerItem(packId, req.sticker, false, 999,
-                        () -> getStickerSet(req.stickerset, cb));
+                FlashBridge.client().select("sticker_items",
+                        "pack_id=eq." + packId
+                                + "&select=sort_order"
+                                + "&order=sort_order.desc&limit=1",
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray rows) {
+                                int next = rows.length() > 0
+                                        ? rows.optJSONObject(0)
+                                                .optInt("sort_order", -1) + 1
+                                        : 0;
+                                insertStickerItem(packId, req.sticker,
+                                        false, next,
+                                        () -> getStickerSet(
+                                                req.stickerset, cb));
+                            }
+                            @Override public void onError(int c, String m) {
+                                FlashBridge.err(cb, 500, "FLASH_ERROR");
+                            }
+                        });
             });
             return true;
         }
@@ -1335,6 +1352,179 @@ final class FlashChats {
                             }
                         });
             });
+            return true;
+        }
+        if (request instanceof TLRPC.TL_stickers_renameStickerSet) {
+            // Original pack-editor rename (was FLASH_UNSUPPORTED:
+            // the title silently stayed). Owner-only via RLS; a
+            // 0-row update is an honest error, never fake success.
+            TLRPC.TL_stickers_renameStickerSet req =
+                    (TLRPC.TL_stickers_renameStickerSet) request;
+            stickerSetUuid(req.stickerset, packId -> {
+                if (packId == null || req.title == null
+                        || req.title.trim().isEmpty()
+                        || req.title.trim().length() > 64) {
+                    FlashBridge.err(cb, 400, "STICKERSET_INVALID");
+                    return;
+                }
+                try {
+                    FlashBridge.client().update("sticker_packs",
+                            "id=eq." + packId,
+                            new JSONObject().put("title",
+                                    req.title.trim()),
+                            new FlashSupabaseClient.Callback<JSONArray>() {
+                                @Override public void onSuccess(JSONArray rows) {
+                                    if (rows.length() == 0) {
+                                        FlashBridge.err(cb, 403,
+                                                "STICKERSET_INVALID");
+                                        return;
+                                    }
+                                    invalidateStickerCache();
+                                    getStickerSet(req.stickerset, cb);
+                                }
+                                @Override public void onError(int c, String m) {
+                                    FlashBridge.err(cb, 403,
+                                            "STICKERSET_INVALID");
+                                }
+                            });
+                } catch (Exception e) {
+                    FlashBridge.err(cb, 500, "FLASH_ERROR");
+                }
+            });
+            return true;
+        }
+        if (request instanceof TLRPC.TL_stickers_changeSticker) {
+            // Edit emoji / keywords / mask coordinates of one item.
+            TLRPC.TL_stickers_changeSticker req =
+                    (TLRPC.TL_stickers_changeSticker) request;
+            String itemUuid = req.sticker == null ? null
+                    : FlashBridge.uuidForLong(req.sticker.id);
+            if (itemUuid == null) {
+                FlashBridge.err(cb, 400, "STICKER_INVALID");
+                return true;
+            }
+            try {
+                JSONObject patch = new JSONObject();
+                if (req.emoji != null) patch.put("emoji", req.emoji);
+                if (req.keywords != null) {
+                    patch.put("keywords", req.keywords);
+                }
+                if (req.mask_coords != null) {
+                    patch.put("mask_coords", new JSONObject()
+                            .put("n", req.mask_coords.n)
+                            .put("x", req.mask_coords.x)
+                            .put("y", req.mask_coords.y)
+                            .put("zoom", req.mask_coords.zoom));
+                }
+                FlashBridge.client().update("sticker_items",
+                        "id=eq." + itemUuid, patch,
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray rows) {
+                                if (rows.length() == 0) {
+                                    FlashBridge.err(cb, 403,
+                                            "STICKER_INVALID");
+                                    return;
+                                }
+                                invalidateStickerCache();
+                                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            }
+                            @Override public void onError(int c, String m) {
+                                FlashBridge.err(cb, 403, "STICKER_INVALID");
+                            }
+                        });
+            } catch (Exception e) {
+                FlashBridge.err(cb, 500, "FLASH_ERROR");
+            }
+            return true;
+        }
+        if (request instanceof TLRPC.TL_stickers_replaceSticker) {
+            // Replace one item's file, keeping emoji/order/pack.
+            TLRPC.TL_stickers_replaceSticker req =
+                    (TLRPC.TL_stickers_replaceSticker) request;
+            String itemUuid = req.sticker == null ? null
+                    : FlashBridge.uuidForLong(req.sticker.id);
+            String[] ref = req.new_sticker == null
+                    || req.new_sticker.document == null ? null
+                    : FlashFiles.parseReference(
+                            req.new_sticker.document.file_reference);
+            if (itemUuid == null || ref == null) {
+                FlashBridge.err(cb, 400, "STICKER_INVALID");
+                return true;
+            }
+            try {
+                JSONObject patch = new JSONObject()
+                        .put("bucket", ref[0]).put("path", ref[1])
+                        .put("mime_type", ref[2])
+                        .put("size_bytes", parseLongSafe(ref[3]))
+                        .put("width", parseIntSafe(ref[4], 512))
+                        .put("height", parseIntSafe(ref[5], 512))
+                        .put("is_animated", ref[2].contains("tgsticker"))
+                        .put("is_video", ref[2].startsWith("video/"));
+                if (req.new_sticker.emoji != null
+                        && !req.new_sticker.emoji.isEmpty()) {
+                    patch.put("emoji", req.new_sticker.emoji);
+                }
+                FlashBridge.client().update("sticker_items",
+                        "id=eq." + itemUuid, patch,
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray rows) {
+                                if (rows.length() == 0) {
+                                    FlashBridge.err(cb, 403,
+                                            "STICKER_INVALID");
+                                    return;
+                                }
+                                invalidateStickerCache();
+                                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            }
+                            @Override public void onError(int c, String m) {
+                                FlashBridge.err(cb, 403, "STICKER_INVALID");
+                            }
+                        });
+            } catch (Exception e) {
+                FlashBridge.err(cb, 500, "FLASH_ERROR");
+            }
+            return true;
+        }
+        if (request instanceof TLRPC.TL_stickers_checkShortName) {
+            TLRPC.TL_stickers_checkShortName req =
+                    (TLRPC.TL_stickers_checkShortName) request;
+            String name = req.short_name == null ? ""
+                    : req.short_name.trim();
+            if (!name.matches("[A-Za-z][A-Za-z0-9_]{0,63}")
+                    || name.contains("__")) {
+                FlashBridge.ok(cb, new TLRPC.TL_boolFalse());
+                return true;
+            }
+            FlashBridge.client().select("sticker_packs",
+                    "or=(short_name.ilike." + FlashExtra.encode(name)
+                            + ",slug.eq."
+                            + FlashExtra.encode(name.toLowerCase())
+                            + ")&select=id&limit=1",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            FlashBridge.ok(cb, rows.length() == 0
+                                    ? new TLRPC.TL_boolTrue()
+                                    : new TLRPC.TL_boolFalse());
+                        }
+                        @Override public void onError(int c, String m) {
+                            FlashBridge.err(cb, 500, "FLASH_ERROR");
+                        }
+                    });
+            return true;
+        }
+        if (request instanceof TLRPC.TL_stickers_suggestShortName) {
+            TLRPC.TL_stickers_suggestShortName req =
+                    (TLRPC.TL_stickers_suggestShortName) request;
+            String base = req.title == null ? "MyStickers"
+                    : req.title.replaceAll("[^A-Za-z0-9_]", "");
+            if (base.isEmpty() || Character.isDigit(base.charAt(0))) {
+                base = "My" + base;
+            }
+            TLRPC.TL_stickers_suggestedShortName res =
+                    new TLRPC.TL_stickers_suggestedShortName();
+            res.short_name = base.length() > 64
+                    ? base.substring(0, 64) : base;
+            FlashBridge.ok(cb, res);
             return true;
         }
         if (request instanceof TLRPC.TL_messages_getCustomEmojiDocuments) {
@@ -8498,22 +8688,40 @@ final class FlashChats {
     private static void createStickerSet(
             TLRPC.TL_stickers_createStickerSet req, RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
+        // Original short names keep their case in the link
+        // (addstickers/MyPack); uniqueness is case-insensitive
+        // server-side. slug stays the lowercase form.
         String shortName = req.short_name == null ? ""
-                : req.short_name.trim().toLowerCase();
+                : req.short_name.trim();
         if (me == null || shortName.isEmpty()
                 || req.stickers == null || req.stickers.isEmpty()) {
             FlashBridge.err(cb, 400, "STICKERSET_INVALID");
             return;
         }
         try {
+            String[] thumbRef = req.thumb == null ? null
+                    : FlashFiles.parseReference(req.thumb.file_reference);
             JSONObject pack = new JSONObject()
-                    .put("slug", shortName)
+                    .put("slug", shortName.toLowerCase())
                     .put("short_name", shortName)
                     .put("title", req.title == null ? "" : req.title)
                     .put("owner_id", me)
                     .put("kind", req.emojis ? "custom_emoji"
                             : req.masks ? "masks" : "stickers")
-                    .put("is_active", true);
+                    .put("pack_format", req.emojis ? "emoji"
+                            : req.masks ? "masks" : "static")
+                    // In-app editor packs publish immediately, like
+                    // the original; @stickers drafts publish via
+                    // /publish on the server instead.
+                    .put("is_active", true)
+                    .put("published_at",
+                            new java.text.SimpleDateFormat(
+                                    "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                                    java.util.Locale.ROOT)
+                                    .format(new java.util.Date()));
+            if (thumbRef != null) {
+                pack.put("cover_url", thumbRef[1]);
+            }
             FlashBridge.client().insert("sticker_packs", pack,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
@@ -8644,6 +8852,10 @@ final class FlashChats {
                         : "document_id=eq." + document.id,
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
+                        if (rows.length() == 0) {
+                            FlashBridge.err(cb, 403, "STICKER_INVALID");
+                            return;
+                        }
                         invalidateStickerCache();
                         FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
                     }
@@ -8933,6 +9145,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

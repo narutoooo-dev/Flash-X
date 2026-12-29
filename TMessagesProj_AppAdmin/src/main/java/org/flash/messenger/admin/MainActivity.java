@@ -1852,6 +1852,7 @@ public class MainActivity extends Activity {
         iconRow("المجتمعات", R.drawable.msg_groups, true, v -> showCommunities());
         iconRow("البوتات", R.drawable.msg_bots, true, v -> showBots());
         iconRow("تعديل BotFather (المالك فقط)", R.drawable.msg_bot, true, v -> editBotFather());
+        iconRow("تعديل @stickers (المالك فقط)", R.drawable.msg_premium_stickers, true, v -> editStickersBot());
         iconRow("الهدايا وإنشاء هدية", R.drawable.msg_gift_premium, true, v -> showGifts());
         iconRow("تقييم النجوم والمستويات", R.drawable.msg_premium_liststar, true, v -> showRatingConfig());
         iconRow("اليوزرات المميزة", R.drawable.msg_premium_badge, true, v -> showUsernames());
@@ -2512,7 +2513,7 @@ public class MainActivity extends Activity {
         root.addView(box, LayoutHelper.createLinear(
                 LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         shadow();
-        select("sticker_packs", "select=id,slug,title,short_name,kind,description,cover_url,is_official,is_active,is_scam&order=created_at.desc&limit=100",
+        select("sticker_packs", "select=id,slug,title,short_name,kind,description,cover_url,is_official,is_active,is_scam,owner_id,published_at,pack_format&order=created_at.desc&limit=100",
                 (rows, error) -> ui(() -> {
                     box.removeAllViews();
                     if (rows == null || rows.length() == 0) {
@@ -2589,6 +2590,13 @@ public class MainActivity extends Activity {
         header("إجراءات");
         boolean active = pack.optBoolean("is_active");
         row("معاينة الملصقات", null, true, v -> previewStickerPack(pack));
+        if (!pack.optString("owner_username", "").isEmpty()
+                || !pack.optString("owner_id", "").isEmpty()) {
+            row("المالك", pack.optString("owner_username",
+                    pack.optString("owner_id", "")), true, null);
+        }
+        row(active ? "الحالة: منشورة" : "الحالة: مسودة / موقوفة",
+                pack.optString("published_at", ""), true, null);
         row("إضافة ملصق (رفع ملف)", null, true,
                 v -> uploadContent("stickers/" + pack.optString("slug"),
                         url -> addStickerItem(pack, url)));
@@ -2618,6 +2626,13 @@ public class MainActivity extends Activity {
                                 "p_official", pack.optBoolean("is_official"),
                                 "p_active", active,
                                 "p_scam", !pack.optBoolean("is_scam")))));
+        row("حذف الحزمة نهائيًا", null, false,
+                v -> confirmPreview("حذف الحزمة",
+                        stickerPackPreview(pack),
+                        stickerPackPreview(pack),
+                        "حذف نهائي", true,
+                        () -> rpcDone("admin_delete_sticker_pack",
+                                obj("p_pack", pack.optString("id")))));
         shadow();
     }
 
@@ -5875,6 +5890,108 @@ public class MainActivity extends Activity {
                 }));
     }
 
+    // @stickers: same owner-only pattern as BotFather. The bot is
+    // seeded server-side (username stickers, verified + official);
+    // here texts/commands/privacy/maintenance + creation limits.
+    private void editStickersBot() {
+        screen("تعديل @stickers", true);
+        info("للمالك فقط. @stickers محجوز دائمًا وموثّق ورسمي، ولا يدخل المجموعات. هنا الاسم والوصف والترحيب والأوامر والخصوصية والصيانة وحدود إنشاء الحزم. التعديلات تصل للمستخدمين لحظيًا وتُسجَّل في التدقيق.");
+        EditTextBoldCursor name = field("الاسم", false);
+        EditTextBoldCursor desc = field("النبذة / الوصف", false);
+        EditTextBoldCursor welcome = field("رسالة الترحيب / البدء", false);
+        welcome.setMaxLines(6);
+        EditTextBoldCursor commands = field("قائمة الأوامر ونصوصها", false);
+        commands.setMaxLines(8);
+        EditTextBoldCursor photo = field("رابط الصورة", false);
+        EditTextBoldCursor maintenance = field("رسالة الصيانة عند الإيقاف", false);
+        EditTextBoldCursor privacy = field("نص الخصوصية (/privacy)", false);
+        privacy.setMaxLines(6);
+        select("bots", "select=id,username,display_name,description,photo_url,welcome_message,commands_text,maintenance_message,privacy_text,is_active,is_verified,is_official&username=eq.stickers",
+                (rows, error) -> ui(() -> {
+                    JSONObject b = rows != null && rows.length() > 0
+                            ? rows.optJSONObject(0) : null;
+                    if (b == null) {
+                        toast("بوت @stickers غير موجود على السيرفر بعد");
+                        return;
+                    }
+                    name.setText(b.optString("display_name"));
+                    desc.setText(b.optString("description"));
+                    welcome.setText(b.optString("welcome_message"));
+                    commands.setText(b.optString("commands_text"));
+                    photo.setText(b.optString("photo_url", ""));
+                    maintenance.setText(b.optString("maintenance_message"));
+                    privacy.setText(b.optString("privacy_text", ""));
+                }));
+        shadow();
+        header("حدود إنشاء الحزم");
+        EditTextBoldCursor maxPacks = field("أقصى حزم لكل مستخدم (200)", false);
+        EditTextBoldCursor maxItems = field("أقصى ملصقات في الحزمة (120)", false);
+        EditTextBoldCursor maxEmoji = field("أقصى إيموجي في الحزمة (200)", false);
+        row("حفظ الحدود", null, true, v -> {
+            try {
+                JSONObject cfg = new JSONObject();
+                if (!maxPacks.getText().toString().trim().isEmpty()) {
+                    cfg.put("max_packs_per_user", Integer.parseInt(
+                            maxPacks.getText().toString().trim()));
+                }
+                if (!maxItems.getText().toString().trim().isEmpty()) {
+                    cfg.put("max_items_sticker", Integer.parseInt(
+                            maxItems.getText().toString().trim()));
+                }
+                if (!maxEmoji.getText().toString().trim().isEmpty()) {
+                    cfg.put("max_items_emoji", Integer.parseInt(
+                            maxEmoji.getText().toString().trim()));
+                }
+                rpc("admin_stickers_config", obj("p_config", cfg),
+                        (rows, error) -> toast(error == null
+                                ? "تم حفظ الحدود" : friendlyError(error)));
+            } catch (Exception e) {
+                toast("الحدود يجب أن تكون أرقامًا");
+            }
+        });
+        row("إيقاف إنشاء حزم جديدة للمستخدمين", null, true,
+                v -> rpc("admin_stickers_config",
+                        obj("p_config", obj("allow_user_packs", false)),
+                        (rows, error) -> toast(error == null
+                                ? "تم الإيقاف" : friendlyError(error))));
+        row("تفعيل إنشاء حزم جديدة للمستخدمين", null, false,
+                v -> rpc("admin_stickers_config",
+                        obj("p_config", obj("allow_user_packs", true)),
+                        (rows, error) -> toast(error == null
+                                ? "تم التفعيل" : friendlyError(error))));
+        shadow();
+        row("حفظ وتفعيل (موثّق + رسمي)", null, true,
+                v -> saveStickersBot(name, desc, welcome, commands, photo,
+                        maintenance, privacy, true));
+        row("حفظ وإيقاف مع رسالة الصيانة", null, false,
+                v -> saveStickersBot(name, desc, welcome, commands, photo,
+                        maintenance, privacy, false));
+        shadow();
+    }
+
+    private void saveStickersBot(EditTextBoldCursor name,
+            EditTextBoldCursor desc, EditTextBoldCursor welcome,
+            EditTextBoldCursor commands, EditTextBoldCursor photo,
+            EditTextBoldCursor maintenance, EditTextBoldCursor privacy,
+            boolean active) {
+        if (name.getText().toString().trim().isEmpty()) {
+            toast("اسم @stickers لا يمكن أن يكون فارغًا"); return;
+        }
+        rpc("admin_edit_stickers_bot", obj(
+                "p_name", name.getText().toString().trim(),
+                "p_description", desc.getText().toString().trim(),
+                "p_welcome", welcome.getText().toString().trim(),
+                "p_commands", commands.getText().toString().trim(),
+                "p_photo_url", photo.getText().toString().trim(),
+                "p_verified", true, "p_official", true,
+                "p_active", active,
+                "p_maintenance", maintenance.getText().toString().trim(),
+                "p_privacy", privacy.getText().toString().trim()),
+                (rows, error) -> toast(error == null
+                        ? "تم حفظ @stickers ووصل لحظيًا"
+                        : friendlyError(error)));
+    }
+
     private void editBotFather() {
         screen("تعديل BotFather", true);
         info("للمالك فقط. الاسم والصورة والوصف واليوزرنيم تُعدَّل من بروفايل BotFather في التطبيق الأساسي بالقلم، و@botfather محفوظ دائمًا كاسم بديل. هنا النصوص والأوامر والخصوصية والصيانة. التعديلات تصل للمستخدمين لحظيًا وتُسجَّل في التدقيق.");
@@ -6118,6 +6235,18 @@ public class MainActivity extends Activity {
         shadow();
     }
 
+    /** Arabic name for limits whose raw key is not self-explaining.
+     *  topics_min_members is the Topics (forum) minimum group size:
+     *  0 = no minimum; the effective gate is the larger of the two
+     *  values, enforced on the server and sent to the original
+     *  group-edit Topics row. */
+    private String limitTitle(String key) {
+        if ("topics_min_members".equals(key)) {
+            return "الحد الأدنى لأعضاء المجموعة لتفعيل المواضيع";
+        }
+        return key;
+    }
+
     private void showLimits() {
         screen("حدود التطبيق", true);
         header("الحدود — عادي / بريميوم");
@@ -6142,7 +6271,8 @@ public class MainActivity extends Activity {
                         TextDetailSettingsCell cell = new TextDetailSettingsCell(this);
                         cell.setBackgroundColor(
                                 Theme.getColor(Theme.key_windowBackgroundWhite));
-                        cell.setTextAndValue(limit.optString("key"),
+                        cell.setTextAndValue(
+                                limitTitle(limit.optString("key")),
                                 "عادي: " + (limit.isNull("free_value") ? "غير محدود"
                                         : limit.optLong("free_value"))
                                         + " • بريميوم: "
@@ -6157,8 +6287,12 @@ public class MainActivity extends Activity {
     }
 
     private void editLimit(JSONObject l) {
-        screen(l.optString("key"), true);
-        info("القيم الافتراضية الأصلية. التعديل للمالك فقط، ويصل للتطبيقات لحظيًا عبر Realtime ويُسجَّل في سجل التدقيق. اترك القيمة فارغة لغير محدود.");
+        screen(limitTitle(l.optString("key")), true);
+        if ("topics_min_members".equals(l.optString("key"))) {
+            info("أصغر عدد أعضاء في المجموعة يسمح بتفعيل المواضيع من شاشة تعديل المجموعة الأصلية. القيمة 0 تعني بلا حد أدنى، فيستطيع مالك مجموعة من عضو واحد التفعيل للتجربة. الحد الفعلي هو الأكبر من قيمتي العادي وبريميوم، ويفرضه الخادم نفسه عند التفعيل أو إنشاء مجموعة مواضيع، فلا يكفي تعديل التطبيق لتجاوزه. لرفع الحد ارفع أيًّا من القيمتين، ولخفضه اخفضهما معًا. التعديل للمالك فقط ويُسجَّل في سجل التدقيق.");
+        } else {
+            info("القيم الافتراضية الأصلية. التعديل للمالك فقط، ويصل للتطبيقات لحظيًا عبر Realtime ويُسجَّل في سجل التدقيق. اترك القيمة فارغة لغير محدود.");
+        }
         EditTextBoldCursor free = field("العادي", false);
         free.setInputType(InputType.TYPE_CLASS_NUMBER);
         if (!l.isNull("free_value")) free.setText(String.valueOf(l.optLong("free_value")));
@@ -8370,6 +8504,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 

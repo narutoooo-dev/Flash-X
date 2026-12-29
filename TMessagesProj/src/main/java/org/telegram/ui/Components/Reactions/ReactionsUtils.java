@@ -48,8 +48,15 @@ public class ReactionsUtils {
                         instanceof TLRPC.TL_documentEmpty);
     }
 
+    private static String norm(String e) {
+        return e == null ? null : e.replace("\uFE0F", "");
+    }
+
     public static boolean compare(TLRPC.Reaction reaction, ReactionsLayoutInBubble.VisibleReaction visibleReaction) {
-        if (reaction instanceof TLRPC.TL_reactionEmoji && visibleReaction.documentId == 0 && TextUtils.equals(((TLRPC.TL_reactionEmoji) reaction).emoticon, visibleReaction.emojicon)) {
+        if (visibleReaction.isStar) {
+            return reaction instanceof TLRPC.TL_reactionPaid;
+        }
+        if (reaction instanceof TLRPC.TL_reactionEmoji && visibleReaction.documentId == 0 && TextUtils.equals(norm(((TLRPC.TL_reactionEmoji) reaction).emoticon), norm(visibleReaction.emojicon))) {
             return true;
         }
         if (reaction instanceof TLRPC.TL_reactionCustomEmoji && visibleReaction.documentId != 0 && ((TLRPC.TL_reactionCustomEmoji) reaction).document_id == visibleReaction.documentId) {
@@ -59,7 +66,10 @@ public class ReactionsUtils {
     }
 
     public static boolean compare(TLRPC.Reaction reaction, TLRPC.Reaction reaction2) {
-        if (reaction instanceof TLRPC.TL_reactionEmoji && reaction2 instanceof TLRPC.TL_reactionEmoji && TextUtils.equals(((TLRPC.TL_reactionEmoji) reaction).emoticon, ((TLRPC.TL_reactionEmoji) reaction2).emoticon)) {
+        if (reaction instanceof TLRPC.TL_reactionPaid && reaction2 instanceof TLRPC.TL_reactionPaid) {
+            return true;
+        }
+        if (reaction instanceof TLRPC.TL_reactionEmoji && reaction2 instanceof TLRPC.TL_reactionEmoji && TextUtils.equals(norm(((TLRPC.TL_reactionEmoji) reaction).emoticon), norm(((TLRPC.TL_reactionEmoji) reaction2).emoticon))) {
             return true;
         }
         if (reaction instanceof TLRPC.TL_reactionCustomEmoji && reaction2 instanceof TLRPC.TL_reactionCustomEmoji && ((TLRPC.TL_reactionCustomEmoji) reaction).document_id == ((TLRPC.TL_reactionCustomEmoji) reaction2).document_id) {
@@ -69,6 +79,9 @@ public class ReactionsUtils {
     }
 
     public static TLRPC.Reaction toTLReaction(ReactionsLayoutInBubble.VisibleReaction visibleReaction) {
+        if (visibleReaction.isStar) {
+            return new TLRPC.TL_reactionPaid();
+        }
         if (visibleReaction.emojicon != null) {
             TLRPC.TL_reactionEmoji emoji = new TLRPC.TL_reactionEmoji();
             emoji.emoticon = visibleReaction.emojicon;
@@ -89,6 +102,9 @@ public class ReactionsUtils {
             SpannableStringBuilder spannableStringBuilder = new SpannableStringBuilder("d");
             spannableStringBuilder.setSpan(new AnimatedEmojiSpan(((TLRPC.TL_reactionCustomEmoji) reaction).document_id, null), 0, 1, 0);
             return spannableStringBuilder;
+        }
+        if (reaction instanceof TLRPC.TL_reactionPaid) {
+            return "\u2B50";
         }
         return "";
     }
@@ -244,4 +260,5 @@ public class ReactionsUtils {
         }
     }
 }
+
 

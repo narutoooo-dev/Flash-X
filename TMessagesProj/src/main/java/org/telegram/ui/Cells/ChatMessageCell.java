@@ -3372,6 +3372,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return;
         }
         beforeAfterImage.setCurrentAccount(currentAccount);
+        // Recycled receiver: never inherit a colour filter (spoiler
+        // fancy-blur saturation, selection multiply) from a prior bind.
+        beforeAfterImage.setColorFilter(null);
         // Self-heal old/locally cached pairs: a stale album grouped_id
         // (from the two-photo selection) must never shrink the pair
         // into an album tile, whatever path loaded the message.
@@ -3418,15 +3421,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 }
                 beforeAfterImage.setImage(
                         ImageLocation.getForPhoto(size, photo),
+                        // "_f" forces ARGB_8888 decode: RGB_565 (the
+                        // low-memory-class default) quantises channels
+                        // unevenly and tints greens/blues.
                         AndroidUtilities.getPhotoSize() + "_"
-                                + AndroidUtilities.getPhotoSize(),
+                                + AndroidUtilities.getPhotoSize() + "_f",
                         null, null, messageObject, 0);
                 beforeAfterKey = after;
             } else if (localPath != null && !localPath.isEmpty()) {
                 beforeAfterImage.setImage(
                         ImageLocation.getForPath(localPath),
                         AndroidUtilities.getPhotoSize() + "_"
-                                + AndroidUtilities.getPhotoSize(),
+                                + AndroidUtilities.getPhotoSize() + "_f",
                         null, null, messageObject, 0);
                 beforeAfterKey = localPath;
             } else {
@@ -9936,6 +9942,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     }
                     if (messageChanged || messageIdChanged || dataChanged) {
                         currentPhotoFilter = currentPhotoFilterThumb = String.format(Locale.US, "%d_%d", (int) (w / AndroidUtilities.density), (int) (h / AndroidUtilities.density));
+                        if (beforeAfterActive) {
+                            // Before half at full colour too, so the
+                            // two halves can never differ by decode
+                            // config (RGB_565 green/blue tint).
+                            currentPhotoFilter += "_f";
+                        }
                         if (
                             messageObject.photoThumbs != null && messageObject.photoThumbs.size() > 1 ||
                             messageObject.type == MessageObject.TYPE_VIDEO ||
@@ -9957,7 +9969,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             }
                         }
                     } else {
-                        String filterNew = String.format(Locale.US, "%d_%d", (int) (w / AndroidUtilities.density), (int) (h / AndroidUtilities.density));
+                        String filterNew = String.format(Locale.US, "%d_%d", (int) (w / AndroidUtilities.density), (int) (h / AndroidUtilities.density)) + (beforeAfterActive ? "_f" : "");
                         if (!messageObject.needDrawBluredPreview() && !filterNew.equals(currentPhotoFilter)) {
                             ImageLocation location = ImageLocation.getForObject(currentPhotoObject, photoParentObject);
                             if (location != null) {

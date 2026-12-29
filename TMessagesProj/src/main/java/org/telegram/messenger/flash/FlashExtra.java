@@ -2482,7 +2482,8 @@ final class FlashExtra {
                                                     @Override public void onSuccess(JSONArray bots) {
                                                         if (bots.length() > 0) {
                                                             FlashBridge.err(cb, 400, "USERNAME_OCCUPIED");
-                                                        } else if ("botfather".equals(name)
+                                                        } else if (("botfather".equals(name)
+                                                                || "stickers".equals(name))
                                                                 && !FlashBridge.viewerIsOwner()) {
                                                             // Reserved forever for
                                                             // the system bot, even
@@ -4086,6 +4087,27 @@ final class FlashExtra {
         return res;
     }
 
+    /** Effective Topics minimum from app_limits.topics_min_members:
+     *  max(free, premium), null/missing = 0 (no minimum). Mirrors
+     *  flash_topics_min_members() on the server exactly. */
+    private static double topicsMinMembers(JSONArray rows) {
+        if (rows != null) {
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row != null && "topics_min_members".equals(
+                        row.optString("key"))) {
+                    double free = row.isNull("free_value") ? 0
+                            : row.optDouble("free_value", 0);
+                    double premium = row.isNull("premium_value") ? 0
+                            : row.optDouble("premium_value", 0);
+                    return Math.max(0, Math.min(200000,
+                            Math.max(free, premium)));
+                }
+            }
+        }
+        return 0;
+    }
+
     private static double limitValue(JSONArray rows, String key,
             boolean premium, double fallback) {
         if (rows != null) {
@@ -4200,6 +4222,17 @@ final class FlashExtra {
         addJson(res, "dialogs_folder_pinned_limit_premium", limitValue(limits, "pinned_in_folder", true, 200));
         addJson(res, "reactions_user_max_default", limitValue(limits, "reactions_per_message", false, 1));
         addJson(res, "reactions_user_max_premium", limitValue(limits, "reactions_per_message", true, 3));
+        // Topics (forum) minimum members: the original
+        // ChatEditActivity gate reads forum_upgrade_participants_min
+        // (upstream default 200). Our server never sent it, so every
+        // group under 200 saw the locked Topics row. Admin owns the
+        // value in app_limits.topics_min_members (حدود التطبيق);
+        // seeded 0 = no minimum, so a 1-member group can enable
+        // Topics for testing. Raising either Admin value raises the
+        // gate (max of the two, same rule the server trigger uses),
+        // so neither field is cosmetic.
+        addJson(res, "forum_upgrade_participants_min",
+                topicsMinMembers(limits));
         // Internal marketplace: seller keeps (1000 - bps/10) permille
         // in the original resale sheet; bounds match the server.
         // Fragment/TON resale keys stay absent = off, honestly.
@@ -4326,6 +4359,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

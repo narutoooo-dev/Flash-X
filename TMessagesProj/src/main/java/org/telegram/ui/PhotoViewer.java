@@ -20579,6 +20579,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         beforeAfterFraction = 0.5f;
         try {
             beforeAfterImage.setCurrentAccount(currentAccount);
+            beforeAfterImage.setColorFilter(null);
             if (after != null && !after.isEmpty()) {
                 org.json.JSONObject json = new org.json.JSONObject(
                         java.net.URLDecoder.decode(after, "UTF-8"));
@@ -20593,14 +20594,15 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 }
                 beforeAfterImage.setImage(
                         ImageLocation.getForPhoto(size, photo),
+                        // "_f": ARGB_8888, never RGB_565-tinted.
                         AndroidUtilities.getPhotoSize() + "_"
-                                + AndroidUtilities.getPhotoSize(),
+                                + AndroidUtilities.getPhotoSize() + "_f",
                         null, null, message, 0);
             } else if (localPath != null && !localPath.isEmpty()) {
                 beforeAfterImage.setImage(
                         ImageLocation.getForPath(localPath),
                         AndroidUtilities.getPhotoSize() + "_"
-                                + AndroidUtilities.getPhotoSize(),
+                                + AndroidUtilities.getPhotoSize() + "_f",
                         null, null, message, 0);
             } else {
                 return false;

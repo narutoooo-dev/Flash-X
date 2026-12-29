@@ -3143,11 +3143,17 @@ public class ChatActivity extends BaseFragment implements
         if (feedOpenPost != null) org.telegram.messenger.FeedReports.event(currentAccount, feedOpenPost);
         feedOpenPost = null; // once: a tablet's layout change runs onFragmentCreate again
         if (chatMode != MODE_PINNED && !forceHistoryEmpty) {
-            if (SharedConfig.deviceIsHigh()) {
-                initialMessagesSize = (isThreadChat() && !isTopic) ? 30 : 25;
-            } else {
-                initialMessagesSize = (isThreadChat() && !isTopic) ? 20 : 15;
-            }
+            // Flash history-instant: the first page is ONE bulk
+            // page of 50 for every surface (chat, channel,
+            // comments, topic, channel DM, saved). The original
+            // 15/20/25/30 first page was tuned for Telegram's
+            // server; on our server it painted a slice, then the
+            // scroll trigger fetched the rest page by page, so
+            // history trickled in message-batch by message-batch.
+            // 50 paints the whole screen plus scroll buffer from
+            // cache in one notify, and one server sync merges the
+            // same bulk page (dedup by id, no reorder).
+            initialMessagesSize = 50;
             if (!waitingForGetDifference) {
                 firstLoadMessages();
             }
@@ -3320,7 +3326,7 @@ public class ChatActivity extends BaseFragment implements
             if (chatMode == MODE_SEARCH) {
                 HashtagSearchController.getInstance(currentAccount).searchHashtag(searchingHashtag, classGuid, searchType, lastLoadIndex++);
             } else if (startLoadFromDate != 0) {
-                getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 30, 0, startLoadFromDate, true, 0, classGuid, 4, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
+                getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, startLoadFromDate, true, 0, classGuid, 4, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
             } else if (startLoadFromMessageId != 0 && (!isThreadChat() || startLoadFromMessageId == highlightMessageId || isTopic)) {
                 startLoadFromMessageIdSaved = startLoadFromMessageId;
                 if (migrated_to != 0) {
@@ -13198,7 +13204,7 @@ public class ChatActivity extends BaseFragment implements
             waitingForLoad.add(lastLoadIndex);
             postponedScrollMessageId = 0;
             postponedScrollIsCanceled = false;
-            getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 30, 0, date, true, 0, classGuid, 4, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
+            getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, date, true, 0, classGuid, 4, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
             floatingDateView.setAlpha(0.0f);
             floatingDateView.setTag(null);
             floatingTopicViewAlpha = 0.0f;
@@ -14629,9 +14635,14 @@ public class ChatActivity extends BaseFragment implements
         int totalItemCount = chatAdapter.getItemCount();
         int checkLoadCount;
         if (scroll) {
+            // Half a bulk page of buffer: the next page (usually
+            // already prefetched into cache by the bridge) loads
+            // before the user reaches the top, never at it.
             checkLoadCount = 25;
         } else {
-            checkLoadCount = 5;
+            // A short first paint continues in bulk at once
+            // instead of waiting for a scroll to discover it.
+            checkLoadCount = 15;
         }
 
         if (chatMode == MODE_SEARCH) {
@@ -16693,7 +16704,7 @@ public class ChatActivity extends BaseFragment implements
 
             waitingForLoad.add(lastLoadIndex);
             AndroidUtilities.runOnUIThread(() -> {
-                getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 30, 0, 0, true, 0, classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
+                getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, 0, true, 0, classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
             }, SCROLL_DEBUG_DELAY ? 7500 : 0);
         }
     }
@@ -23722,7 +23733,7 @@ public class ChatActivity extends BaseFragment implements
                     maxDate[0] = maxDate[1] = Integer.MIN_VALUE;
                     minDate[0] = minDate[1] = 0;
                     waitingForLoad.add(lastLoadIndex);
-                    getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 30, 0, 0, !cacheEndReached[0], minDate[0], classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
+                    getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, 0, !cacheEndReached[0], minDate[0], classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
                     loading = true;
                 } else {
                     if (botButtons != null) {
@@ -28153,7 +28164,7 @@ public class ChatActivity extends BaseFragment implements
                 maxDate[0] = maxDate[1] = Integer.MIN_VALUE;
                 minDate[0] = minDate[1] = 0;
                 waitingForLoad.add(lastLoadIndex);
-                getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 30, 0, 0, !cacheEndReached[0], minDate[0], classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
+                getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, 0, !cacheEndReached[0], minDate[0], classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
                 loading = true;
             } else {
                 if (botButtons != null) {

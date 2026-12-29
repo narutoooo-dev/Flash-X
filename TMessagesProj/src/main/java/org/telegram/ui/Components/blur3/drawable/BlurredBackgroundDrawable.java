@@ -141,6 +141,18 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         boundProps.radii[2] = boundProps.radii[3] = topRight;
         boundProps.radii[4] = boundProps.radii[5] = bottomRight;
         boundProps.radii[6] = boundProps.radii[7] = bottomLeft;
+        // The liquid-glass lens takes its shape from shaderRadii alone (the
+        // render-node draw is not clipped to the path), so they must follow
+        // the path radii like in setRadius(float) and the forceBottomZero
+        // overload. Leaving them at 0 drew every asymmetric-radius glass
+        // surface as a rectangle: the channel Direct Messages (monoforum,
+        // forum=true) and forum-group header pill, its search-field radius
+        // animation, and the other 4-arg callers (attach/share emoji sheet,
+        // under-keyboard, location sheet, search-tags premium pill).
+        boundProps.shaderRadii[0] = boundProps.shaderRadii[1] = topLeft;
+        boundProps.shaderRadii[2] = boundProps.shaderRadii[3] = topRight;
+        boundProps.shaderRadii[4] = boundProps.shaderRadii[5] = bottomRight;
+        boundProps.shaderRadii[6] = boundProps.shaderRadii[7] = bottomLeft;
         boundProps.build();
 
         onBoundPropsChanged();
@@ -1353,3 +1365,4 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         }
     }
 }
+

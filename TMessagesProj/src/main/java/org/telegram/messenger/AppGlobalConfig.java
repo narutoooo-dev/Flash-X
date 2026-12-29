@@ -274,7 +274,10 @@ public class AppGlobalConfig {
     public final ConfigInt reactionsUserMaxDefault = ConfigInt.builder().name("reactions_user_max_default").storageKey("reactionsUserMaxDefault").defaultValue(1).build(registry);
     public final ConfigInt reactionsUserMaxPremium = ConfigInt.builder().name("reactions_user_max_premium").storageKey("reactionsUserMaxPremium").defaultValue(3).build(registry);
     public final ConfigInt reactionsInChatMax = ConfigInt.builder().name("reactions_in_chat_max").storageKey("reactionsInChatMax").defaultValue(3).build(registry);
-    public final ConfigInt forumUpgradeParticipantsMin = ConfigInt.builder().name("forum_upgrade_participants_min").storageKey("forumUpgradeParticipantsMin").defaultValue(200).build(registry);
+    // Flash X: default 0 (no minimum) instead of upstream 200; the
+    // server sends the Admin-owned app_limits.topics_min_members
+    // value in help.getAppConfig and enforces it server-side.
+    public final ConfigInt forumUpgradeParticipantsMin = ConfigInt.builder().name("forum_upgrade_participants_min").storageKey("forumUpgradeParticipantsMin").defaultValue(0).build(registry);
     public final ConfigInt topicsPinnedLimit = ConfigInt.builder().name("topics_pinned_limit").storageKey("topicsPinnedLimit").defaultValue(3).build(registry);
     public final ConfigInt telegramAntispamGroupSizeMin = ConfigInt.builder().name("telegram_antispam_group_size_min").storageKey("telegramAntispamGroupSizeMin").defaultValue(100).build(registry);
     public final ConfigInt hiddenMembersGroupSizeMin = ConfigInt.builder().name("hidden_members_group_size_min").storageKey("hiddenMembersGroupSizeMin").defaultValue(100).build(registry);
@@ -467,5 +470,6 @@ public class AppGlobalConfig {
         return MessagesController.getInstance(num).config;
     }
 }
+
 
 

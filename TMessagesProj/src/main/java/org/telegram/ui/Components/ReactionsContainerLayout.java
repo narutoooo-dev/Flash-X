@@ -1150,8 +1150,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         // on messages other people had reacted to.
         int distinctCount = 0;
         if (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.reactions != null) {
+            HashSet<ReactionsLayoutInBubble.VisibleReaction> distinct = new HashSet<>();
             for (TLRPC.ReactionCount reactionCount : messageObject.messageOwner.reactions.results) {
-                if (!(reactionCount.reaction instanceof TLRPC.TL_reactionPaid)) {
+                if (!(reactionCount.reaction instanceof TLRPC.TL_reactionPaid)
+                        && distinct.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(reactionCount.reaction))) {
                     distinctCount++;
                 }
             }
@@ -1233,6 +1235,11 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         }
         setVisibleReactionsList(visibleReactions, animated);
 
+        if (type != TYPE_MESSAGE_EFFECTS) {
+            // Reused container: previous message's chosen reactions
+            // stayed selected on the next message.
+            selectedReactions.clear();
+        }
         if (message != null && message.messageOwner.reactions != null && message.messageOwner.reactions.results != null) {
             for (int i = 0; i < message.messageOwner.reactions.results.size(); i++) {
                 if (message.messageOwner.reactions.results.get(i).chosen) {
@@ -2736,3 +2743,4 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
 }
+

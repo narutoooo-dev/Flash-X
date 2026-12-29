@@ -675,13 +675,72 @@ final class FlashThemes {
         // FlashExtra); empty stubs here shadowed them whenever the
         // routing order changed, so they are gone.
         if (request instanceof TLRPC.TL_messages_togglePaidReactionPrivacy) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            // Real per-message privacy (was a stub returning true:
+            // anonymous/peer choice never reached the server, so
+            // top_reactors always exposed the payer to everyone).
+            TLRPC.TL_messages_togglePaidReactionPrivacy req =
+                    (TLRPC.TL_messages_togglePaidReactionPrivacy) request;
+            final String mode = req.privacy instanceof
+                    TL_stars.paidReactionPrivacyAnonymous
+                    ? "anonymous"
+                    : req.privacy instanceof
+                            TL_stars.paidReactionPrivacyPeer
+                            ? "peer" : "default";
+            FlashBridge.resolveChat(req.peer,
+                    new FlashBridge.ChatResolver() {
+                @Override public void onChat(String chatUuid,
+                                             TLRPC.Peer peer) {
+                    FlashBridge.resolveMessageUuid(chatUuid,
+                            req.msg_id, messageUuid -> {
+                        if (messageUuid == null) {
+                            FlashBridge.err(cb, 400, "MSG_ID_INVALID");
+                            return;
+                        }
+                        if ("peer".equals(mode)
+                                && req.privacy.peer != null) {
+                            FlashBridge.resolveChat(req.privacy.peer,
+                                    new FlashBridge.ChatResolver() {
+                                @Override public void onChat(
+                                        String peerChat,
+                                        TLRPC.Peer p) {
+                                    togglePaidPrivacy(chatUuid,
+                                            messageUuid, mode,
+                                            peerChat, cb);
+                                }
+                                @Override public void onError() {
+                                    togglePaidPrivacy(chatUuid,
+                                            messageUuid, "default",
+                                            null, cb);
+                                }
+                            });
+                        } else {
+                            togglePaidPrivacy(chatUuid, messageUuid,
+                                    mode, null, cb);
+                        }
+                    });
+                }
+                @Override public void onError() {
+                    FlashBridge.err(cb, 400, "PEER_ID_INVALID");
+                }
+            });
             return true;
         }
         if (request instanceof TLRPC.TL_messages_getPaidReactionPrivacy) {
-            TL_stars.paidReactionPrivacyDefault res =
-                    new TL_stars.paidReactionPrivacyDefault();
-            FlashBridge.ok(cb, res);
+            // Default for the next paid reaction; per-message state
+            // travels in top_reactors (anonymous/my), which is what
+            // the original sheet reads.
+            getSettings(settings -> {
+                String mode = settings.optString(
+                        "paid_reaction_privacy", "default");
+                if ("anonymous".equals(mode)) {
+                    FlashBridge.ok(cb,
+                            new TL_stars
+                                    .paidReactionPrivacyAnonymous());
+                } else {
+                    FlashBridge.ok(cb,
+                            new TL_stars.paidReactionPrivacyDefault());
+                }
+            });
             return true;
         }
         if (request instanceof TLRPC.TL_messages_setChatAvailableReactions) {
@@ -691,63 +750,65 @@ final class FlashThemes {
             return true;
         }
         if (request instanceof TLRPC.TL_messages_sendPaidReaction) {
-            // Real Stars charge on our server (v47/v61): was a
-            // no-op stub, so paid reactions never landed/charged.
+            // Real Stars charge on our server. Resolve an unmapped
+            // seq instead of RPC-ing a null message (which surfaced
+            // as a fake STARS_BALANCE_TOO_LOW), and map errors to
+            // their real cause.
             TLRPC.TL_messages_sendPaidReaction req =
                     (TLRPC.TL_messages_sendPaidReaction) request;
-            String messageUuid = FlashBridge.uuidForInt(req.msg_id);
             FlashBridge.resolveChat(req.peer,
                     new FlashBridge.ChatResolver() {
                 @Override public void onChat(String chatUuid,
                                              TLRPC.Peer peer) {
-                    try {
-                        FlashBridge.client().rpc(
-                                "flash_paid_reaction",
-                                new JSONObject()
-                                        .put("p_chat", chatUuid)
-                                        .put("p_message", messageUuid)
-                                        .put("p_stars",
-                                                Math.max(1, req.count))
-                                        // count is the increment sent
-                                        // this time (original semantics);
-                                        // random_id deduplicates a
-                                        // retried request server-side so
-                                        // cumulative sends above 10k add
-                                        // up instead of reverting.
-                                        .put("p_random_id",
-                                                String.valueOf(
-                                                        req.random_id)),
-                                new FlashSupabaseClient
-                                        .Callback<JSONArray>() {
-                                    @Override public void onSuccess(
-                                            JSONArray rows) {
-                                        // Real state, not empty
-                                        // updates: the star chip/count
-                                        // used to depend on the
-                                        // realtime echo landing.
-                                        if (messageUuid != null) {
-                                            FlashBridge
-                                                    .markPaidReactionEcho(
-                                                            messageUuid);
+                    FlashBridge.resolveMessageUuid(chatUuid,
+                            req.msg_id, messageUuid -> {
+                        if (messageUuid == null) {
+                            FlashBridge.err(cb, 400, "MSG_ID_INVALID");
+                            return;
+                        }
+                        try {
+                            FlashBridge.client().rpc(
+                                    "flash_paid_reaction",
+                                    new JSONObject()
+                                            .put("p_chat", chatUuid)
+                                            .put("p_message",
+                                                    messageUuid)
+                                            .put("p_stars", Math.max(1,
+                                                    Math.min(100000,
+                                                            req.count)))
+                                            // count is this send's
+                                            // increment; random_id
+                                            // dedupes a retry so
+                                            // cumulative >10k adds up.
+                                            .put("p_random_id",
+                                                    String.valueOf(
+                                                            req.random_id)),
+                                    new FlashSupabaseClient
+                                            .Callback<JSONArray>() {
+                                        @Override public void onSuccess(
+                                                JSONArray rows) {
                                             FlashBridge.reactionUpdate(
                                                     chatUuid, messageUuid,
                                                     peer, req.msg_id, cb);
-                                        } else {
-                                            FlashBridge.ok(cb,
-                                                    new TLRPC
-                                                            .TL_updates());
                                         }
-                                    }
-                                    @Override public void onError(
-                                            int code, String msg) {
-                                        FlashBridge.err(cb, 403,
-                                                "STARS_BALANCE_TOO_LOW");
-                                    }
-                                });
-                    } catch (Exception e) {
-                        FlashBridge.err(cb, 403,
-                                "STARS_BALANCE_TOO_LOW");
-                    }
+                                        @Override public void onError(
+                                                int code, String msg) {
+                                            FlashBridge.err(cb, 403,
+                                                    msg != null && msg
+                                                    .contains(
+                                                    "paid_reactions_disabled")
+                                                    ? "REACTION_INVALID"
+                                                    : msg != null && msg
+                                                    .contains(
+                                                    "MSG_ID_INVALID")
+                                                    ? "MSG_ID_INVALID"
+                                                    : "STARS_BALANCE_TOO_LOW");
+                                        }
+                                    });
+                        } catch (Exception e) {
+                            FlashBridge.err(cb, 500, "FLASH_ERROR");
+                        }
+                    });
                 }
                 @Override public void onError() {
                     FlashBridge.err(cb, 400, "PEER_ID_INVALID");
@@ -792,8 +853,21 @@ final class FlashThemes {
                                             .Callback<JSONArray>() {
                                         @Override public void onSuccess(
                                                 JSONArray rows) {
-                                            FlashBridge.ok(cb,
-                                                    new TLRPC.TL_updates());
+                                            if (msgUuid != null
+                                                    && request instanceof
+                                                    TLRPC.TL_messages_deleteParticipantReaction) {
+                                                FlashBridge.reactionUpdate(
+                                                        chatUuid, msgUuid,
+                                                        p,
+                                                        ((TLRPC.TL_messages_deleteParticipantReaction)
+                                                                request)
+                                                                .msg_id,
+                                                        cb);
+                                            } else {
+                                                FlashBridge.ok(cb,
+                                                        new TLRPC
+                                                                .TL_updates());
+                                            }
                                         }
                                         @Override public void onError(
                                                 int code, String msg) {
@@ -818,6 +892,47 @@ final class FlashThemes {
         // empty stubs that used to sit here made "who reacted" blank
         // whenever they won the routing, so they are gone.
         return false;
+    }
+
+    /** Persist paid-reaction privacy server-side + as the default
+     *  for the next send. Pre-migration server: keep the local
+     *  default and answer true (sheet state already applied). */
+    private static void togglePaidPrivacy(String chatUuid,
+            String messageUuid, String mode, String peerChat,
+            RequestDelegate cb) {
+        mutateSettings(settings -> {
+            try {
+                settings.put("paid_reaction_privacy", mode);
+            } catch (Exception ignored) {}
+        }, () -> {}, (response, error) -> {});
+        try {
+            JSONObject body = new JSONObject()
+                    .put("p_chat", chatUuid)
+                    .put("p_message", messageUuid)
+                    .put("p_mode", mode);
+            if (peerChat != null) body.put("p_peer_chat", peerChat);
+            FlashBridge.client().rpc(
+                    "flash_toggle_paid_reaction_privacy", body,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        }
+                        @Override public void onError(int code,
+                                                      String msg) {
+                            if (msg != null && (msg.contains("PGRST202")
+                                    || msg.contains(
+                                            "flash_toggle_paid"))) {
+                                FlashBridge.ok(cb,
+                                        new TLRPC.TL_boolTrue());
+                            } else {
+                                FlashBridge.err(cb, 403,
+                                        "REACTION_INVALID");
+                            }
+                        }
+                    });
+        } catch (Exception e) {
+            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+        }
     }
 
     // ---------- catalogs ----------
@@ -3488,6 +3603,17 @@ final class FlashThemes {
                             FlashBridge.err(cb, 400, "STICKERSET_INVALID");
                             return;
                         }
+                        // @stickers drafts (is_active=false) are
+                        // owner-only until /publish, like the
+                        // original; official packs stay readable.
+                        String me = FlashBridge.client().getUserId();
+                        if (!pack.optBoolean("is_active", false)
+                                && !pack.optBoolean("is_official", false)
+                                && (me == null || !me.equals(
+                                        pack.optString("owner_id", "")))) {
+                            FlashBridge.err(cb, 400, "STICKERSET_INVALID");
+                            return;
+                        }
                         boolean customEmoji = "custom_emoji"
                                 .equals(pack.optString("kind", ""));
                         selectItems("pack_id=eq." + pack.optString("id")
@@ -4335,10 +4461,23 @@ final class FlashThemes {
                             document));
                 }
             }
-            // Versioned hash: caches written by the pack-twin
-            // handler must be replaced, not kept as not-modified.
-            res.hash = (int) idsHash(statusIdsFromReactions(res))
-                    ^ 0x040862;
+            // Versioned hash over emoticon + premium + every
+            // animation document: the old static-icon-only hash
+            // kept a stale cache when only the animated art or
+            // premium flag changed (static/ugly reactions).
+            long hash = 0x040862L;
+            for (TLRPC.TL_availableReaction r : res.reactions) {
+                hash = hash * 31 + normalizeReaction(r.reaction)
+                        .hashCode();
+                hash = hash * 31 + (r.premium ? 1 : 0);
+                hash = hash * 31 + (r.activate_animation == null
+                        ? 0 : r.activate_animation.id);
+                hash = hash * 31 + (r.center_icon == null
+                        ? 0 : r.center_icon.id);
+                hash = hash * 31 + (r.static_icon == null
+                        ? 0 : r.static_icon.id);
+            }
+            res.hash = (int) hash;
             FlashBridge.ok(cb, res);
         });
     }
@@ -4408,17 +4547,13 @@ final class FlashThemes {
         } else if (req.available_reactions
                 instanceof TLRPC.TL_chatReactionsSome) {
             mode = "some";
+            java.util.Set<String> seenSome = new HashSet<>();
             for (TLRPC.Reaction reaction : ((TLRPC.TL_chatReactionsSome)
                     req.available_reactions).reactions) {
-                if (reaction instanceof TLRPC.TL_reactionEmoji) {
-                    reactions.put(normalizeReaction(
-                            ((TLRPC.TL_reactionEmoji) reaction)
-                                    .emoticon));
-                } else if (reaction
-                        instanceof TLRPC.TL_reactionCustomEmoji) {
-                    reactions.put("custom:" + ((TLRPC
-                            .TL_reactionCustomEmoji) reaction)
-                            .document_id);
+                String key = FlashBridge.storedKeyOf(reaction);
+                if (!key.isEmpty() && !"paid".equals(key)
+                        && seenSome.add(key)) {
+                    reactions.put(key);
                 }
             }
         } else {
@@ -4489,7 +4624,8 @@ final class FlashThemes {
                 for (int i = 0; i < picked.length(); i++) {
                     String value = normalizeReaction(
                             picked.optString(i, ""));
-                    if (!value.isEmpty() && seen.add(value)) {
+                    if (!value.isEmpty() && !"paid".equals(value)
+                            && seen.add(value)) {
                         next.put(value);
                     }
                 }
@@ -4500,7 +4636,8 @@ final class FlashThemes {
                             && next.length() < 50; i++) {
                         String value = normalizeReaction(
                                 old.optString(i, ""));
-                        if (!value.isEmpty() && seen.add(value)) {
+                        if (!value.isEmpty() && !"paid".equals(value)
+                                && seen.add(value)) {
                             next.put(value);
                         }
                     }
@@ -4517,8 +4654,10 @@ final class FlashThemes {
             java.util.Set<String> seen = new HashSet<>();
             if (recent != null) {
                 for (int i = 0; i < recent.length(); i++) {
-                    String value = recent.optString(i, "");
-                    if (value.isEmpty() || !seen.add(value)) continue;
+                    String value = normalizeReaction(
+                            recent.optString(i, ""));
+                    if (value.isEmpty() || "paid".equals(value)
+                            || !seen.add(value)) continue;
                     if (value.startsWith("custom:")) {
                         TLRPC.TL_reactionCustomEmoji reaction =
                                 new TLRPC.TL_reactionCustomEmoji();
@@ -4587,6 +4726,7 @@ final class FlashThemes {
         FlashBridge.ok(cb, res);
     }
 }
+
 
 
 

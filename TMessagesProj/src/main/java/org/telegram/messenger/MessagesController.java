@@ -9705,7 +9705,15 @@ public class MessagesController extends BaseController implements NotificationCe
         if (BuildVars.LOGS_ENABLED && loaderLogger == null && mode == 0) {
             loaderLogger = new Timer("MessageLoaderLogger dialogId=" + dialogId + " index=" + loadIndex + " count=" + count);
         }
-        if ((threadMessageId == 0 || isTopic || mode == ChatActivity.MODE_SUGGESTIONS || mode == ChatActivity.MODE_SAVED || mode == ChatActivity.MODE_QUICK_REPLIES || mode == ChatActivity.MODE_WELCOME_MESSAGES) && mode != ChatActivity.MODE_PINNED && (fromCache || DialogObject.isEncryptedDialog(dialogId))) {
+        // Flash history-instant: cached-first for EVERY history
+        // surface, not only ordinary chats and topics. Channel
+        // comments (getReplies) and channel-DM/monoforum threads
+        // used to skip the cache entirely and wait on the server
+        // with a spinner; their pages live in messages_topics
+        // keyed by threadMessageId exactly like forum topics, so
+        // the original storage read serves them instantly and the
+        // server page then merges in bulk (dedup by message id).
+        if ((threadMessageId == 0 || isTopic || mode == ChatActivity.MODE_DEFAULT || mode == ChatActivity.MODE_SUGGESTIONS || mode == ChatActivity.MODE_SAVED || mode == ChatActivity.MODE_QUICK_REPLIES || mode == ChatActivity.MODE_WELCOME_MESSAGES) && mode != ChatActivity.MODE_PINNED && (fromCache || DialogObject.isEncryptedDialog(dialogId))) {
             getMessagesStorage().getMessages(dialogId, mergeDialogId, loadInfo, count, max_id, offset_date, minDate, classGuid, load_type, mode, threadMessageId, loadIndex, processMessages, isTopic, loaderLogger);
         } else {
             final TLRPC.Chat chat = dialogId < 0 ? getChat(-dialogId): null;
@@ -10200,18 +10208,44 @@ public class MessagesController extends BaseController implements NotificationCe
         } else if (mode == ChatActivity.MODE_WELCOME_MESSAGES) {
             reload = ((SystemClock.elapsedRealtime() - lastWelcomeMessagesServerQueryTime.get(dialogId, 0L)) > 60 * 1000);
         } else if (mode == ChatActivity.MODE_SAVED) {
-            // Flash server: cache paints instantly, then the server page
-            // syncs in the same open. An incomplete cache page (the lone
-            // top message dialogs sync stored) must fetch immediately,
-            // not after a scroll or a 60s gate; a complete history
-            // (isEnd) keeps the original gate.
-            reload = load_type == LOAD_FROM_UNREAD
-                    || (resCount < count && !isEnd)
-                    || (resCount == 0 && (!isInitialLoading || (SystemClock.elapsedRealtime() - lastSavedServerQueryTime.get(threadMessageId, 0L)) > 60 * 1000 || isCache));
+            // Flash history-instant: cache paints instantly in one
+            // bulk page. The server syncs in the same open only
+            // when the cache page is incomplete (the lone top
+            // message dialogs sync stored must never sit alone)
+            // or the last sync is stale (>60 s, so edits/deletes
+            // still land). A complete fresh cache page is the
+            // whole paint with zero server load.
+            boolean cacheComplete = resCount >= count || isEnd;
+            long lastSavedQuery = lastSavedServerQueryTime.get(threadMessageId, 0L);
+            boolean savedStale = lastSavedQuery == 0
+                    || SystemClock.elapsedRealtime() - lastSavedQuery > 60 * 1000;
+            reload = !cacheComplete
+                    || (load_type == LOAD_FROM_UNREAD && savedStale);
         } else {
-            reload = load_type == LOAD_FROM_UNREAD
-                    || (resCount < count && !isEnd)
-                    || (resCount < count && (!isInitialLoading || (SystemClock.elapsedRealtime() - lastServerQueryTime.get(dialogId, 0L)) > 60 * 1000 || (isCache && isTopic)));
+            // Flash history-instant: same rule for chats, channels,
+            // comments, topics and channel DM. Incomplete cache
+            // always syncs at once; a complete cache page syncs
+            // only when the dialog top is newer than the cached
+            // newest (a message realtime/dialogs saw but this
+            // cache missed) or the last sync is stale. Re-entry
+            // within the minute is cache-only: instant whole
+            // history, no server round trip, no trickle. Thread
+            // surfaces key freshness by dialog+thread so opening
+            // comments never suppresses the channel's own sync.
+            boolean cacheComplete = resCount >= count || isEnd;
+            int cachedNewest = 0;
+            for (int a = 0; a < messagesRes.messages.size(); a++) {
+                cachedNewest = Math.max(cachedNewest, messagesRes.messages.get(a).id);
+            }
+            TLRPC.Dialog knownDialog = threadMessageId == 0 ? dialogs_dict.get(dialogId) : null;
+            boolean topNewer = knownDialog != null && knownDialog.top_message > cachedNewest;
+            long historyQueryKey = threadMessageId == 0 ? dialogId
+                    : dialogId ^ (threadMessageId * 1000003L);
+            long lastQuery = lastServerQueryTime.get(historyQueryKey, 0L);
+            boolean stale = lastQuery == 0
+                    || SystemClock.elapsedRealtime() - lastQuery > 60 * 1000;
+            reload = !cacheComplete || topNewer
+                    || (load_type == LOAD_FROM_UNREAD && stale);
         }
         if (!DialogObject.isEncryptedDialog(dialogId) && isCache && reload) {
             if (mode == ChatActivity.MODE_SCHEDULED) {
@@ -10223,7 +10257,9 @@ public class MessagesController extends BaseController implements NotificationCe
             } else if (mode == ChatActivity.MODE_SAVED) {
                 lastSavedServerQueryTime.put(threadMessageId, SystemClock.elapsedRealtime());
             } else if (mode == ChatActivity.MODE_DEFAULT) {
-                lastServerQueryTime.put(dialogId, SystemClock.elapsedRealtime());
+                long historyQueryKey = threadMessageId == 0 ? dialogId
+                        : dialogId ^ (threadMessageId * 1000003L);
+                lastServerQueryTime.put(historyQueryKey, SystemClock.elapsedRealtime());
             }
             long hash = 0;
             if (mode == ChatActivity.MODE_SCHEDULED) {
@@ -10312,9 +10348,13 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                 }
             }
-            if (threadMessageId == 0 || isTopic || mode == ChatActivity.MODE_SUGGESTIONS || mode == ChatActivity.MODE_SAVED || mode == ChatActivity.MODE_QUICK_REPLIES || mode == ChatActivity.MODE_WELCOME_MESSAGES) {
-                getMessagesStorage().putMessages(messagesRes, dialogId, load_type, max_id, createDialog, mode, threadMessageId);
-            }
+            // Flash history-instant: store EVERY history page,
+            // including comments and channel-DM threads (they were
+            // never cached, so every entry waited on the server).
+            // putMessages routes thread pages to messages_topics
+            // keyed by threadMessageId and scheduled/quick-reply/
+            // welcome pages to their own tables, as before.
+            getMessagesStorage().putMessages(messagesRes, dialogId, load_type, max_id, createDialog, mode, threadMessageId);
             if (mode == ChatActivity.MODE_SAVED) {
                 getSavedMessagesController().update(threadMessageId, messagesRes);
             }
@@ -13748,10 +13788,23 @@ public class MessagesController extends BaseController implements NotificationCe
         req.enabled = enabled;
         req.tabs = tabsEnabled;
         req.sidebar = sidebarEnabled;
+        // Flash X: the server enforces the Admin Topics minimum
+        // (TOPICS_MIN_MEMBERS) and can refuse; the optimistic switch
+        // below must roll back on error instead of leaving the UI
+        // showing Topics on for a group the server kept a megagroup.
+        TLRPC.Chat before = getChat(chatId);
+        final boolean oldForum = before != null && before.forum;
+        final boolean oldTabs = before != null && before.forum_tabs;
+        final boolean oldSidebar = before != null && before.forum_sidebar;
         getConnectionsManager().sendRequest(req, (response, error) -> {
             if (response != null) {
                 processUpdates((TLRPC.Updates) response, false);
                 AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_CHAT));
+            } else if (error != null) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    getNotificationCenter().postNotificationName(NotificationCenter.chatSwitchedForum, chatId, oldForum, oldTabs, oldSidebar);
+                    getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_CHAT);
+                });
             }
         }, ConnectionsManager.RequestFlagInvokeAfter);
         getNotificationCenter().postNotificationName(NotificationCenter.chatSwitchedForum, chatId, enabled, tabsEnabled, sidebarEnabled);
