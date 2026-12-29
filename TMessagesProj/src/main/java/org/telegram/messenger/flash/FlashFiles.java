@@ -672,6 +672,24 @@ public final class FlashFiles {
             document.thumbs.add(thumb);
             document.flags |= 1;
         }
+        if (document.thumbs.isEmpty() && isStickerKind(kind)
+                && mime.startsWith("image/")) {
+            // Static custom emoji/sticker (PNG/WEBP/JPEG): original
+            // AnimatedEmojiDrawable loads ONLY the thumb for static
+            // documents (mediaLocation=null), so no thumb = blank in
+            // pack sheet, Add/Remove emoji and the emoji picker.
+            TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();
+            thumb.type = "m";
+            thumb.w = Math.max(1, width);
+            thumb.h = Math.max(1, height);
+            thumb.size = (int) Math.min(Integer.MAX_VALUE,
+                    Math.max(1, size));
+            thumb.location = location(reference(bucket, path, mime,
+                    size, thumb.w, thumb.h, 0, name),
+                    stableId("thumb/" + bucket + "/" + path));
+            document.thumbs.add(thumb);
+            document.flags |= 1;
+        }
         if (document.thumbs.isEmpty() && "wallpaper".equals(kind)
                 && mime.startsWith("image/")) {
             TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();

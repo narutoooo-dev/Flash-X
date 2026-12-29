@@ -2998,11 +2998,17 @@ public final class FlashBridge {
                 // the handler only reloaded dialogs, so a rename
                 // never appeared until re-entering Saved Messages.
                 pushSavedTagsUpdate();
+            } else if ("sticker_packs".equals(table)
+                    || "sticker_items".equals(table)
+                    || "installed_sticker_packs".equals(table)) {
+                // Pack/item changed (own bot flow or second account):
+                // drop the 1h picker caches so pack sheet/Add/Remove
+                // and the emoji picker refetch instead of blank/stale.
+                FlashChats.invalidateStickerCache();
+                FlashThemes.invalidateEmojiItemsCache();
+                loadDialogs(null);
             } else if ("reports".equals(table)
                     || "user_settings".equals(table)
-                    || "sticker_packs".equals(table)
-                    || "sticker_items".equals(table)
-                    || "installed_sticker_packs".equals(table)
                     || "username_auctions".equals(table)
                     || "username_bids".equals(table)
                     || "feed_hidden_channels".equals(table)

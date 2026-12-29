@@ -275,8 +275,16 @@ public class AnimatedEmojiDrawable extends Drawable {
                     try {
                         TLRPC.Document document = TLRPC.Document.TLdeserialize(byteBuffer, byteBuffer.readInt32(true), true);
                         if (document != null && document.id != 0) {
-                            documents.add(document);
-                            loadFromServerIds.remove(document.id);
+                            // Stale cached static emoji without a
+                            // thumb renders blank forever; refetch
+                            // the corrected document from server.
+                            boolean thumbLessStatic = document.thumbs.isEmpty()
+                                    && document.mime_type != null
+                                    && document.mime_type.startsWith("image/");
+                            if (!thumbLessStatic) {
+                                documents.add(document);
+                                loadFromServerIds.remove(document.id);
+                            }
                         }
                     } catch (Exception e) {
                         FileLog.e(e);
