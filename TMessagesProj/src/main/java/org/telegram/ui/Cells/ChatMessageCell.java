@@ -14849,9 +14849,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             forwardVerifiedSpan.recolorDrawable = false;
         }
         CombinedDrawable drawable = (CombinedDrawable) forwardVerifiedSpan.drawable;
-        // Flash X verified badge logo artwork: full-colour, no theme tint.
-        drawable.getBackground().setColorFilter(null);
-        drawable.getIcon().setColorFilter(null);
+        drawable.getBackground().setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_chats_verifiedBackground), PorterDuff.Mode.MULTIPLY));
+        drawable.getIcon().setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_chats_verifiedCheck), PorterDuff.Mode.MULTIPLY));
         forwardVerifiedSpan.setSize((int) (Theme.chat_forwardNamePaint.getTextSize() * 0.95f));
         return forwardVerifiedSpan;
     }

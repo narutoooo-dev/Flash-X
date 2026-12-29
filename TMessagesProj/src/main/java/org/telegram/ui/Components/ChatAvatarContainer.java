@@ -971,9 +971,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 rightDrawableIsScamOrVerified = true;
             }
         } else if (verified) {
-            // Flash X verified badge logo artwork: full-colour, no theme tint.
             verifiedBackground = getResources().getDrawable(R.drawable.verified_area).mutate();
+            ThemeBind.drawableColorFilter(this, verifiedBackground, Theme.key_profile_verifiedBackground, resourcesProvider, PorterDuff.Mode.MULTIPLY);
             verifiedCheck = getResources().getDrawable(R.drawable.verified_check).mutate();
+            ThemeBind.drawableColorFilter(this, verifiedCheck, Theme.key_profile_verifiedCheck, resourcesProvider, PorterDuff.Mode.MULTIPLY);
             Drawable verifiedDrawable = new CombinedDrawable(verifiedBackground, verifiedCheck);
             titleTextView.setRightDrawable2(verifiedDrawable);
             rightDrawableIsScamOrVerified = true;
@@ -1695,8 +1696,8 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     }
 
     // updateColors runs on every theme frame: reuse the filters while their color is unchanged
-    private PorterDuffColorFilter verifiedBackgroundFilter;
-    private int verifiedBackgroundFilterColor;
+    private PorterDuffColorFilter verifiedBackgroundFilter, verifiedCheckFilter;
+    private int verifiedBackgroundFilterColor, verifiedCheckFilterColor;
 
     private PorterDuffColorFilter verifiedBackgroundFilter() {
         final int color = getThemedColor(Theme.key_profile_verifiedBackground);
@@ -1721,13 +1722,15 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         if (emojiStatusDrawable != null) {
             emojiStatusDrawable.setColor(getThemedColor(Theme.key_profile_verifiedBackground));
         }
-        // Verified badge logo artwork is never tinted on theme updates;
-        // emoji status / bot-verification above keep their theme colour.
         if (verifiedBackground != null) {
-            verifiedBackground.setColorFilter(null);
+            verifiedBackground.setColorFilter(verifiedBackgroundFilter());
         }
         if (verifiedCheck != null) {
-            verifiedCheck.setColorFilter(null);
+            final int checkColor = getThemedColor(Theme.key_profile_verifiedCheck);
+            if (verifiedCheckFilter == null || checkColor != verifiedCheckFilterColor) {
+                verifiedCheckFilter = new PorterDuffColorFilter(verifiedCheckFilterColor = checkColor, PorterDuff.Mode.MULTIPLY);
+            }
+            verifiedCheck.setColorFilter(verifiedCheckFilter);
         }
         try {
             if (titleTextView != null && titleTextView.getRightDrawable2() instanceof ScamDrawable) {

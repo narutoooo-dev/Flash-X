@@ -2021,12 +2021,24 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
     private Drawable createVerifiedDrawable() {
         Drawable verifyDrawable = ContextCompat.getDrawable(getContext(), R.drawable.verified_area).mutate();
         Drawable checkDrawable = ContextCompat.getDrawable(getContext(), R.drawable.verified_check).mutate();
-        // Flash X verified badge logo artwork: full-colour, no inverted
-        // action-bar tint (same bounds/size as the original badge).
         CombinedDrawable combinedDrawable = new CombinedDrawable(
                 verifyDrawable,
                 checkDrawable
-        );
+        ) {
+
+            int lastColor;
+            @Override
+            public void draw(Canvas canvas) {
+                int color = type == TYPE_DIALOGS ? getThemedColor(Theme.key_actionBarDefault) : getThemedColor(Theme.key_actionBarDefaultArchived);
+                if (lastColor != color) {
+                    lastColor = color;
+                    int textColor = type == TYPE_DIALOGS ? getThemedColor(Theme.key_actionBarDefaultTitle) : getThemedColor(Theme.key_actionBarDefaultArchivedTitle);//getThemedColor(Theme.key_actionBarDefaultTitle);
+                    verifyDrawable.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(textColor , color, 0.1f), PorterDuff.Mode.MULTIPLY));
+                    checkDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY));
+                }
+                super.draw(canvas);
+            }
+        };
         combinedDrawable.setFullsize(true);
         return combinedDrawable;
     }

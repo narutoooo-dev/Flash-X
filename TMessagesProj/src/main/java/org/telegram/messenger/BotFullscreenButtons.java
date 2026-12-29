@@ -181,9 +181,7 @@ public class BotFullscreenButtons extends View {
             final int verifiedIconSize = dp(16);
             if (verifiedBackground != null) {
                 verifiedBackground.setBounds(0, -verifiedIconSize / 2, verifiedIconSize, verifiedIconSize / 2);
-                // Full alpha: verified_area is now the logo's gradient circle,
-                // not a faint seal behind the check.
-                verifiedBackground.setAlpha((int) (0xFF * preview));
+                verifiedBackground.setAlpha((int) (0x4B * preview));
                 verifiedBackground.draw(canvas);
             }
             if (verifiedForeground != null) {
