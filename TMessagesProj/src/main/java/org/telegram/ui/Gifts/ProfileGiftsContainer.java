@@ -723,7 +723,15 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             }
             if (parent.list == list) {
                 items.add(UItem.asSpace(dp(20)));
-                if (parent.dialogId == UserConfig.getInstance(currentAccount).getClientUserId()) {
+                // The info footer only once the list has loaded:
+                // while the flicker row is up (or after an error
+                // retry) it sat right under the floating Send
+                // Gifts button, text overlapped by the button
+                // (2026-12-30 video). Loaded with real rows it
+                // sits below the grid with its bottom space, as
+                // in the original.
+                if (!list.loading && list.endReached
+                        && parent.dialogId == UserConfig.getInstance(currentAccount).getClientUserId()) {
                     final UItem infoItem = TextFactory.asText(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider), Gravity.CENTER, 14, LocaleController.getString(R.string.ProfileGiftsInfo), false, dp(24), 0);
                     infoItem.object = resourcesProvider;
                     infoItem.object2 = Theme.key_windowBackgroundWhiteGrayText2;
@@ -2170,5 +2178,6 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         });
     }
 }
+
 
 

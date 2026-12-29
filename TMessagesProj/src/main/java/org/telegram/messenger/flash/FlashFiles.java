@@ -429,13 +429,35 @@ public final class FlashFiles {
                 media.optLong("duration_ms", 0), media.optString("file_name", ""));
         photo.date = (int) (System.currentTimeMillis() / 1000);
         photo.dc_id = 1;
-        TLRPC.TL_photoSize photoSize = new TLRPC.TL_photoSize();
-        photoSize.type = "x";
-        photoSize.w = width;
-        photoSize.h = height;
-        photoSize.size = (int) Math.min(Integer.MAX_VALUE, Math.max(1, size));
-        photoSize.location = location(photo.file_reference, photo.id);
-        photo.sizes.add(photoSize);
+        // Original photos carry s/m/x sizes; ours carried only "x".
+        // The original profile Posts/Archived grid cell picks a
+        // 50px thumb and a distinct 320px quality size (excluding
+        // the thumb): with one size the quality size was null, the
+        // cell asked ImageReceiver for a null main image with size
+        // 0, and the tile stayed blank grey forever even though
+        // the file itself downloads fine in chat/viewer
+        // (2026-12-30 video). Emit s/m/x scaled like the original
+        // server, all backed by the same stored file/location, so
+        // every original surface gets the size set it expects.
+        int[][] sizeSpecs = {{90, 's'}, {320, 'm'}, {800, 'x'}};
+        int longest = Math.max(width, height);
+        for (int[] spec : sizeSpecs) {
+            TLRPC.TL_photoSize photoSize = new TLRPC.TL_photoSize();
+            photoSize.type = String.valueOf((char) spec[1]);
+            if (longest > spec[0]) {
+                photoSize.w = Math.max(1,
+                        (int) Math.round(width * (double) spec[0] / longest));
+                photoSize.h = Math.max(1,
+                        (int) Math.round(height * (double) spec[0] / longest));
+            } else {
+                photoSize.w = width;
+                photoSize.h = height;
+            }
+            photoSize.size = (int) Math.min(Integer.MAX_VALUE,
+                    Math.max(1, size));
+            photoSize.location = location(photo.file_reference, photo.id);
+            photo.sizes.add(photoSize);
+        }
         // Animated profile photo (original TL_photo.video_sizes):
         // without it the original profile/chat-list avatar has no
         // video to play and stays a static frame.
@@ -635,19 +657,37 @@ public final class FlashFiles {
         // and video cells had no preview frame until full download.
         String thumbPath = media.optString("thumb_path", "");
         if (!thumbPath.isEmpty()) {
-            TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();
-            thumb.type = "m";
-            thumb.w = Math.max(1, media.optInt("thumb_width", 320));
-            thumb.h = Math.max(1, media.optInt("thumb_height", 320));
-            thumb.size = (int) Math.min(Integer.MAX_VALUE,
-                    Math.max(1, media.optLong("thumb_size_bytes", 1)));
-            thumb.location = location(reference(
-                    media.optString("thumb_bucket", bucket), thumbPath,
-                    media.optString("thumb_mime", "image/jpeg"),
-                    media.optLong("thumb_size_bytes", 0),
-                    thumb.w, thumb.h, 0, "thumb.jpg"),
-                    stableId("thumb/" + thumbPath));
-            document.thumbs.add(thumb);
+            int thumbW = Math.max(1, media.optInt("thumb_width", 320));
+            int thumbH = Math.max(1, media.optInt("thumb_height", 320));
+            // s+m like the original server: a lone "m" thumb made
+            // the profile grid cell's 50px thumb and 320px quality
+            // thumb the same object, so it nulled the quality size
+            // and video post tiles stayed blank (same 2026-12-30
+            // defect as photo sizes above).
+            int[][] thumbSpecs = {{90, 's'}, {320, 'm'}};
+            int thumbLongest = Math.max(thumbW, thumbH);
+            for (int[] spec : thumbSpecs) {
+                TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();
+                thumb.type = String.valueOf((char) spec[1]);
+                if (thumbLongest > spec[0]) {
+                    thumb.w = Math.max(1, (int) Math.round(
+                            thumbW * (double) spec[0] / thumbLongest));
+                    thumb.h = Math.max(1, (int) Math.round(
+                            thumbH * (double) spec[0] / thumbLongest));
+                } else {
+                    thumb.w = thumbW;
+                    thumb.h = thumbH;
+                }
+                thumb.size = (int) Math.min(Integer.MAX_VALUE,
+                        Math.max(1, media.optLong("thumb_size_bytes", 1)));
+                thumb.location = location(reference(
+                        media.optString("thumb_bucket", bucket), thumbPath,
+                        media.optString("thumb_mime", "image/jpeg"),
+                        media.optLong("thumb_size_bytes", 0),
+                        thumbW, thumbH, 0, "thumb.jpg"),
+                        stableId("thumb/" + thumbPath));
+                document.thumbs.add(thumb);
+            }
             document.flags |= 1; // thumbs present
         }
         if (document.thumbs.isEmpty()
@@ -1170,6 +1210,7 @@ public final class FlashFiles {
         });
     }
 }
+
 
 
 

@@ -71,7 +71,7 @@ final class FlashThemes {
     private static final long CHAT_THEMES_HASH = 2026122201L;
     private static final long WALLPAPERS_HASH = 2026122301L;
     private static final int PEER_COLORS_HASH = 2026122103;
-    private static final int PROFILE_COLORS_HASH = 2026122104;
+    private static final int PROFILE_COLORS_HASH = 2026123001;
 
     static boolean handle(TLObject request, RequestDelegate cb) {
         // ---- chat themes (Select theme sheet) ----
@@ -1197,8 +1197,8 @@ final class FlashThemes {
             TLRPC.TL_help_peerColorOption option =
                     new TLRPC.TL_help_peerColorOption();
             option.color_id = id;
-            option.colors = colorSet(profile, light);
-            option.dark_colors = colorSet(profile, dark);
+            option.colors = colorSet(profile, light, false);
+            option.dark_colors = colorSet(profile, dark, true);
             option.flags |= 1 << 1; // colors
             option.flags |= 1 << 2; // dark_colors
             if (id >= 7) {
@@ -1212,7 +1212,8 @@ final class FlashThemes {
         return res;
     }
 
-    private static TLRPC.help_PeerColorSet colorSet(boolean profile, int[] colors) {
+    private static TLRPC.help_PeerColorSet colorSet(boolean profile,
+            int[] colors, boolean dark) {
         if (!profile) {
             TLRPC.TL_help_peerColorSet set = new TLRPC.TL_help_peerColorSet();
             for (int color : colors) set.colors.add(color);
@@ -1224,11 +1225,38 @@ final class FlashThemes {
         int second = colors.length > 1 ? colors[1] : colors[0];
         set.palette_colors.add(first);
         set.palette_colors.add(second);
-        set.bg_colors.add(second);
-        set.bg_colors.add(first);
+        // bg_colors are the profile background gradient, NOT the
+        // accent: reusing the accent painted a near-white profile
+        // (mono dark accent 0xF3F4F6) with white dark-theme text
+        // on it -- Batman's profile flashed/stayed white and
+        // unreadable (2026-12-30 video). The original catalog's
+        // bg colors are a deep tint of the accent in dark theme
+        // and a pale tint in light theme; derive exactly that.
+        set.bg_colors.add(profileBgColor(second, dark));
+        set.bg_colors.add(profileBgColor(first, dark));
         set.story_colors.add(first);
         set.story_colors.add(second);
         return set;
+    }
+
+    /** Accent -> profile background tint for the theme. */
+    private static int profileBgColor(int accent, boolean dark) {
+        int r = (accent >> 16) & 0xFF;
+        int g = (accent >> 8) & 0xFF;
+        int b = accent & 0xFF;
+        if (dark) {
+            // Deep tint: white profile text stays readable on
+            // every catalog colour, mono included.
+            r = (int) Math.round(r * 0.16);
+            g = (int) Math.round(g * 0.16);
+            b = (int) Math.round(b * 0.16);
+        } else {
+            // Pale tint: dark profile text stays readable.
+            r = (int) Math.round(255 - (255 - r) * 0.18);
+            g = (int) Math.round(255 - (255 - g) * 0.18);
+            b = (int) Math.round(255 - (255 - b) * 0.18);
+        }
+        return (r << 16) | (g << 8) | b;
     }
 
     // ---------- reload surfacing (full user / full chat) ----------
@@ -4762,6 +4790,7 @@ final class FlashThemes {
         FlashBridge.ok(cb, res);
     }
 }
+
 
 
 

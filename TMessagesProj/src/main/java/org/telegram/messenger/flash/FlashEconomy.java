@@ -1377,9 +1377,17 @@ public final class FlashEconomy {
         final JSONArray[] rowsBox = new JSONArray[1];
         final boolean[] chatNotify = new boolean[2];
         final String[] failure = new String[1];
+        // Memberships are decoration on All Gifts (collection_id
+        // tags) and non-fatal even for a collection tab (its rows
+        // come from the items RPC): they no longer count toward
+        // the join. Waiting on that RPC's 30 s deadline while the
+        // ownership rows were already in hand left the profile
+        // Gifts grid on blank flicker tiles (2026-12-30 video).
+        // If memberships land first they are used; if not, the
+        // list paints without the tags and the next load has them.
         final java.util.concurrent.atomic.AtomicInteger pending =
                 new java.util.concurrent.atomic.AtomicInteger(
-                        2 + (collectionTab ? 1 : 0) + (chatPeer ? 1 : 0));
+                        1 + (collectionTab ? 1 : 0) + (chatPeer ? 1 : 0));
         final java.util.concurrent.atomic.AtomicBoolean answered =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
         Runnable join = () -> {
@@ -1393,7 +1401,11 @@ public final class FlashEconomy {
             // Gifts tab never appeared (2026-12-28, 13.4.24).
             // Answer exactly once, with a retryable error.
             try {
-                joinSavedStarGifts(req, cb, memberships, orderBox[0],
+                java.util.HashMap<String, ArrayList<Integer>> snapshot;
+                synchronized (memberships) {
+                    snapshot = new java.util.HashMap<>(memberships);
+                }
+                joinSavedStarGifts(req, cb, snapshot, orderBox[0],
                         rowsBox[0], chatPeer, chatNotify, failure[0]);
             } catch (Throwable e) {
                 if (e instanceof VirtualMachineError) {
@@ -1424,20 +1436,13 @@ public final class FlashEconomy {
                                     ids.add(row.optInt("collection_id", 0));
                                 }
                             }
-                            join.run();
                         }
                         @Override public void onError(int code, String msg) {
-                            if (collectionTab && failure[0] == null) {
-                                failure[0] = giftError(msg);
-                            }
-                            join.run();
+                            // Non-fatal decoration: see pending above.
                         }
                     });
         } catch (Exception e) {
-            if (collectionTab && failure[0] == null) {
-                failure[0] = "STARGIFT_COLLECTION_NOT_FOUND";
-            }
-            join.run();
+            // Non-fatal decoration: see pending above.
         }
         if (collectionTab) {
             try {
@@ -1616,7 +1621,15 @@ public final class FlashEconomy {
             res.flags |= 2;
             res.chat_notifications_enabled = chatNotify[1];
         }
-        prefetchGiftArtwork(null, rows);
+        // Prefetch the page being painted, not every owned row:
+        // queueing artwork for the whole collection before
+        // answering delayed the first paint it was warming.
+        JSONArray pageRows = new JSONArray();
+        for (int i = from; i < to && i < rows.length(); i++) {
+            JSONObject pageRow = rows.optJSONObject(i);
+            if (pageRow != null) pageRows.put(pageRow);
+        }
+        prefetchGiftArtwork(null, pageRows);
         ArrayList<String> userIds = new ArrayList<>();
         if (collectionOrder == null
                 && !(req != null && req.sort_by_value)) {
@@ -1646,7 +1659,7 @@ public final class FlashEconomy {
                     FlashBridge.ok(cb, res);
                 }
             };
-            AndroidUtilities.runOnUIThread(answer, 8_000L);
+            AndroidUtilities.runOnUIThread(answer, 3_000L);
             FlashBridge.loadProfiles(userIds, users -> {
                 res.users.addAll(users);
                 answer.run();
@@ -4702,6 +4715,7 @@ public final class FlashEconomy {
     }
 
 }
+
 
 
 
