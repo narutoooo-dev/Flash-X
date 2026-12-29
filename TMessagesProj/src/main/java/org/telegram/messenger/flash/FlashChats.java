@@ -8891,6 +8891,25 @@ final class FlashChats {
         }
     }
 
+    private static void addOfficialBadge(
+            org.telegram.tgnet.Vector<TLRPC.Document> result) {
+        try {
+            JSONObject media = FlashFiles.mediaJson("flashassets",
+                    "flash_official/representative_badge_x_v2.tgs",
+                    "application/x-tgsticker", 512, 512, 0, 1301,
+                    "representative_badge_x_v2.tgs", "custom_emoji");
+            media.put("emoji", "\u2715");
+            media.put("text_color", false);
+            media.put("free", true);
+            TLRPC.TL_document doc = FlashFiles.document(media);
+            if (doc != null) {
+                doc.id = FlashBridge.officialIconId();
+                doc.access_hash = doc.id;
+                result.objects.add(doc);
+            }
+        } catch (Exception ignored) {}
+    }
+
     private static void customEmojiDocuments(ArrayList<Long> documentIds,
                                              RequestDelegate cb) {
         org.telegram.tgnet.Vector<TLRPC.Document> result =
@@ -8912,6 +8931,8 @@ final class FlashChats {
             FlashBridge.ok(cb, result);
             return;
         }
+        boolean wantOfficial = documentIds.contains(
+                FlashBridge.officialIconId());
         FlashBridge.client().select("sticker_items",
                 "id=in.(" + String.join(",", ids) + ")&select=*",
                 new FlashSupabaseClient.Callback<JSONArray>() {
@@ -8919,6 +8940,11 @@ final class FlashChats {
                         for (int i = 0; i < rows.length(); i++) {
                             JSONObject row = rows.optJSONObject(i);
                             if (row == null) continue;
+                            // Representative badge: exact bundled
+                            // artwork, never the server row's old
+                            // lightning/blue-circle file or alt.
+                            if (FlashBridge.OFFICIAL_ICON_UUID.equals(
+                                    row.optString("id"))) continue;
                             TLRPC.TL_document doc = FlashFiles.document(
                                     stickerItemMedia(row));
                             if (doc != null) {
@@ -8928,9 +8954,11 @@ final class FlashChats {
                                 result.objects.add(doc);
                             }
                         }
+                        if (wantOfficial) addOfficialBadge(result);
                         FlashBridge.ok(cb, result);
                     }
                     @Override public void onError(int code, String msg) {
+                        if (wantOfficial) addOfficialBadge(result);
                         FlashBridge.ok(cb, result);
                     }
                 });
@@ -9145,6 +9173,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

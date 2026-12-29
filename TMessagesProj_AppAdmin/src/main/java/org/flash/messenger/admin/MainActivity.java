@@ -664,7 +664,7 @@ public class MainActivity extends Activity {
     private long officialIconId() {
         try {
             java.util.UUID u = java.util.UUID.fromString(
-                    "f1a50000-0000-4000-8000-000000000044");
+                    "f1a50000-0000-4000-8000-000000000045");
             long id = (u.getMostSignificantBits()
                     ^ u.getLeastSignificantBits()) & ((1L << 53) - 1);
             return id == 0 ? 1 : id;
@@ -737,6 +737,21 @@ public class MainActivity extends Activity {
                 userStatus(u), divider, click);
     }
 
+    private android.graphics.drawable.Drawable officialBadge(int dpSize) {
+        try (java.io.InputStream in = getAssets().open(
+                "flash_official/representative_badge_x_v2.png")) {
+            android.graphics.drawable.BitmapDrawable d =
+                    new android.graphics.drawable.BitmapDrawable(
+                            getResources(),
+                            android.graphics.BitmapFactory.decodeStream(in));
+            int s = AndroidUtilities.dp(dpSize);
+            d.setBounds(0, 0, s, s);
+            return d;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private android.graphics.drawable.Drawable verifiedBadge() {
         // Same combined original artwork ProfileSearchCell/DialogCell draw.
         return new CombinedDrawable(Theme.dialogs_verifiedDrawable,
@@ -791,11 +806,12 @@ public class MainActivity extends Activity {
         nameView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         // Representative mark sits BEFORE the name (original
         // bot_verification_icon placement); blue badge beside it.
-        nameView.setText(official ? "⚡ " + name : name);
-        if (verified) nameView.setLeftDrawable(verifiedBadge());
+        nameView.setText(name);
+        if (official) nameView.setLeftDrawable(officialBadge(20));
         if (premium) nameView.setRightDrawable(premiumStar());
         if (scam) nameView.setRightDrawable2(Theme.dialogs_scamDrawable);
         else if (fake) nameView.setRightDrawable2(Theme.dialogs_fakeDrawable);
+        else if (verified) nameView.setRightDrawable2(verifiedBadge());
         box.addView(nameView, LayoutHelper.createLinear(
                 LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
                 Gravity.CENTER_HORIZONTAL, 16, 10, 16, 0));
@@ -815,8 +831,17 @@ public class MainActivity extends Activity {
             // text): representative icon + description, Flash Team
             // wording — never Telegram representatives.
             TextInfoPrivacyCell banner = new TextInfoPrivacyCell(this);
-            banner.setText("⚡ This account is verified as official by "
-                    + "the representatives of Flash Team.");
+            android.text.SpannableStringBuilder sb =
+                    new android.text.SpannableStringBuilder(
+                            "x This account is verified as official by "
+                            + "the representatives of Flash Team.");
+            android.graphics.drawable.Drawable badge = officialBadge(16);
+            if (badge != null) {
+                sb.setSpan(new android.text.style.ImageSpan(badge,
+                        android.text.style.ImageSpan.ALIGN_BOTTOM),
+                        0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            banner.setText(sb);
             box.addView(banner, LayoutHelper.createLinear(
                     LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         }
@@ -2765,9 +2790,14 @@ public class MainActivity extends Activity {
                         final JSONObject sticker = item;
                         String url = BASE + "/storage/v1/object/public/content/"
                                 + sticker.optString("path");
-                        thumbRow(url, sticker.optString("id"),
-                                sticker.optString("emoji") + "  "
-                                        + sticker.optString("path"),
+                        boolean officialItem = "f1a50000-0000-4000-8000-000000000045"
+                                .equals(sticker.optString("id"))
+                                || "f1a50000-0000-4000-8000-000000000044"
+                                .equals(sticker.optString("id"));
+                        thumbRow(officialItem
+                                        ? "asset://flash_official/representative_badge_x_v2.png"
+                                        : url, sticker.optString("id"),
+                                sticker.optString("path"),
                                 sticker.optString("mime_type"),
                                 i < rows.length() - 1,
                                 v -> confirmSummary("حذف الملصق",
@@ -3225,7 +3255,7 @@ public class MainActivity extends Activity {
         cell.setBackground(Theme.getSelectorDrawable(false));
         root.addView(cell, LayoutHelper.createLinear(
                 LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        info("علامة ⚡ قبل الاسم + سطر «This account is verified as "
+        info("علامة X الرسمية قبل الاسم + سطر «This account is verified as "
                 + "official by the representatives of Flash Team.» في "
                 + "الملف الشخصي. مستقلة عن الشارة الزرقاء والبريميوم.");
     }
@@ -8504,6 +8534,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 

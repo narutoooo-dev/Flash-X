@@ -10077,6 +10077,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     getChannelParticipants(true);
                 }
 
+                updateProfileData(false);
                 updateAutoDeleteItem();
                 updateTtlIcon();
                 if (storyView != null && chatInfo != null) {
@@ -17998,6 +17999,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         keys.add(Theme.key_avatar_actionBarSelectorBlue);
     }
 }
+
 
 
 

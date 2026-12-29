@@ -179,8 +179,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private FrameLayout cameraButton;
     private FrameLayout cameraBackground;
     private ImageView cameraImageView;
-    private TextView titleView;
+    private SimpleTextView titleView;
     private TextView subtitleView;
+    private SimpleTextView officialView;
+    private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable titleBotDrawable;
+    private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable officialBotDrawable;
+    private boolean officialHeaderShown;
     private TextView versionView;
     public boolean hasMainTabs;
 
@@ -439,12 +443,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         cameraButton.setPivotY(0);
         contentView.addView(cameraButton, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(34, 34, Gravity.LEFT | Gravity.TOP));
 
-        titleView = new TextView(context);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
+        titleView = new SimpleTextView(context);
+        titleView.setTextSize(22);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setGravity(Gravity.CENTER);
         titleView.setSingleLine();
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleBotDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleView, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_EMOJI_STATUS);
         topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
         subtitleView = new TextView(context);
@@ -453,6 +457,23 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         subtitleView.setSingleLine();
         subtitleView.setEllipsize(TextUtils.TruncateAt.END);
         topView.addView(subtitleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 168 - 12, 0, 0));
+
+        officialView = new SimpleTextView(context);
+        officialView.setTextSize(13);
+        officialView.setGravity(Gravity.CENTER);
+        officialView.setVisibility(View.GONE);
+        officialBotDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(officialView, dp(16), AnimatedEmojiDrawable.CACHE_TYPE_EMOJI_STATUS);
+        topView.addView(officialView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 24, 192 - 12, 24, 0));
+        topView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {
+                if (titleBotDrawable != null) titleBotDrawable.attach();
+                if (officialBotDrawable != null) officialBotDrawable.attach();
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                if (titleBotDrawable != null) titleBotDrawable.detach();
+                if (officialBotDrawable != null) officialBotDrawable.detach();
+            }
+        });
 
         versionView = new TextView(context);
         versionView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
@@ -526,6 +547,25 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         avatarDrawable.setInfo(user);
         avatarView.setForUserOrChat(user, avatarDrawable);
         titleView.setText(UserObject.getUserName(user));
+        boolean official = user != null && user.bot_verification_icon != 0;
+        if (titleBotDrawable != null) {
+            titleBotDrawable.setCurrentAccount(currentAccount);
+            if (official) titleBotDrawable.set(user.bot_verification_icon, false);
+            else titleBotDrawable.set((android.graphics.drawable.Drawable) null, false);
+            titleView.setLeftDrawable(!titleBotDrawable.isEmpty() ? titleBotDrawable : null);
+        }
+        if (officialView != null && officialBotDrawable != null) {
+            officialBotDrawable.setCurrentAccount(currentAccount);
+            if (official) officialBotDrawable.set(user.bot_verification_icon, false);
+            else officialBotDrawable.set((android.graphics.drawable.Drawable) null, false);
+            officialView.setLeftDrawable(!officialBotDrawable.isEmpty() ? officialBotDrawable : null);
+            officialView.setText("This account is verified as official by the representatives of Flash Team.");
+            officialView.setVisibility(official ? View.VISIBLE : View.GONE);
+        }
+        if (official != officialHeaderShown) {
+            officialHeaderShown = official;
+            if (listView != null && listView.adapter != null) listView.adapter.update(true);
+        }
         final StringBuilder sb = new StringBuilder();
         if (user != null) {
             sb.append(PhoneFormat.getInstance().format("+" + user.phone));
@@ -545,6 +585,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     public void updateColors() {
         titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
         subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+        if (officialView != null) officialView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         searchItem.updateColor();
 
         final int navigationBarColor = getThemedColor(Theme.key_windowBackgroundWhite);
@@ -719,7 +760,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
 
-        items.add(UItem.asCustomShadow(topView, 200 - 12));
+        TLRPC.User headerUser = getUserConfig().getCurrentUser();
+        boolean officialHeader = headerUser != null && headerUser.bot_verification_icon != 0;
+        items.add(UItem.asCustomShadow(topView, (officialHeader ? 224 : 200) - 12));
 
         accountNumbers.clear();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -1794,6 +1837,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         showDialog(builder.create());
     }
 }
+
 
 
 

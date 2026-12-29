@@ -58,7 +58,7 @@ public final class FlashBridge {
     // Server flag: is_official (profiles/bots/chats), Admin-granted.
     // Icon item seeded by migration v43_media_official with this UUID.
     static final String OFFICIAL_ICON_UUID =
-            "f1a50000-0000-4000-8000-000000000044";
+            "f1a50000-0000-4000-8000-000000000045";
 
     static long officialIconId() {
         return longId(OFFICIAL_ICON_UUID);
@@ -1099,7 +1099,14 @@ public final class FlashBridge {
                     && java.util.Objects.equals(
                             current.last_name, self.last_name)
                     && java.util.Objects.equals(
-                            current.username, self.username);
+                            current.username, self.username)
+                    && current.verified == self.verified
+                    && current.bot_verification_icon
+                            == self.bot_verification_icon
+                    && current.premium == self.premium
+                    && current.scam == self.scam
+                    && current.fake == self.fake
+                    && current.support == self.support;
             // An answered avatar_url (path or explicit removal)
             // completes the upgrade heal even when nothing changed,
             // or a genuinely photo-less account would force one
@@ -6868,6 +6875,10 @@ public final class FlashBridge {
                 }
                 if (!bot.has("is_verified")) {
                     user.verified = cachedBot.verified;
+                }
+                if (!bot.has("is_official")) {
+                    user.bot_verification_icon =
+                            cachedBot.bot_verification_icon;
                 }
             }
         } catch (Exception ignored) {}
@@ -19559,6 +19570,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 
