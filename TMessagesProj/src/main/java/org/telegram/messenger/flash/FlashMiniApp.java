@@ -384,7 +384,7 @@ final class FlashMiniApp {
         result.inactive = row.optBoolean("inactive", false);
         result.request_write_access =
                 row.optBoolean("request_write_access", false);
-        TLRPC.TL_botApp app = new TLRPC.TL_botApp();
+        TLRPC.BotApp app = new TLRPC.TL_botApp();
         String appUuid = row.optString("app_id", "");
         app.id = appUuid.isEmpty() ? 0 : FlashBridge.longId(appUuid);
         app.access_hash = app.id;
