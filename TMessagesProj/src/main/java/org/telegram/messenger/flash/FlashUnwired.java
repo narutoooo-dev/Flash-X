@@ -21,6 +21,13 @@ public final class FlashUnwired {
     private FlashUnwired() {}
 
     public static boolean handle(Object object, RequestDelegate cb) {
+        // Ledger wiring (2026-12-30) runs first: it owns the requests
+        // that used to fall through here or answer cosmetic-empty in
+        // FlashBusiness/FlashExtra/FlashStories (which dispatch AFTER
+        // FlashUnwired), so its real server answers win.
+        if (FlashLedger.handle(object, cb)) {
+            return true;
+        }
         try {
             if (object instanceof TLRPC.TL_channels_exportMessageLink) {
                 TLRPC.TL_channels_exportMessageLink req =

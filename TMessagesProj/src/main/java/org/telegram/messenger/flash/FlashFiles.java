@@ -471,8 +471,13 @@ public final class FlashFiles {
                 photoSize.w = width;
                 photoSize.h = height;
             }
+            // Truthful size only: an invented 1-byte size for rows
+            // without size_bytes made FileLoadOperation delete the
+            // downloaded file on every load (size mismatch) and the
+            // profile grid tile stayed blank. 0 = unknown, the
+            // original loader finishes on the short final chunk.
             photoSize.size = (int) Math.min(Integer.MAX_VALUE,
-                    Math.max(1, size));
+                    Math.max(0, size));
             photoSize.location = location(photo.file_reference, photo.id);
             photo.sizes.add(photoSize);
         }
@@ -486,7 +491,7 @@ public final class FlashFiles {
             videoSize.w = width;
             videoSize.h = height;
             videoSize.size = (int) Math.min(Integer.MAX_VALUE,
-                    Math.max(1, media.optLong("video_size_bytes", 1)));
+                    Math.max(0, media.optLong("video_size_bytes", 0)));
             videoSize.video_start_ts =
                     media.optDouble("video_start_ts", 0);
             videoSize.location = location(reference(
@@ -624,7 +629,9 @@ public final class FlashFiles {
         document.date = (int) (System.currentTimeMillis() / 1000);
         document.file_name = name == null ? "" : name;
         document.mime_type = mime == null ? "application/octet-stream" : mime;
-        document.size = Math.max(1, size);
+        // 0 = unknown (see photo sizes): a fake 1-byte document
+        // size poisoned the file cache the same way.
+        document.size = Math.max(0, size);
         document.dc_id = 1;
         if (width > 0 && height > 0) {
             TLRPC.TL_documentAttributeImageSize imageSize =
@@ -697,7 +704,7 @@ public final class FlashFiles {
                     thumb.h = thumbH;
                 }
                 thumb.size = (int) Math.min(Integer.MAX_VALUE,
-                        Math.max(1, media.optLong("thumb_size_bytes", 1)));
+                        Math.max(0, media.optLong("thumb_size_bytes", 0)));
                 thumb.location = location(reference(
                         media.optString("thumb_bucket", bucket), thumbPath,
                         media.optString("thumb_mime", "image/jpeg"),
@@ -722,7 +729,7 @@ public final class FlashFiles {
             thumb.w = Math.max(1, width);
             thumb.h = Math.max(1, height);
             thumb.size = (int) Math.min(Integer.MAX_VALUE,
-                    Math.max(1, size));
+                    Math.max(0, size));
             thumb.location = location(reference(bucket, path,
                     "image/webp", size, thumb.w, thumb.h, 0,
                     "sticker-thumb.webp"),
@@ -741,7 +748,7 @@ public final class FlashFiles {
             thumb.w = Math.max(1, width);
             thumb.h = Math.max(1, height);
             thumb.size = (int) Math.min(Integer.MAX_VALUE,
-                    Math.max(1, size));
+                    Math.max(0, size));
             thumb.location = location(reference(bucket, path, mime,
                     size, thumb.w, thumb.h, 0, name),
                     stableId("thumb/" + bucket + "/" + path));
@@ -755,7 +762,7 @@ public final class FlashFiles {
             thumb.w = Math.max(1, width);
             thumb.h = Math.max(1, height);
             thumb.size = (int) Math.min(Integer.MAX_VALUE,
-                    Math.max(1, size));
+                    Math.max(0, size));
             thumb.location = location(reference(bucket, path, mime, size,
                     thumb.w, thumb.h, 0, name),
                     stableId("thumb/" + bucket + "/" + path));

@@ -79,6 +79,7 @@ public class TranslateController extends BaseController {
         Set<Integer> certainlyTranslatable = new HashSet<>();
         Set<Integer> unknown = new HashSet<>();
         Set<Integer> certainlyNotTranslatable = new HashSet<>();
+        HashMap<String, Integer> translatableLanguages = new HashMap<>();
     }
 
     private MessagesController messagesController;
@@ -696,6 +697,8 @@ public class TranslateController extends BaseController {
             return;
         }
 
+        revalidateStoredLanguage(messageObject);
+
         if (!isTranslatingDialog(dialogId)) {
             checkLanguage(messageObject);
             return;
@@ -963,6 +966,64 @@ public class TranslateController extends BaseController {
         return null;
     }
 
+    // Language codes persisted by older builds can be plain wrong
+    // (ML Kit guessing Sindhi for Arabic chat text); they were trusted
+    // forever, so the bar kept showing the wrong language and stayed
+    // offered for chats in a do-not-translate language. Re-check the
+    // stored code against the message text and heal in place: fix the
+    // stored code, and if the dialog's detected language was that wrong
+    // code and the true language must not be translated, take the
+    // dialog back out of the translatable/translating state it only
+    // entered because of the misdetection.
+    private void revalidateStoredLanguage(MessageObject messageObject) {
+        if (messageObject == null || messageObject.messageOwner == null) {
+            return;
+        }
+        final String stored = messageObject.messageOwner.originalLanguage;
+        if (stored == null || UNKNOWN_LANGUAGE.equals(stored)
+                || !("ar".equals(stored) || "fa".equals(stored) || "ur".equals(stored)
+                    || "ps".equals(stored) || "sd".equals(stored) || "ku".equals(stored)
+                    || "ug".equals(stored))) {
+            return;
+        }
+        final String text = getDetectLanguageText(messageObject);
+        if (TextUtils.isEmpty(text)) {
+            return;
+        }
+        final String corrected = LanguageDetector.correctDetectedLanguage(text, stored);
+        if (corrected == null || corrected.equals(stored)) {
+            return;
+        }
+        final long dialogId = messageObject.getDialogId();
+        messageObject.messageOwner.originalLanguage = corrected;
+        getMessagesStorage().updateMessageCustomParams(dialogId, messageObject.messageOwner);
+        boolean turnedOff = false;
+        synchronized (this) {
+            if (stored.equals(detectedDialogLanguage.get(dialogId))) {
+                detectedDialogLanguage.put(dialogId, corrected);
+                if (UNKNOWN_LANGUAGE.equals(corrected) || isLanguageRestricted(corrected)) {
+                    translatableDialogs.remove(dialogId);
+                    translatableDialogMessages.remove(dialogId);
+                    if (isTranslatingDialog(dialogId)) {
+                        translatingDialogs.put(dialogId, false);
+                        turnedOff = true;
+                    }
+                }
+                saveTranslatingDialogsCache();
+            }
+        }
+        if (turnedOff) {
+            cancelTranslations(dialogId);
+        }
+        // Delayed like checkDialogTranslatable's own notification:
+        // this can run while cells are binding.
+        AndroidUtilities.runOnUIThread(() -> {
+            NotificationCenter.getInstance(currentAccount).postNotificationName(
+                turnedOff ? NotificationCenter.dialogTranslate : NotificationCenter.dialogIsTranslatable,
+                dialogId, false);
+        }, 450);
+    }
+
     private ArrayList<Integer> pendingLanguageChecks = new ArrayList<>();
     private void checkLanguage(MessageObject messageObject) {
         if (!LanguageDetector.hasSupport()) {
@@ -973,6 +1034,7 @@ public class TranslateController extends BaseController {
             return;
         }
         if (messageObject.messageOwner.originalLanguage != null) {
+            revalidateStoredLanguage(messageObject);
             checkDialogTranslatable(messageObject);
             return;
         }
@@ -1028,14 +1090,28 @@ public class TranslateController extends BaseController {
             !isLanguageRestricted(messageObject.messageOwner.originalLanguage)
         );
 
+        boolean newlyCounted = false;
         if (isUnknown) {
             translatableMessages.unknown.add(messageObject.getId());
         } else {
-            (translatable ? translatableMessages.certainlyTranslatable : translatableMessages.certainlyNotTranslatable).add(messageObject.getId());
+            newlyCounted = (translatable ? translatableMessages.certainlyTranslatable : translatableMessages.certainlyNotTranslatable).add(messageObject.getId());
         }
 
-        if (!isUnknown) {
-            detectedDialogLanguage.put(dialogId, messageObject.messageOwner.originalLanguage);
+        if (translatable && newlyCounted) {
+            String language = messageObject.messageOwner.originalLanguage;
+            Integer count = translatableMessages.translatableLanguages.get(language);
+            translatableMessages.translatableLanguages.put(language, count == null ? 1 : count + 1);
+            String majority = null;
+            int majorityCount = 0;
+            for (java.util.Map.Entry<String, Integer> entry : translatableMessages.translatableLanguages.entrySet()) {
+                if (entry.getValue() > majorityCount) {
+                    majorityCount = entry.getValue();
+                    majority = entry.getKey();
+                }
+            }
+            if (majority != null) {
+                detectedDialogLanguage.put(dialogId, majority);
+            }
         }
 
         final int translatableCount = translatableMessages.certainlyTranslatable.size();
@@ -1282,7 +1358,7 @@ public class TranslateController extends BaseController {
                                 }
                             });
                         }
-                    } else if (err != null && "TO_LANG_INVALID".equals(err.text)) {
+                    } else if (err != null && ("TO_LANG_INVALID".equals(err.text) || "TRANSLATION_UNAVAILABLE".equals(err.text))) {
                         toggleTranslatingDialog(dialogId, false);
                         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, getString(R.string.TranslationFailedAlert2));
                     } else {
@@ -1552,7 +1628,7 @@ public class TranslateController extends BaseController {
                         for (int j = 0; j < count; ++j) {
                             callbacks.get(j).run(ids.get(j), result.get(j), pendingTranslation1.language);
                         }
-                    } else if (err != null && "TO_LANG_INVALID".equals(err.text)) {
+                    } else if (err != null && ("TO_LANG_INVALID".equals(err.text) || "TRANSLATION_UNAVAILABLE".equals(err.text))) {
                         toggleTranslatingDialog(dialogId, false);
                         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, getString(R.string.TranslationFailedAlert2));
                     } else {
@@ -1667,7 +1743,7 @@ public class TranslateController extends BaseController {
                         for (int i = 0; i < count; ++i) {
                             callbacks.get(i).run(ids.get(i), translated.get(i), pendingTranslation1.language);
                         }
-                    } else if (err != null && "TO_LANG_INVALID".equals(err.text)) {
+                    } else if (err != null && ("TO_LANG_INVALID".equals(err.text) || "TRANSLATION_UNAVAILABLE".equals(err.text))) {
                         toggleTranslatingDialog(dialogId, false);
                         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, getString(R.string.TranslationFailedAlert2));
                     } else {
@@ -1980,7 +2056,16 @@ public class TranslateController extends BaseController {
 
     // ensure dialogId in storyItem is valid
     public void detectStoryLanguage(TL_stories.StoryItem storyItem) {
-        if (storyItem == null || storyItem.detectedLng != null || storyItem.caption == null || storyItem.caption.length() == 0 || !LanguageDetector.hasSupport()) {
+        if (storyItem == null || storyItem.caption == null || storyItem.caption.length() == 0 || !LanguageDetector.hasSupport()) {
+            return;
+        }
+        if (storyItem.detectedLng != null) {
+            // heal a code stored by an older build's misdetection
+            String corrected = LanguageDetector.correctDetectedLanguage(storyItem.caption, storyItem.detectedLng);
+            if (corrected != null && !corrected.equals(storyItem.detectedLng)) {
+                storyItem.detectedLng = corrected;
+                getMessagesController().getStoriesController().getStoriesStorage().putStoryInternal(storyItem.dialogId, storyItem);
+            }
             return;
         }
 
@@ -2103,6 +2188,7 @@ public class TranslateController extends BaseController {
             return;
         }
         if (!TextUtils.isEmpty(messageObject.messageOwner.originalLanguage)) {
+            revalidateStoredLanguage(messageObject);
             if (done != null) {
                 done.run(messageObject.messageOwner.originalLanguage);
             }

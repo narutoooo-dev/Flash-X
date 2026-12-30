@@ -228,6 +228,11 @@ public class NewsTranslator {
             return;
         }
         if (m.originalLanguage != null) {
+            // heal a code stored by an older build's misdetection
+            String corrected = LanguageDetector.correctDetectedLanguage(m.message, m.originalLanguage);
+            if (corrected != null) {
+                m.originalLanguage = corrected;
+            }
             languages.put(k, normalize(m.originalLanguage));
             then.run();
             return;

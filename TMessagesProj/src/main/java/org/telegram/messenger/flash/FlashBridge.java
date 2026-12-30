@@ -1576,6 +1576,7 @@ public final class FlashBridge {
     private static final boolean[] labelsHealChecked = new boolean[4];
     private static final boolean[] seqHealChecked = new boolean[4];
     private static final boolean[] receiptsHealChecked = new boolean[4];
+    private static final boolean[] mediaSizesHealChecked = new boolean[4];
 
     /**
      * One-time local cache heal: rows cached by older builds carry the
@@ -1587,6 +1588,35 @@ public final class FlashBridge {
      * server seq column (v38) first appears, since ids change then too.
      */
     static void healIdentityCache(boolean seqSeen) {
+        // Profile-media size heal runs independently of the identity
+        // heals below (its flag is new, so installs that already
+        // committed the older flags still get it exactly once):
+        // cached TL blobs with invented file sizes / single photo
+        // sizes kept Gifts/Posts/Archived tiles blank across
+        // updates. Flag commits only after the deletes complete.
+        if (!mediaSizesHealChecked[currentAccount()]) {
+            mediaSizesHealChecked[currentAccount()] = true;
+            try {
+                if (!idMapBool("heal_media_sizes_v1_"
+                        + currentAccount(), false)) {
+                    final int healAccount = currentAccount();
+                    MessagesStorage.getInstance(
+                            UserConfig.clampAccount(healAccount))
+                            .flashHealProfileMediaCache(() ->
+                                    FlashSupabaseClient.withAccount(
+                                            healAccount, () ->
+                            idMap().edit().putBoolean(
+                                    "heal_media_sizes_v1_"
+                                            + healAccount, true)
+                                    .commit()));
+                }
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) e;
+                }
+                FileLog.e(e);
+            }
+        }
         if (labelsHealChecked[currentAccount()] && receiptsHealChecked[currentAccount()] && (!seqSeen || seqHealChecked[currentAccount()])) return;
         try {
             SharedPreferences prefs = idMap();
@@ -3972,7 +4002,7 @@ public final class FlashBridge {
         try {
             client().select("feature_flags",
                     "key=eq." + variantFlagKey()
-                            + "&select=is_enabled,rollout_percent",
+                            + "&select=is_enabled,rollout_percent,audience",
                     new FlashSupabaseClient.Callback<JSONArray>() {
                 @Override public void onSuccess(JSONArray rows) {
                     JSONObject row = rows != null && rows.length() > 0
@@ -3988,7 +4018,23 @@ public final class FlashBridge {
                     String me = client().getUserId();
                     int bucket = me == null ? 0
                             : Math.abs(me.hashCode()) % 100;
-                    beforeAfterEnabled[currentAccount()] = row.optBoolean("is_enabled", false)
+                    // Audience was saved by Admin but never read:
+                    // premium/admins/beta flags applied to everyone.
+                    String audience = row.optString("audience", "all");
+                    boolean inAudience = "all".equals(audience)
+                            || ("premium".equals(audience)
+                                    && viewerIsPremium())
+                            || ("admins".equals(audience)
+                                    && (viewerIsOwner()
+                                            || (selfProfile() != null
+                                                    && "admin".equals(
+                                                            selfProfile()
+                                                                    .optString(
+                                                                            "role")))))
+                            || ("beta".equals(audience)
+                                    && variantFlagKey().contains("beta"));
+                    beforeAfterEnabled[currentAccount()] = inAudience
+                            && row.optBoolean("is_enabled", false)
                             && rollout > bucket;
                     try {
                         idMap().edit().putBoolean("before_after_"
@@ -4427,6 +4473,40 @@ public final class FlashBridge {
         }
         try {
             FileLog.d("FlashBridge flushUnsentMessages account=" + account);
+            // Self-heal old red bubbles once per app version: sends
+            // red-failed by an older build sit at send_state=2,
+            // which the original unsent queue excludes forever, so
+            // BotFather/Batman bubbles stayed red after every
+            // update. Requeue them to SENDING and let the original
+            // queue retry with the same random_id (server dedups
+            // on client_msg_id, BotFather re-drives on the dedup
+            // hit, no duplicate row/reply). Once per version only:
+            // a deterministic refusal goes red again and must not
+            // retry on every network restore. The version flag
+            // commits only after the requeue actually ran.
+            int versionCode = 0;
+            try {
+                versionCode = ApplicationLoader.applicationContext
+                        .getPackageManager().getPackageInfo(
+                                ApplicationLoader.applicationContext
+                                        .getPackageName(), 0).versionCode;
+            } catch (Exception ignored) {}
+            final String healKey = "heal_red_sends_v" + versionCode
+                    + "_" + account;
+            if (versionCode > 0 && !idMapBool(healKey, false)) {
+                final int healAccount = account;
+                MessagesStorage.getInstance(
+                        UserConfig.clampAccount(healAccount))
+                        .flashRequeueFailedSends(() ->
+                                FlashSupabaseClient.withAccount(
+                                        healAccount, () -> {
+                            idMap().edit().putBoolean(healKey, true)
+                                    .commit();
+                            SendMessagesHelper.getInstance(healAccount)
+                                    .checkUnsentMessages();
+                        }));
+                return;
+            }
             SendMessagesHelper.getInstance(account).checkUnsentMessages();
         } catch (Throwable e) {
             if (e instanceof VirtualMachineError) {
@@ -4937,6 +5017,17 @@ public final class FlashBridge {
             } else if (object instanceof TLRPC.TL_auth_signIn) {
                 TLRPC.TL_auth_signIn req = (TLRPC.TL_auth_signIn) object;
                 claimPhoneVerification(req.phone_code, cb, 0);
+            } else if (object instanceof TLRPC.TL_auth_signInOld) {
+                // Old-layer sign-in (same phone/code fields): route into
+                // the same bot-verification claim instead of falling
+                // through to FLASH_UNSUPPORTED on the original screen.
+                TLRPC.TL_auth_signInOld req =
+                        (TLRPC.TL_auth_signInOld) object;
+                if (req.phone_number != null
+                        && !req.phone_number.isEmpty()) {
+                    pendingPhone[currentAccount()] = req.phone_number;
+                }
+                claimPhoneVerification(req.phone_code, cb, 0);
             } else if (object instanceof TLRPC.TL_auth_checkPassword) {
                 // Original login password screen (2SV): verify the SRP
                 // proof against the pending bot-verified phone session,
@@ -5310,7 +5401,9 @@ public final class FlashBridge {
                         (TLRPC.TL_messages_getPollResults) object;
                 pollResults(req.peer, req.msg_id, cb);
             } else if (object instanceof TLRPC.TL_messages_hidePeerSettingsBar) {
-                ok(cb, new TLRPC.TL_boolTrue());
+                // Persisted per-peer in FlashLedger (was bare boolTrue,
+                // so the bar came back on every reopen/device).
+                FlashLedger.handle(object, cb);
             } else if (object instanceof TLRPC.TL_updates_getChannelDifference) {
                 // No pts log on our server: realtime + dialog resync is
                 // the channel sync path. Answering empty/final stops the
@@ -5513,6 +5606,16 @@ public final class FlashBridge {
     // ---------- auth ----------
 
     private static void startPhoneVerification(RequestDelegate cb) {
+        startPhoneVerification(cb, 0);
+    }
+
+    /** auth.resendCode: a fresh start cancels the previous pending
+     *  session for the number server-side and re-opens the verification
+     *  bot, exactly like the first sendCode. Used by FlashLedger. */
+    static void resendPhoneVerification(String phone, RequestDelegate cb) {
+        if (phone != null && !phone.isEmpty()) {
+            pendingPhone[currentAccount()] = phone;
+        }
         startPhoneVerification(cb, 0);
     }
 

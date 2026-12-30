@@ -634,6 +634,29 @@ public class MainActivity extends Activity {
         new BottomSheet.Builder(this).setTitle(title).setItems(items, click).show();
     }
 
+    // Selection-list field (owner rule: never type a key/enum).
+    // Original OutlineTextContainerView + BottomSheet only; the
+    // field is not editable, tapping it opens the ready list and
+    // writes the chosen value, so downstream RPC code is unchanged.
+    private EditTextBoldCursor enumField(String hint, String[] values,
+                                         String[] labels, String initial) {
+        EditTextBoldCursor edit = field(hint, false);
+        edit.setText(initial);
+        edit.setFocusable(false);
+        edit.setFocusableInTouchMode(false);
+        edit.setCursorVisible(false);
+        edit.setOnClickListener(v -> {
+            String[] items = new String[values.length];
+            for (int i = 0; i < values.length; i++) {
+                items[i] = labels[i]
+                        + (values[i].equals(edit.getText().toString().trim())
+                                ? " — الحالي" : "");
+            }
+            sheet(hint, items, (d, w) -> edit.setText(values[w]));
+        });
+        return edit;
+    }
+
     // ---------- original peer rows + previews (same as main app) ----------
     private long peerId(String uuid) {
         long h = uuid == null ? 1 : (uuid.hashCode() & 0x7fffffffL);
@@ -2318,7 +2341,10 @@ public class MainActivity extends Activity {
     private void showWalletFiat() {
         screen("التقدير النقدي", true);
         info("يظهر هذا التقدير في بطاقة GRAM فقط عند ضبط عملة وسعر. اتركه مخفيًا إذا لم تحدد سعرًا رسميًا.");
-        EditTextBoldCursor currency = field("رمز العملة من 3 أحرف (مثال EGP)", false);
+        EditTextBoldCursor currency = enumField("العملة",
+                new String[]{"EGP", "USD", "EUR", "SAR", "AED"},
+                new String[]{"جنيه مصري EGP", "دولار USD", "يورو EUR",
+                        "ريال سعودي SAR", "درهم إماراتي AED"}, "EGP");
         EditTextBoldCursor rate = field("سعر GRAM الواحد بهذه العملة", false);
         row("حفظ التقدير النقدي", null, true, v -> {
             try {
@@ -2686,7 +2712,9 @@ public class MainActivity extends Activity {
         EditTextBoldCursor slug = field("المعرّف الإنجليزي (مثال: flash_cats)", false);
         EditTextBoldCursor title = field("اسم الحزمة", false);
         EditTextBoldCursor shortName = field("الاسم القصير للرابط", false);
-        EditTextBoldCursor kind = field("النوع: stickers / custom_emoji / masks", false);
+        EditTextBoldCursor kind = enumField("نوع الحزمة",
+                new String[]{"stickers", "custom_emoji", "masks"},
+                new String[]{"ملصقات", "إيموجي مخصص", "أقنعة"}, "stickers");
         EditTextBoldCursor desc = field("الوصف", false);
         EditTextBoldCursor cover = field("رابط صورة الغلاف https:// (اختياري)", false);
         Runnable refresh = () -> {
@@ -2830,7 +2858,7 @@ public class MainActivity extends Activity {
         screen("روابط الأعمال والمنشورات المقترحة", true);
         info("روابط محادثة الأعمال: إنشاء وتعديل وحذف من شاشة الأعمال الأصلية في التطبيق، والنقر يفتح المحادثة بالنص جاهزًا دون إرسال، وعدد النقرات يظهر لصاحب الرابط. المنشورات المقترحة: لا تُنشر إلا بعد موافقة الطرفين على الشروط النهائية. اضغط أي صف للتبديل أو التنقّل بين القيم.");
         select("app_config",
-                "select=key,value&key=in.(business_links,suggested_posts,latest_version_name,latest_version_code,latest_admin_version)",
+                "select=key,value&key=in.(business_links,suggested_posts)",
                 (rows, error) -> ui(() -> {
                     JSONObject links = new JSONObject();
                     JSONObject suggested = new JSONObject();
@@ -2840,7 +2868,6 @@ public class MainActivity extends Activity {
                         String k = c.optString("key");
                         if ("business_links".equals(k)) links = c.optJSONObject("value");
                         else if ("suggested_posts".equals(k)) suggested = c.optJSONObject("value");
-                        else detailRow(k, c.optString("value"), true, null);
                     }
                     final JSONObject fl = links == null ? new JSONObject() : links;
                     final JSONObject fs = suggested == null ? new JSONObject() : suggested;
@@ -4794,7 +4821,9 @@ public class MainActivity extends Activity {
         header("الموديل الذي قد يحصل عليه المستخدم عند نجاح الدمج");
         info("الوزن نسبة اختيار هذا الموديل من مجموع أوزان الموديلات المفعّلة. الخلفية ألوان ARGB بصيغة #RRGGBB وتظهر حول الهدية وحول صورة البروفايل عند ارتدائها.");
         EditTextBoldCursor name = field("اسم الموديل (مثال: Golden Mane)", false);
-        EditTextBoldCursor rarity = field("الندرة: uncommon / rare / epic / legendary", false);
+        EditTextBoldCursor rarity = enumField("الندرة",
+                new String[]{"uncommon", "rare", "epic", "legendary"},
+                new String[]{"غير شائعة", "نادرة", "ملحمية", "أسطورية"}, "rare");
         EditTextBoldCursor weight = field("الوزن % من مجموع الموديلات", false);
         weight.setInputType(InputType.TYPE_CLASS_NUMBER
                 | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -4965,9 +4994,13 @@ public class MainActivity extends Activity {
         price.setInputType(InputType.TYPE_CLASS_NUMBER);
         EditTextBoldCursor supply = field("الكمية المحدودة (فارغ = غير محدود)", false);
         supply.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditTextBoldCursor rarity = field("الندرة: common / rare / epic / legendary", false);
+        EditTextBoldCursor rarity = enumField("الندرة",
+                new String[]{"common", "rare", "epic", "legendary"},
+                new String[]{"شائعة", "نادرة", "ملحمية", "أسطورية"}, "common");
         EditTextBoldCursor animation = field("رابط الأنيميشن https:// (tgs/lottie/webm/gif)", false);
-        EditTextBoldCursor animationType = field("نوع الأنيميشن: tgs / lottie / webm / gif / png", false);
+        EditTextBoldCursor animationType = enumField("نوع الأنيميشن",
+                new String[]{"tgs", "lottie", "webm", "gif", "png"},
+                new String[]{"TGS", "Lottie", "WebM", "GIF", "PNG"}, "tgs");
         EditTextBoldCursor convert = field("نجوم التحويل عند إرجاع الهدية (فارغ = بدون)", false);
         convert.setInputType(InputType.TYPE_CLASS_NUMBER);
         EditTextBoldCursor upgrade = field("نجوم الترقية لقابلة للجمع (فارغ = غير قابلة)", false);
@@ -6836,7 +6869,9 @@ public class MainActivity extends Activity {
                 + "معرّف الهدية، ولليوزرنيم اليوزرنيم المميز. التعديل للمالك "
                 + "فقط ويُسجَّل في التدقيق.");
         EditTextBoldCursor sku = field("الرمز (مثال: stars_100)", false);
-        EditTextBoldCursor kind = field("النوع", false);
+        EditTextBoldCursor kind = enumField("نوع الخطة",
+                new String[]{"stars", "premium", "gift", "username"},
+                new String[]{"نجوم", "بريميوم", "هدية", "يوزرنيم"}, "stars");
         EditTextBoldCursor title = field("العنوان", false);
         EditTextBoldCursor amount = field("السعر بالجنيه", false);
         amount.setInputType(InputType.TYPE_CLASS_NUMBER
@@ -8119,12 +8154,27 @@ public class MainActivity extends Activity {
 
     private void showPricing() {
         screen("أسعار البريميوم والنجوم", true);
-        info("للمالك فقط. خطط البريميوم بصيغة JSON: [{\"days\":30,\"stars\":250}] وحزم النجوم: [{\"stars\":100,\"price_egp\":50}]");
+        info("للمالك فقط. اختر مجموعة جاهزة من القائمة ثم احفظ؛ لا حاجة لكتابة JSON.");
         EditTextBoldCursor premium = field("خطط البريميوم JSON", false);
         premium.setMaxLines(4);
+        row("اختر خطط بريميوم جاهزة", null, true, v -> sheet("خطط البريميوم",
+                new String[]{"شهر 250 نجمة", "شهر 250 + 3 أشهر 650 + سنة 2000",
+                        "شهر 350 + سنة 3000"},
+                (d, w) -> premium.setText(w == 0
+                        ? "[{\"days\":30,\"stars\":250}]"
+                        : w == 1 ? "[{\"days\":30,\"stars\":250},{\"days\":90,\"stars\":650},{\"days\":365,\"stars\":2000}]"
+                        : "[{\"days\":30,\"stars\":350},{\"days\":365,\"stars\":3000}]")));
         row("حفظ خطط البريميوم", null, true, v -> savePricing("premium_plans", premium));
         EditTextBoldCursor stars = field("حزم النجوم JSON", false);
         stars.setMaxLines(4);
+        row("اختر حزم نجوم جاهزة", null, true, v -> sheet("حزم النجوم",
+                new String[]{"100 نجمة / 50 جنيهًا",
+                        "100/50 + 500/225 + 1000/400",
+                        "250/125 + 1000/450 + 5000/2000"},
+                (d, w) -> stars.setText(w == 0
+                        ? "[{\"stars\":100,\"price_egp\":50}]"
+                        : w == 1 ? "[{\"stars\":100,\"price_egp\":50},{\"stars\":500,\"price_egp\":225},{\"stars\":1000,\"price_egp\":400}]"
+                        : "[{\"stars\":250,\"price_egp\":125},{\"stars\":1000,\"price_egp\":450},{\"stars\":5000,\"price_egp\":2000}]")));
         row("حفظ حزم النجوم", null, false, v -> savePricing("stars_packages", stars));
         shadow();
         select("app_config", "select=key,value&key=in.(premium_plans,stars_packages)",
@@ -8310,6 +8360,8 @@ public class MainActivity extends Activity {
         shadow();
     }
 
+    private JSONObject ratingConfig;
+
     private void showRatingConfig() {
         screen("تقييم النجوم والمستويات", true);
         info("حدود المستويات بالنقاط مفصولة بفواصل، مثال: 1,5000,12000. التغيير يسري فورًا على كل البروفايلات.");
@@ -8318,6 +8370,7 @@ public class MainActivity extends Activity {
         rpc("flash_rating_config", obj(), (rows, error) -> ui(() -> {
             JSONObject cfg = rows != null && rows.length() > 0
                     ? rows.optJSONObject(0) : null;
+            ratingConfig = cfg;
             JSONArray th = cfg == null ? null
                     : cfg.optJSONArray("thresholds");
             if (th != null) {
@@ -8347,10 +8400,17 @@ public class MainActivity extends Activity {
                     toast("أدخل حدًا واحدًا على الأقل");
                     return;
                 }
-                JSONObject cfg = obj("thresholds", th,
-                        "step_after", 14000, "direct_pct", 100,
-                        "resale_pct", 20, "paid_pct", 20,
-                        "convert_pct", 85, "refund_mult", 10);
+                // Preserve every other rating knob the server
+                // already has; only thresholds change here. The old
+                // hardcoded object silently reset step/percentages
+                // on every threshold save.
+                JSONObject cfg = ratingConfig == null
+                        ? obj("step_after", 14000, "direct_pct", 100,
+                                "resale_pct", 20, "paid_pct", 20,
+                                "convert_pct", 85, "refund_mult", 10)
+                        : ratingConfig;
+                try { cfg.put("thresholds", th); }
+                catch (Exception ignored) {}
                 rpcDone("admin_set_rating_config",
                         obj("p_config", cfg));
             } catch (Exception e) {

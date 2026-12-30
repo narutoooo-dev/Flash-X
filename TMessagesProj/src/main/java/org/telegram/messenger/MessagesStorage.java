@@ -2321,6 +2321,111 @@ public class MessagesStorage extends BaseController {
                 && ((TLRPC.TL_messageMediaWebPage) message.media).webpage == null;
     }
 
+    /**
+     * Requeue permanently failed local sends (send_state=2, mid<0)
+     * back to SENDING so getUnsentMessages retries them through the
+     * original unsent queue. The original queue only re-sends
+     * send_state=1, so a bubble red-failed by an older build (lost
+     * ack, deterministic-looking transient, pre-parking timeout)
+     * stayed red forever across updates even though the server
+     * dedups the retry on the stable random_id/client_msg_id and
+     * BotFather/@stickers re-drive on the dedup hit. Caller gates
+     * this to once per app version so a genuinely refused send
+     * (blocked/banned/forbidden) goes red again and is not retried
+     * on every network restore. Scheduled and quick-reply rows are
+     * the same class and heal with it; welcome_messages is a
+     * business greeting template, not a send bubble, and is left
+     * alone. onDone runs on the storage queue after the updates.
+     */
+    public void flashRequeueFailedSends(Runnable onDone) {
+        storageQueue.postRunnable(() -> {
+            if (database == null) {
+                FileLog.e("flashRequeueFailedSends: database is null, requeue NOT done");
+                return;
+            }
+            try {
+                String[] tables = {
+                        "messages_v2", "messages_topics",
+                        "scheduled_messages_v2", "quick_replies_messages"
+                };
+                for (String table : tables) {
+                    try {
+                        database.executeFast("UPDATE " + table
+                                + " SET send_state = 1"
+                                + " WHERE send_state = 2 AND mid < 0")
+                                .stepThis().dispose();
+                    } catch (Exception ignored) {
+                        // Table absent in this schema version.
+                    }
+                }
+                FileLog.e("flashRequeueFailedSends done");
+            } catch (Exception e) {
+                checkSQLException(e);
+            } finally {
+                if (onDone != null) {
+                    try {
+                        onDone.run();
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                }
+            }
+        });
+    }
+
+    /**
+     * One-time profile-media cache heal: TL blobs cached by older
+     * builds carry a single photo size / lone thumb and invented
+     * file sizes (1 or 10240 bytes), so the original Gifts/Posts/
+     * Archived grid cells asked for a null quality size or
+     * FileLoadOperation deleted the downloaded thumb on every load
+     * for size mismatch -- blank tiles that survived updates
+     * because the cache, not the server answer, painted first and
+     * the catalog hash never changed. Drop only the rebuildable
+     * profile-stories/shared-media/gift-catalog cache; the server
+     * rebuilds all of it on the next open. Messages, dialogs,
+     * users, chats, drafts, unsent/scheduled sends and the session
+     * are untouched. onDone runs after the deletes so the caller
+     * commits its one-time flag only once the heal happened.
+     */
+    public void flashHealProfileMediaCache(Runnable onDone) {
+        storageQueue.postRunnable(() -> {
+            if (database == null) {
+                FileLog.e("flashHealProfileMediaCache: database is null, heal NOT done");
+                return;
+            }
+            try {
+                String[] tables = {
+                        "profile_stories",
+                        "profile_stories_albums_links",
+                        "media_v4", "media_holes_v2",
+                        "media_topics", "media_holes_topics",
+                        "media_counts_v2", "media_counts_topics",
+                        "star_gifts2"
+                };
+                for (String table : tables) {
+                    try {
+                        database.executeFast("DELETE FROM " + table)
+                                .stepThis().dispose();
+                    } catch (Exception ignored) {
+                        // Table absent in this schema version.
+                    }
+                }
+                FileLog.e("flashHealProfileMediaCache done");
+            } catch (Exception e) {
+                checkSQLException(e);
+            } finally {
+                if (onDone != null) {
+                    try {
+                        onDone.run();
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                }
+            }
+        });
+    }
+
     public void flashResetMessageIdentityCache(Runnable onDone) {
         storageQueue.postRunnable(() -> {
             if (database == null) {

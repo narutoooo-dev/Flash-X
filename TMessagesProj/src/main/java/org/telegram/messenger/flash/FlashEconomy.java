@@ -806,9 +806,14 @@ public final class FlashEconomy {
                         .put("thumb_mime", "image/png")
                         .put("thumb_width", 512)
                         .put("thumb_height", 512)
+                        // 0 = unknown: the invented 10240 default
+                        // (most catalog rows have no preview_size)
+                        // made FileLoadOperation delete the real PNG
+                        // thumb on every load for size mismatch --
+                        // blank gift tiles across restarts.
                         .put("thumb_size_bytes",
-                                Math.max(1, row.optLong(
-                                        "preview_size", 10240)));
+                                Math.max(0, row.optLong(
+                                        "preview_size", 0)));
             } catch (Exception ignored) {}
         }
         TLRPC.TL_document document = FlashFiles.document(media);
@@ -915,10 +920,29 @@ public final class FlashEconomy {
             if (document.thumbs != null) {
                 for (TLRPC.PhotoSize thumb : document.thumbs) {
                     java.io.File file = loader.getPathToAttach(thumb, "png", false);
-                    if (file != null && file.exists()
-                            && thumb.size > 0
-                            && file.length() != thumb.size) {
-                        file.delete();
+                    if (file != null && file.exists()) {
+                        // Poison check by content, not exact size:
+                        // catalog preview_size is missing/stale for
+                        // most gifts, so size equality deleted the
+                        // good PNG before every paint. A real thumb
+                        // is a non-empty PNG/JPEG/WebP.
+                        boolean bad = file.length() == 0;
+                        if (!bad) {
+                            try (java.io.FileInputStream in =
+                                         new java.io.FileInputStream(file)) {
+                                byte[] magic = new byte[4];
+                                int read = in.read(magic);
+                                bad = read < 3
+                                        || !((magic[0] & 0xff) == 0x89
+                                                && magic[1] == 'P'
+                                            || (magic[0] & 0xff) == 0xff
+                                                && (magic[1] & 0xff) == 0xd8
+                                            || magic[0] == 'R'
+                                                && magic[1] == 'I'
+                                                && magic[2] == 'F');
+                            }
+                        }
+                        if (bad) file.delete();
                     }
                 }
             }
@@ -1087,6 +1111,12 @@ public final class FlashEconomy {
                             row.optString("updated_at", null))
                     + row.optLong("stars_price", 0)
                     + row.optLong("supply_minted", 0)
+                    // Artwork sizes are part of the cached TL: a
+                    // size-only correction must bust the cached
+                    // catalog instead of answering NotModified over
+                    // poisoned thumb sizes forever.
+                    + row.optLong("preview_size", 0) * 131L
+                    + row.optLong("animation_size", 0)
                     + (agg == null ? 0 : agg[0] * 31 + agg[1]);
         }
         prefetchGiftArtwork(rows, null);
@@ -4276,7 +4306,7 @@ public final class FlashEconomy {
                             content.access_hash =
                                     FlashFiles.stableId(url);
                             content.size = (int) Math.min(
-                                    Integer.MAX_VALUE, Math.max(1, size));
+                                    Integer.MAX_VALUE, Math.max(0, size));
                             content.mime_type = mime;
                             TLRPC.TL_documentAttributeAnimated animated =
                                     new TLRPC.TL_documentAttributeAnimated();
