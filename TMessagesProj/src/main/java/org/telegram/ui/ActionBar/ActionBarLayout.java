@@ -1840,6 +1840,16 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         containerViewBack.setAlpha(1.0f);
         containerViewBack.setScaleX(1.0f);
         containerViewBack.setScaleY(1.0f);
+        // Flash d141: after a transition the covered fragment (dialogs
+        // under a chat, profile over a chat after back) stayed attached
+        // in the back container and ghosted through any transparent
+        // body. The top fragment is the only visible one; detach and
+        // hide the back container (swipe-back re-attaches on demand).
+        if (!inPreviewMode && !transitionAnimationPreviewMode) {
+            containerView.setVisibility(View.VISIBLE);
+            containerViewBack.setVisibility(View.INVISIBLE);
+            containerViewBack.removeAllViews();
+        }
     }
 
     public BaseFragment getLastFragment() {

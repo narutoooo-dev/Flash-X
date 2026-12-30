@@ -886,8 +886,12 @@ public class ActionBarMenuItem extends FrameLayout {
     private boolean toggleSubMenuInOverlay() {
         final MenuOverlayHost host = getSubMenuOverlayHost();
         final SimpleActionBarMenuOverlay overlay = host != null ? getSubMenuOverlay() : null;
-        if (overlay == null || popupWindow != null && popupWindow.isShowing()) {
+        if (overlay == null) {
             return false;
+        }
+        // Flash d141: dismiss-before-show, never overlay + popup together
+        if (popupWindow != null && popupWindow.isShowing()) {
+            popupWindow.dismiss();
         }
         layoutLazyItems();
         if (!hasSubMenu() || !canOpenSubMenuOverlay()) {
@@ -937,6 +941,15 @@ public class ActionBarMenuItem extends FrameLayout {
     public void toggleSubMenu(View topView, View fromView) {
         if (topView == null && toggleSubMenuInOverlay()) {
             return;
+        }
+        // Flash d141: a popup opened over an already-open overlay menu
+        // showed two overlapping header menus; close the overlay first.
+        final SimpleActionBarMenuOverlay shownOverlay = getShownSubMenuOverlay();
+        if (shownOverlay != null && shownOverlay.isOpened()) {
+            shownOverlay.close(true);
+            if (topView == null) {
+                return;
+            }
         }
         if (popupWindow == null || !popupWindow.isShowing()) {
             layoutLazyItems();
@@ -1402,7 +1415,6 @@ public class ActionBarMenuItem extends FrameLayout {
         final SimpleActionBarMenuOverlay overlay = getShownSubMenuOverlay();
         if (overlay != null) {
             overlay.close(true);
-            return;
         }
         if (popupWindow != null) {
             popupWindow.dismiss(allowCloseAnimation);
@@ -1413,7 +1425,6 @@ public class ActionBarMenuItem extends FrameLayout {
         final SimpleActionBarMenuOverlay overlay = getShownSubMenuOverlay();
         if (overlay != null) {
             overlay.close(true);
-            return;
         }
         if (popupWindow != null && popupWindow.isShowing()) {
             popupWindow.dismiss();
@@ -2915,3 +2926,4 @@ public class ActionBarMenuItem extends FrameLayout {
         return cell;
     }
 }
+

@@ -1417,6 +1417,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return peerColorIsLight() ? 0xFF1C1C1E : Color.WHITE;
     }
 
+    /** Flash d141: over the dark profile backdrop (contentLight) the
+     *  name stayed light-theme black and unreadable; blend to white by
+     *  whichever is further along, backdrop or expanded photo. */
+    private int profileTitleColor() {
+        final int base = peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_profile_title);
+        if (peerColor != null && peerColorIsLight()) {
+            return base;
+        }
+        return ColorUtils.blendARGB(base, Color.WHITE, Math.max(currentExpandAnimatorValue, contentLight));
+    }
+
     private int peerHeaderSelectorColor() {
         return peerColorIsLight() ? 0x20000000 : 0x20ffffff;
     }
@@ -3524,7 +3535,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              * open/close transition (the previous screen shows through).
              */
             private void drawScreenBackground(Canvas canvas) {
-                final float transition = playProfileAnimation == 0 ? 1f : avatarAnimationProgress;
+                // Flash d141: a stuck avatarAnimationProgress left the
+                // whole profile translucent (dialogs ghosting through,
+                // profile ghosting over the chat after back). Once the
+                // profile is fully visible the background is opaque.
+                final float transition = playProfileAnimation == 0 || fullyVisible ? 1f : avatarAnimationProgress;
                 if (transition <= 0f) {
                     return;
                 }
@@ -4588,6 +4603,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarDrawable.setProfile(true);
 
         fragmentView.setWillNotDraw(false);
+        fragmentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
         contentView = ((NestedFrameLayout) fragmentView);
         // the pages of the media slide under the header: nothing may clip them to the list
         contentView.setClipChildren(false);
@@ -7156,7 +7172,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             showStatusButton.setBackgroundColor(ColorUtils.blendARGB(Theme.multAlpha(Theme.adaptHSV(actionBarBackgroundColor, +0.18f, -0.1f), 0.5f), 0x23ffffff, currentExpandAnimatorValue));
         }
 
-        nameTextView.setTextColor(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, currentExpandAnimatorValue) : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+        nameTextView.setTextColor(profileTitleColor());
         actionBar.setItemsColor(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, value) : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, value), false);
         actionBar.setMenuOffsetSuppressed(true);
 
@@ -10980,7 +10996,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 layoutParams.width = (int) ((AndroidUtilities.displaySize.x - dp(32)) / 1.38f);
                 nameTextView.setLayoutParams(layoutParams);
             }
-            fragmentView.setBackgroundColor(0);
+            fragmentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
             setAvatarAnimationProgress(0);
             ArrayList<Animator> animators = new ArrayList<>();
             animators.add(ObjectAnimator.ofFloat(this, "avatarAnimationProgress", 0.0f, 1.0f));
@@ -11683,6 +11699,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (!hasMedia && chatInfo != null) {
             hasMedia = chatInfo.stories_pinned_available;
+        }
+        if (!hasMedia && (userId != 0 && !UserObject.isUserSelf(getMessagesController().getUser(userId)) || chatId != 0)) {
+            // Flash d141: with no counted media the profile ended at the
+            // username row over empty gradient (no Posts/Gifts/Media
+            // sections at all). The original shared-media section has
+            // its own empty states; keep it present for other profiles.
+            hasMedia = true;
         }
         if (!hasMedia) {
             if (chatId != 0 && MessagesController.ChannelRecommendations.hasRecommendations(currentAccount, -chatId)) {
@@ -12942,7 +12965,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             verifiedCheckDrawable.setColorFilter(AndroidUtilities.getOffsetColor(color1, color2, mediaHeaderAnimationProgress, 1.0f), PorterDuff.Mode.MULTIPLY);
         }
         if (nameTextView != null) {
-            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB(peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor(ColorUtils.blendARGB(profileTitleColor(), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress));
         }
         if (autoDeletePopupWrapper != null && autoDeletePopupWrapper.textView != null) {
             autoDeletePopupWrapper.textView.invalidate();
@@ -17971,7 +17994,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         ACTIONBAR_HEADER_PROGRESS.set(actionBar, mediaHeaderAnimationProgress);
         if (mediaHeaderAnimationProgress <= 0 && currentExpandAnimatorValue > 0) {
-            nameTextView.setTextColor(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, currentExpandAnimatorValue) : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor(profileTitleColor());
             actionBar.setItemsColor(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, currentExpandAnimatorValue) : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, currentExpandAnimatorValue), false);
         }
     }
@@ -18039,6 +18062,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         keys.add(Theme.key_avatar_actionBarSelectorBlue);
     }
 }
+
 
 
 

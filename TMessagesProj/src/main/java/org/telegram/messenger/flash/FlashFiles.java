@@ -1054,6 +1054,27 @@ public final class FlashFiles {
                 Math.max(from, to));
     }
 
+    private static boolean rangeMagicOk(String path, byte[] b) {
+        if (path == null || b.length < 3) return b.length > 0;
+        String name = path.toLowerCase();
+        if (name.endsWith(".png")) {
+            return (b[0] & 0xff) == 0x89 && b[1] == 'P';
+        }
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) {
+            return ((b[0] & 0xff) == 0xff && (b[1] & 0xff) == 0xd8)
+                    || ((b[0] & 0xff) == 0x89 && b[1] == 'P')
+                    || (b[0] == 'R' && b[1] == 'I' && b[2] == 'F');
+        }
+        if (name.endsWith(".webp")) {
+            return b[0] == 'R' && b[1] == 'I' && b[2] == 'F';
+        }
+        if (name.endsWith(".tgs")) {
+            return b[0] == '{'
+                    || ((b[0] & 0xff) == 0x1f && (b[1] & 0xff) == 0x8b);
+        }
+        return true;
+    }
+
     private static void downloadRange(String bucket, String path, long offset, int limit,
                                       RequestDelegate cb) {
         if ("flashassets".equals(bucket)) {
@@ -1210,6 +1231,14 @@ public final class FlashFiles {
                                 throw new java.io.IOException(
                                         "empty range body");
                             }
+                            if (offset == 0
+                                    && !rangeMagicOk(path, bytes)) {
+                                // Error JSON / truncated head under
+                                // an image name: retry, never hand
+                                // it to FileLoader as finished.
+                                throw new java.io.IOException(
+                                        "bad range magic for " + path);
+                            }
                             last = null;
                             break;
                         } catch (Exception e) {
@@ -1274,6 +1303,7 @@ public final class FlashFiles {
         });
     }
 }
+
 
 
 

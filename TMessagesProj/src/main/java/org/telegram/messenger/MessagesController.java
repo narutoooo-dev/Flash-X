@@ -1468,9 +1468,11 @@ public class MessagesController extends BaseController implements NotificationCe
                 return 1;
             } else if (pinnedNum1 < pinnedNum2) {
                 return -1;
-            } else {
-                return 0;
             }
+            // Equal pinnedNum (server sends no pinned_order, so
+            // every pinned dialog is 0) must fall through to the
+            // date/top/id total order below, not tie at 0 and
+            // swap on every merge while scrolling.
         }
         MediaDataController mediaDataController = getMediaDataController();
         long date1 = DialogObject.getLastMessageOrDraftDate(dialog1, mediaDataController.getDraft(dialog1.id, 0));
@@ -1512,9 +1514,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 return 1;
             } else if (dialog1.pinnedNum > dialog2.pinnedNum) {
                 return -1;
-            } else {
-                return 0;
             }
+            // Equal pinnedNum (server sends no pinned_order):
+            // fall through to date/top/id total order.
         }
         MediaDataController mediaDataController = getMediaDataController();
         long date1 = DialogObject.getLastMessageOrDraftDate(dialog1, mediaDataController.getDraft(dialog1.id, 0));
@@ -10243,8 +10245,13 @@ public class MessagesController extends BaseController implements NotificationCe
             long lastSavedQuery = lastSavedServerQueryTime.get(threadMessageId, 0L);
             boolean savedStale = lastSavedQuery == 0
                     || SystemClock.elapsedRealtime() - lastSavedQuery > 60 * 1000;
-            reload = resCount == 0 || !cacheComplete
-                    || (load_type == LOAD_FROM_UNREAD && savedStale);
+            // Stale must resync on a normal open too: load_type
+            // is 0 there, so the old LOAD_FROM_UNREAD-only stale
+            // check meant a complete-but-wrong cache page (full
+            // of rows the server has since replaced/deleted, or
+            // a lone top + filler) never resynced -- skeleton /
+            // truncated Saved history forever (13.4.37).
+            reload = resCount == 0 || !cacheComplete || savedStale;
         } else {
             // Flash history-instant: same rule for chats, channels,
             // comments, topics and channel DM. Incomplete cache
@@ -10273,7 +10280,7 @@ public class MessagesController extends BaseController implements NotificationCe
             boolean stale = lastQuery == 0
                     || SystemClock.elapsedRealtime() - lastQuery > 60 * 1000;
             reload = resCount == 0 || !cacheComplete || topNewer
-                    || (load_type == LOAD_FROM_UNREAD && stale);
+                    || stale;
         }
         if (!DialogObject.isEncryptedDialog(dialogId) && isCache && reload) {
             if (mode == ChatActivity.MODE_SCHEDULED) {
@@ -10547,6 +10554,22 @@ public class MessagesController extends BaseController implements NotificationCe
             Timer.done(t3);
             Timer.finish(loaderLogger);
         });
+    }
+
+    /** A failed history page must not leave the freshness stamp
+     *  (written before the fetch) suppressing the retry: the
+     *  open chat's backoff re-enters through the cache gate,
+     *  which saw a complete page + fresh stamp and never
+     *  refetched -- blank/skeleton until re-entry after 60 s. */
+    public void clearHistoryFreshness(long dialogId, int mode,
+                                      long threadMessageId) {
+        if (mode == ChatActivity.MODE_SAVED) {
+            lastSavedServerQueryTime.remove(threadMessageId);
+        } else if (mode == ChatActivity.MODE_DEFAULT) {
+            long key = threadMessageId == 0 ? dialogId
+                    : dialogId ^ (threadMessageId * 1000003L);
+            lastServerQueryTime.remove(key);
+        }
     }
 
     public void forceNoReload(long dialogId, int mode) {

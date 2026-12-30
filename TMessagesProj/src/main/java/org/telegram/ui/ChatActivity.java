@@ -4643,6 +4643,11 @@ public class ChatActivity extends BaseFragment implements
         }
         removingFromParent = false;
         fragmentView = contentView = new ChatActivityFragmentView(context, parentLayout);
+        // Flash d141: the chat claims its own background, so a missing or
+        // transparent wallpaper drawable left the dialogs list showing
+        // through the whole body. Paint an opaque themed base under the
+        // wallpaper; the wallpaper still covers it when it loads.
+        fragmentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
 
         viewPositionWatcher = new ViewPositionWatcher(contentView);
 
@@ -23263,6 +23268,8 @@ public class ChatActivity extends BaseFragment implements
                 // is still in flight server-side).
                 loading = false;
                 loadingForward = false;
+                getMessagesController().clearHistoryFreshness(
+                        dialog_id, chatMode, threadMessageId);
                 if (!messages.isEmpty()) {
                     showProgressView(false);
                 } else {
@@ -28678,6 +28685,7 @@ public class ChatActivity extends BaseFragment implements
     public void onBecomeFullyVisible() {
         isFullyVisible = true;
         super.onBecomeFullyVisible();
+        flashEnsureChatBodyVisible();
         if (showCloseChatDialogLater) {
             showDialog(closeChatDialog);
         }
@@ -30815,6 +30823,21 @@ public class ChatActivity extends BaseFragment implements
                 getMessagesController().getTranslateController().isDialogTranslatable(getDialogId()) && !getMessagesController().getTranslateController().isTranslateDialogHidden(getDialogId()) :
                 !getMessagesController().premiumFeaturesBlocked() && preferences.getInt("dialog_show_translate_count" + did, 5) <= 0
         ) || DEBUG_TOP_PANELS;
+        if (showTranslate && !DEBUG_TOP_PANELS) {
+            // Flash d141: the bar was shown from the cached dialog
+            // language alone, over an empty/transparent body with zero
+            // messages to translate ("Show Original (Sindhi)"). Only
+            // show it when a translatable message is actually loaded.
+            boolean hasTranslatableMessage = false;
+            for (int i = 0; i < messages.size(); ++i) {
+                MessageObject mo = messages.get(i);
+                if (mo != null && !mo.isDateObject && org.telegram.messenger.TranslateController.isTranslatable(mo)) {
+                    hasTranslatableMessage = true;
+                    break;
+                }
+            }
+            showTranslate = hasTranslatableMessage;
+        }
         boolean showAddProfilePicture = UserObject.isBot(currentUser) && currentUser.bot_can_edit && currentUser.photo == null;
         boolean showBizBot = currentEncryptedChat == null && preferences.getLong("dialog_botid" + did, 0) != 0 || DEBUG_TOP_PANELS;
         boolean showBotAd = currentUser != null && currentUser.bot && messages.size() >= 2 && botSponsoredMessage != null;
@@ -45764,7 +45787,17 @@ public class ChatActivity extends BaseFragment implements
         if (contentView == null || parentThemeDelegate != null) {
             return;
         }
+        // Flash d141: never let the body stay transparent over the
+        // fragment underneath (dialogs list / profile ghosting through).
+        contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
+        if (contentView.backgroundView != null) {
+            contentView.backgroundView.setAlpha(1f);
+            if (animatorSearchResultAsListVisibility.getFloatValue() < 1) {
+                contentView.backgroundView.setVisibility(View.VISIBLE);
+            }
+        }
         if (themeDelegate.backgroundDrawable != null && contentView.getBackgroundImage() != null) {
+            contentView.invalidateBackground();
             return;
         }
         if (contentView.getBackgroundImage() == null || AndroidUtilities.isTablet()) {
@@ -45772,6 +45805,43 @@ public class ChatActivity extends BaseFragment implements
             final Drawable drawable = isCompactMode() ? contentView.getCompactBackground() : Theme.getCachedWallpaper();
             contentView.setBackgroundImage(drawable, !isCompactMode() && Theme.isWallpaperMotion());
         }
+        if (contentView.backgroundView != null) {
+            contentView.backgroundView.setAlpha(1f);
+            contentView.backgroundView.setVisibility(View.VISIBLE);
+        }
+        contentView.invalidateBackground();
+    }
+
+    private boolean flashEmptyHistoryRetryDone;
+
+    /** Flash d141: repaint the body and, if the adapter is still empty
+     *  on becoming visible (BotFather intro card only, Batman blank),
+     *  fetch history once more instead of trusting an empty cache page. */
+    private void flashEnsureChatBodyVisible() {
+        if (fragmentView != null) {
+            fragmentView.setAlpha(1f);
+            fragmentView.setVisibility(View.VISIBLE);
+            fragmentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
+        }
+        updateBackground();
+        if (chatListView != null && animatorSearchResultAsListVisibility.getFloatValue() < 1) {
+            chatListView.setVisibility(View.VISIBLE);
+        }
+        if (contentView != null) {
+            contentView.invalidate();
+        }
+        if (!flashEmptyHistoryRetryDone && fragmentView != null && chatAdapter != null && !loading && messages.isEmpty()
+                && dialog_id != 0 && currentEncryptedChat == null
+                && (chatMode == 0 || chatMode == MODE_SAVED) && getParentActivity() != null) {
+            flashEmptyHistoryRetryDone = true;
+            endReached[0] = false;
+            cacheEndReached[0] = false;
+            getMessagesController().clearHistoryFreshness(dialog_id, chatMode, threadMessageId);
+            loading = true;
+            waitingForLoad.add(lastLoadIndex);
+            getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, 0, true, 0, classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
+        }
+        updateTopPanel(false);
     }
 
     private void updateBotHelpCellClick(BotHelpCell cell) {

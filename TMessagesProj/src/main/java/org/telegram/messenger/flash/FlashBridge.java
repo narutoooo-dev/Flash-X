@@ -10190,6 +10190,8 @@ public final class FlashBridge {
                                     continue;
                                 }
                                 dialog.pinned = entry.optBoolean("is_pinned", false);
+                                dialog.pinnedNum = entry.optInt(
+                                        "pinned_order", 0);
                                 dialog.unread_mark =
                                         entry.optBoolean("is_unread_marked", false);
                                 dialog.unread_count = (int) entry.optLong("unread_count", 0);
@@ -10240,8 +10242,24 @@ public final class FlashBridge {
                                     TLRPC.TL_draftMessage draftMessage =
                                             new TLRPC.TL_draftMessage();
                                     draftMessage.message = draft;
-                                    draftMessage.date =
-                                            (int) (System.currentTimeMillis() / 1000);
+                                    // Never "now": sorting uses draft
+                                    // date, so stamping every sync
+                                    // moved draft chats to the top
+                                    // and reordered the list under
+                                    // the user's scroll on each
+                                    // dialogs refresh (glitch).
+                                    long draftAt = epochSeconds(
+                                            entry.optString(
+                                                    "draft_updated_at",
+                                                    entry.optString(
+                                                            "last_message_at",
+                                                            "")));
+                                    draftMessage.date = draftAt > 0
+                                            ? (int) draftAt
+                                            : (int) epochSeconds(
+                                                    chat.optString(
+                                                            "created_at",
+                                                            ""));
                                     dialog.draft = draftMessage;
                                     dialog.flags |= 1 << 1;
                                 }
@@ -19916,6 +19934,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

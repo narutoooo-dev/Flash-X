@@ -296,7 +296,7 @@ public final class FlashStartupHeal {
      */
     private static void purgePoisonedImageCacheOnce(
             SharedPreferences p) {
-        if (boolPref(p, "image_cache_heal_v2")) return;
+        if (boolPref(p, "image_cache_heal_v3")) return;
         Thread thread = new Thread(() -> {
             try {
                 java.io.File cache = null;
@@ -313,10 +313,11 @@ public final class FlashStartupHeal {
                                 org.telegram.messenger.FileLoader
                                         .MEDIA_DIR_STORIES);
                 java.io.File[] dirs = {cache, stories};
+                boolean clean = true;
                 for (java.io.File dir : dirs) {
                     if (dir == null || !dir.isDirectory()) continue;
                     java.io.File[] files = dir.listFiles();
-                    if (files == null) continue;
+                    if (files == null) { clean = false; continue; }
                     for (java.io.File f : files) {
                         if (!f.isFile()) continue;
                         String name = f.getName().toLowerCase();
@@ -326,16 +327,19 @@ public final class FlashStartupHeal {
                                 || name.endsWith(".webp");
                         boolean lottie = name.endsWith(".tgs");
                         if (!image && !lottie) continue;
-                        if (f.length() == 0 || !magicOk(f, name)) {
-                            try { f.delete(); }
-                            catch (Throwable ignored) {}
+                        if (f.length() == 0 || !magicOk(f, name)
+                                || !decodesOk(f, name)) {
+                            // v2 committed its pref even when a
+                            // delete failed, so the poison stayed
+                            // and the heal never ran again.
+                            if (!f.delete()) clean = false;
                         }
                     }
                 }
                 SharedPreferences hp = prefs();
-                if (hp != null) {
+                if (hp != null && clean) {
                     hp.edit().putBoolean(
-                            "image_cache_heal_v2", true).commit();
+                            "image_cache_heal_v3", true).commit();
                 }
             } catch (Throwable e) {
                 if (e instanceof VirtualMachineError) {
@@ -348,6 +352,42 @@ public final class FlashStartupHeal {
         thread.start();
     }
 
+    /** Magic bytes alone kept truncated JPEG/PNG/WebP (valid
+     *  header, cut body -- exactly what a short range read
+     *  writes). Bounds-decode must yield real dimensions and,
+     *  for JPEG/PNG, the end marker must be present. */
+    private static boolean decodesOk(java.io.File f, String name) {
+        if (name.endsWith(".tgs")) return true;
+        try {
+            android.graphics.BitmapFactory.Options bounds =
+                    new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(
+                    f.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                return false;
+            }
+            long len = f.length();
+            if (len < 4) return false;
+            try (java.io.RandomAccessFile raf =
+                         new java.io.RandomAccessFile(f, "r")) {
+                if (name.endsWith(".jpg") || name.endsWith(".jpeg")) {
+                    raf.seek(len - 2);
+                    return raf.read() == 0xff && raf.read() == 0xd9;
+                }
+                if (name.endsWith(".png")) {
+                    // IEND chunk type sits 8 bytes before EOF.
+                    raf.seek(len - 8);
+                    return raf.read() == 'I' && raf.read() == 'E'
+                            && raf.read() == 'N' && raf.read() == 'D';
+                }
+            }
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
     private static boolean magicOk(java.io.File f, String name) {
         try (java.io.FileInputStream in =
                      new java.io.FileInputStream(f)) {
@@ -358,6 +398,8 @@ public final class FlashStartupHeal {
                 // Ungzipped Lottie JSON: must start '{' and end '}'
                 // (a truncated body passed the old first-byte check
                 // and RLottie stayed blank forever).
+                if ((magic[0] & 0xff) == 0x1f
+                        && (magic[1] & 0xff) == 0x8b) return true;
                 if (magic[0] != '{') return false;
                 try (java.io.RandomAccessFile raf =
                              new java.io.RandomAccessFile(f, "r")) {
@@ -430,5 +472,6 @@ public final class FlashStartupHeal {
         }
     }
 }
+
 
 

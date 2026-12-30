@@ -1980,7 +1980,41 @@ public final class FlashSupabaseClient {
         if (code < 200 || code >= 300) {
             throw new HttpError(code, new String(out.toByteArray(), StandardCharsets.UTF_8));
         }
-        return out.toByteArray();
+        // A short read (connection dropped mid-body) used to return
+        // truncated bytes as success: FileLoader wrote them as a
+        // finished cache file and the magic-only image heal kept
+        // them forever -- blank Posts/Archived/Gifts tiles and
+        // avatars across install-over updates (2026-12-30, still
+        // on 13.4.37). Validate against the declared length so the
+        // caller's retry (downloadRange small ranges) refetches.
+        byte[] result = out.toByteArray();
+        String contentRange = conn.getHeaderField("Content-Range");
+        if (code == 206 && contentRange != null) {
+            try {
+                String spec = contentRange.trim();
+                int slash = spec.lastIndexOf('/');
+                String rangePart = slash > 0 ? spec.substring(0, slash) : spec;
+                int dash = rangePart.lastIndexOf('-');
+                int space = rangePart.lastIndexOf(' ');
+                long start = Long.parseLong(
+                        rangePart.substring(space + 1, dash).trim());
+                long end = Long.parseLong(
+                        rangePart.substring(dash + 1).trim());
+                if (end >= start && result.length != end - start + 1) {
+                    throw new java.io.IOException(
+                            "truncated range body " + result.length
+                                    + " != " + (end - start + 1));
+                }
+            } catch (NumberFormatException ignored) {}
+        } else if (!"gzip".equalsIgnoreCase(conn.getContentEncoding())) {
+            long declared = conn.getContentLength(); // minSdk 23: no getContentLengthLong
+            if (declared >= 0 && result.length != declared) {
+                throw new java.io.IOException(
+                        "truncated body " + result.length
+                                + " != " + declared);
+            }
+        }
+        return result;
     }
 
     /** PostgREST upsert insert (Prefer merge-duplicates). */
@@ -2187,6 +2221,7 @@ public final class FlashSupabaseClient {
                 "anon:" + fn, System.currentTimeMillis() + 30_000, 0);
     }
 }
+
 
 
 

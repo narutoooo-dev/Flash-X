@@ -3704,6 +3704,42 @@ public class StoriesController {
 
         private boolean saving;
 
+        private void pruneCachedStoryRows(
+                ArrayList<Integer> staleIds) {
+            final MessagesStorage storage =
+                    MessagesStorage.getInstance(currentAccount);
+            storage.getStorageQueue().postRunnable(() -> {
+                try {
+                    StringBuilder ids = new StringBuilder();
+                    for (int id : staleIds) {
+                        if (ids.length() > 0) ids.append(',');
+                        ids.append(id);
+                    }
+                    if (albumId <= 0) {
+                    storage.getDatabase().executeFast(
+                            String.format(Locale.US,
+                                    "DELETE FROM profile_stories "
+                                    + "WHERE dialog_id = %d "
+                                    + "AND type = %d "
+                                    + "AND story_id IN (%s)",
+                                    dialogId, type, ids))
+                            .stepThis().dispose();
+                    }
+                    storage.getDatabase().executeFast(
+                            String.format(Locale.US,
+                                    "DELETE FROM "
+                                    + "profile_stories_albums_links "
+                                    + "WHERE dialog_id = %d "
+                                    + "AND album_id = %d "
+                                    + "AND story_id IN (%s)",
+                                    dialogId, albumId, ids))
+                            .stepThis().dispose();
+                } catch (Throwable e) {
+                    storage.checkSQLException(e);
+                }
+            });
+        }
+
         protected void saveCache() {
             if (saving) {
                 return;
@@ -3949,13 +3985,27 @@ public class StoriesController {
                                     Math.min(totalCount, loadedObjects.size()));
                         }
                         if (done) {
+                            // Prune stale cached rows from DB too:
+                            // saveCache only REPLACEes (DELETE
+                            // commented out upstream), so
+                            // profile_stories kept every story
+                            // ever cached -- old TL blobs with a
+                            // single "x" size / dead media
+                            // repainted as blank Posts/Archived
+                            // grid on cold open, forever on error.
+                            ArrayList<Integer> staleIds =
+                                    new ArrayList<>();
                             Iterator<Integer> i = cachedObjects.iterator();
                             while (i.hasNext()) {
                                 int cachedId = i.next();
                                 if (!loadedObjects.contains(cachedId)) {
                                     i.remove();
+                                    staleIds.add(cachedId);
                                     removeObject(cachedId, false);
                                 }
+                            }
+                            if (!staleIds.isEmpty()) {
+                                pruneCachedStoryRows(staleIds);
                             }
                         }
                         fill(true);
@@ -5404,6 +5454,7 @@ public class StoriesController {
         }));
     }
 }
+
 
 
 

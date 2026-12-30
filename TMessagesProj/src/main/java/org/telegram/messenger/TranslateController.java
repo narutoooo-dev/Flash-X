@@ -1984,8 +1984,19 @@ public class TranslateController extends BaseController {
             if ("null".equals(from)) from = null;
             if ("null".equals(to)) to = null;
             if (from != null) {
-                detectedDialogLanguage.put(did, from);
-                if (!isLanguageRestricted(from)) {
+                // Flash d141: Arabic-script codes persisted by older
+                // builds are untrusted (ML Kit guessed Sindhi for
+                // Arabic dialect) and restored a "Show Original
+                // (Sindhi)" bar over chats with no visible messages.
+                // Do not restore translatable/translating state for
+                // them; actual messages re-detect (with the sd->ar
+                // correction) and re-add the dialog if truly needed.
+                final boolean untrustedArabicScript = "sd".equals(from) || "fa".equals(from)
+                    || "ur".equals(from) || "ps".equals(from) || "ku".equals(from) || "ug".equals(from);
+                if (!untrustedArabicScript) {
+                    detectedDialogLanguage.put(did, from);
+                }
+                if (!untrustedArabicScript && !isLanguageRestricted(from)) {
                     translatingDialogs.put(did, !disabled);
                     translatableDialogs.add(did);
                 }
@@ -2629,4 +2640,5 @@ public class TranslateController extends BaseController {
 //        layout.setProgress(percent);
 //    }
 }
+
 
