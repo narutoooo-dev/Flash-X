@@ -11319,6 +11319,10 @@ public final class FlashBridge {
                     .put("p_limit", limit)
                     .put("p_before_seq", offsetId > 0
                             ? (Object) offsetId : JSONObject.NULL);
+            JSONObject probeArgs = new JSONObject()
+                    .put("p_chat", chatUuid)
+                    .put("p_limit", limit)
+                    .put("p_before_seq", JSONObject.NULL);
             historyRpc("h|" + chatUuid + "|" + offsetId + "|" + limit,
                     "flash_chat_history", args, result -> {
                     if (result == null && offsetId == 0
@@ -11347,11 +11351,7 @@ public final class FlashBridge {
                         final JSONObject emptyPage = result;
                         historyRpc("h|" + chatUuid + "|0|" + limit,
                                 "flash_chat_history",
-                                new JSONObject()
-                                        .put("p_chat", chatUuid)
-                                        .put("p_limit", limit)
-                                        .put("p_before_seq",
-                                                JSONObject.NULL),
+                                probeArgs,
                                 first -> {
                             JSONArray firstMsgs = first == null ? null
                                     : first.optJSONArray("messages");
@@ -19657,6 +19657,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 
