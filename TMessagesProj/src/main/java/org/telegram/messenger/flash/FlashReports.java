@@ -46,31 +46,45 @@ final class FlashReports {
     // live check constraint; pornography/illegal_drugs/personal_details/
     // geo_irrelevant are added by v39 (fallback insert maps them to
     // "other" with the exact key prefixed to details, losing nothing).
+    // Exact current original order (Naruto screenshot 2026-12-30).
     private static final String[][] OPTIONS = {
-            {"spam", null},
-            {"scam", "Scam or fraud"},
-            {"fake", null},
-            {"violence", null},
-            {"child_safety", null},
-            {"pornography", null},
-            {"illegal_drugs", null},
-            {"personal_details", null},
-            {"copyright", "Copyright"},
-            {"other", null},
+            {"dislike", "ReportReasonDislike"},
+            {"child_safety", "ReportReasonChildAbuse"},
+            {"violence", "ReportReasonViolence"},
+            {"illegal_goods_services", "ReportReasonIllegalGoods"},
+            {"illegal_adult_content", "ReportReasonIllegalAdult"},
+            {"personal_data", "ReportReasonPersonalData"},
+            {"scam", "ReportReasonScam"},
+            {"copyright", "ReportReasonCopyright"},
+            {"spam", "ReportReasonSpam"},
+            {"other", "ReportReasonOther"},
+            {"takedown_request", "ReportReasonTakedown"},
     };
 
-    private static String optionText(String category, String literal) {
-        if (literal != null) return literal;
-        switch (category) {
-            case "spam": return LocaleController.getString(R.string.ReportChatSpam);
-            case "fake": return LocaleController.getString(R.string.ReportChatFakeAccount);
-            case "violence": return LocaleController.getString(R.string.ReportChatViolence);
-            case "child_safety": return LocaleController.getString(R.string.ReportChatChild);
-            case "pornography": return LocaleController.getString(R.string.ReportChatPornography);
-            case "illegal_drugs": return LocaleController.getString(R.string.ReportChatIllegalDrugs);
-            case "personal_details": return LocaleController.getString(R.string.ReportChatPersonalDetails);
-            default: return LocaleController.getString(R.string.ReportChatOther);
-        }
+    private static final String[][][] SUBOPTIONS = {
+        {{"just_dislike","ReportSubJustDislike"},{"offensive","ReportSubOffensive"},{"harassment","ReportSubHarassment"},{"hate","ReportSubHate"}},
+        {{"csam","ReportSubCsam"},{"minor_sexual","ReportSubMinorSexual"},{"child_exploitation","ReportSubChildExploitation"},{"child_other","ReportSubChildOther"}},
+        {{"threats","ReportSubThreats"},{"graphic","ReportSubGraphic"},{"incitement","ReportSubIncitement"},{"harassment","ReportSubHarassment"}},
+        {{"drugs","ReportSubDrugs"},{"weapons","ReportSubWeapons"},{"stolen","ReportSubStolen"},{"illegal_other","ReportSubIllegalOther"}},
+        {{"nonconsensual","ReportSubNonconsensual"},{"minor_sexual","ReportSubMinorSexual"},{"illegal_pornography","ReportSubIllegalPornography"},{"adult_other","ReportSubAdultOther"}},
+        {{"my_data","ReportSubMyData"},{"others_data","ReportSubOthersData"},{"private_media","ReportSubPrivateMedia"},{"contact_location","ReportSubContactLocation"}},
+        {{"financial_scam","ReportSubFinancialScam"},{"impersonation","ReportSubImpersonation"},{"fake_giveaway","ReportSubFakeGiveaway"},{"phishing","ReportSubPhishing"}},
+        {{"my_copyright","ReportSubMyCopyright"},{"others_copyright","ReportSubOthersCopyright"},{"trademark","ReportSubTrademark"},{"ip_other","ReportSubIpOther"}},
+        {{"unsolicited","ReportSubUnsolicited"},{"advertising","ReportSubAdvertising"},{"automated","ReportSubAutomated"},{"spam_other","ReportSubSpamOther"}},
+        {{"something_else","ReportSubSomethingElse"}},
+        {{"content_about_me","ReportSubContentAboutMe"},{"my_media","ReportSubMyMedia"},{"defamation","ReportSubDefamation"},{"takedown_other","ReportSubTakedownOther"}},
+    };
+
+    private static String text(String key) {
+        try {
+            int id = R.string.class.getField(key).getInt(null);
+            return LocaleController.getString(id);
+        } catch (Exception e) { return key; }
+    }
+
+    private static int categoryIndex(String c) {
+        for (int i = 0; i < OPTIONS.length; i++) if (OPTIONS[i][0].equals(c)) return i;
+        return -1;
     }
 
     static boolean handle(TLObject request, RequestDelegate cb) {
@@ -150,7 +164,7 @@ final class FlashReports {
         return false;
     }
 
-    /** Original two-step ReportResult protocol. */
+    /** Original server-driven ReportResult protocol: reasons -> sub-reasons -> comment. */
     private static void reportFlow(TLRPC.InputPeer peer,
                                    ArrayList<Integer> ids, byte[] option,
                                    String message, String kind,
@@ -158,47 +172,79 @@ final class FlashReports {
         String chosen = option == null || option.length == 0 ? ""
                 : new String(option, StandardCharsets.UTF_8).trim();
         if (chosen.isEmpty()) {
-            TLRPC.TL_reportResultChooseOption res =
-                    new TLRPC.TL_reportResultChooseOption();
-            res.title = LocaleController.getString(R.string.ReportChat);
-            for (String[] o : OPTIONS) {
-                TLRPC.TL_messageReportOption item =
-                        new TLRPC.TL_messageReportOption();
-                item.text = optionText(o[0], o[1]);
-                item.option = o[0].getBytes(StandardCharsets.UTF_8);
+            chooseTitle(peer, ids, kind, title -> {
+                TLRPC.TL_reportResultChooseOption res = new TLRPC.TL_reportResultChooseOption();
+                res.title = title;
+                for (String[] o : OPTIONS) {
+                    TLRPC.TL_messageReportOption item = new TLRPC.TL_messageReportOption();
+                    item.text = text(o[1]);
+                    item.option = o[0].getBytes(StandardCharsets.UTF_8);
+                    res.options.add(item);
+                }
+                FlashBridge.ok(cb, res);
+            });
+            return;
+        }
+        boolean finalStep = chosen.endsWith(":comment");
+        String path = finalStep ? chosen.substring(0, chosen.length() - 8) : chosen;
+        String[] parts = path.split(":", 2);
+        String category = parts[0];
+        String subcategory = parts.length > 1 ? parts[1] : "";
+        int idx = categoryIndex(category);
+        if (idx < 0) { category = "other"; idx = categoryIndex(category); subcategory = "something_else"; }
+        String details = message == null ? "" : message.trim();
+        if (!finalStep && subcategory.isEmpty()) {
+            TLRPC.TL_reportResultChooseOption res = new TLRPC.TL_reportResultChooseOption();
+            res.title = text(OPTIONS[idx][1]);
+            for (String[] o : SUBOPTIONS[idx]) {
+                TLRPC.TL_messageReportOption item = new TLRPC.TL_messageReportOption();
+                item.text = text(o[1]);
+                item.option = (category + ":" + o[0]).getBytes(StandardCharsets.UTF_8);
                 res.options.add(item);
             }
             FlashBridge.ok(cb, res);
             return;
         }
-        boolean finalStep = chosen.endsWith(":comment");
-        String category = finalStep
-                ? chosen.substring(0, chosen.length() - ":comment".length())
-                : chosen;
-        if (!isCategory(category)) category = "other";
-        String details = message == null ? "" : message.trim();
         if (!finalStep && details.isEmpty()) {
-            // Reason chosen, no comment yet: original optional-comment
-            // page. The ":comment" suffix marks the real submission so
-            // an empty optional comment still files the report.
-            TLRPC.TL_reportResultAddComment res =
-                    new TLRPC.TL_reportResultAddComment();
-            res.optional = true;
-            res.option = (category + ":comment")
-                    .getBytes(StandardCharsets.UTF_8);
+            TLRPC.TL_reportResultAddComment res = new TLRPC.TL_reportResultAddComment();
+            res.optional = !("other".equals(category) || "takedown_request".equals(category));
+            res.option = (category + ":" + subcategory + ":comment").getBytes(StandardCharsets.UTF_8);
             FlashBridge.ok(cb, res);
             return;
         }
-        String messageId = ids == null || ids.isEmpty() ? null
-                : FlashBridge.uuidForInt(ids.get(0));
-        // Chat/message report with no message selected is a peer report
-        // (user / group / channel / bot profile "Report" entry point).
-        String type = "story".equals(kind) ? "story"
-                : messageId != null ? "message" : "user";
-        String ref = "story".equals(kind) && messageId != null
-                ? "story:" + messageId : null;
+        String messageId = ids == null || ids.isEmpty() ? null : FlashBridge.uuidForInt(ids.get(0));
+        String type = "story".equals(kind) ? "story" : messageId != null ? "message" : "user";
+        String ref = "story".equals(kind) && messageId != null ? "story:" + messageId : null;
         submitPeer(peer, "message".equals(type) ? messageId : null, ref,
-                category, details, type, cb, false);
+                category, details, type, cb, false, subcategory);
+    }
+
+    private interface TitleCallback { void run(String title); }
+
+    private static void chooseTitle(TLRPC.InputPeer peer, ArrayList<Integer> ids,
+                                    String kind, TitleCallback done) {
+        if ("story".equals(kind)) { done.run(text("ReportWhatWrongStory")); return; }
+        if (ids != null && !ids.isEmpty()) { done.run(text("ReportWhatWrongMessage")); return; }
+        FlashBridge.peerIds(peer, (authorId, chatId, peerTl) -> {
+            if (chatId != null) {
+                FlashBridge.client().select("chats", "id=eq." + chatId + "&select=type",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            String t = rows.length() > 0 ? rows.optJSONObject(0).optString("type", "") : "";
+                            done.run(text("channel".equals(t) ? "ReportWhatWrongChannel" : "ReportWhatWrongGroup"));
+                        }
+                        @Override public void onError(int code, String msg) { done.run(text("ReportWhatWrongGroup")); }
+                    });
+            } else if (authorId != null) {
+                FlashBridge.client().select("bots", "id=eq." + authorId + "&select=id",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            done.run(text(rows.length() > 0 ? "ReportWhatWrongBot" : "ReportWhatWrongUser"));
+                        }
+                        @Override public void onError(int code, String msg) { done.run(text("ReportWhatWrongUser")); }
+                    });
+            } else done.run(text("ReportWhatWrongUser"));
+        });
     }
 
     private static void submitPeer(TLRPC.InputPeer peer, String messageId,
@@ -212,6 +258,13 @@ final class FlashReports {
                                    String ref, String category,
                                    String details, String type,
                                    RequestDelegate cb, boolean boolResult) {
+        submitPeer(peer, messageId, ref, category, details, type, cb, boolResult, "");
+    }
+    private static void submitPeer(TLRPC.InputPeer peer, String messageId,
+                                   String ref, String category,
+                                   String details, String type,
+                                   RequestDelegate cb, boolean boolResult,
+                                   String subcategory) {
         FlashBridge.peerIds(peer, (authorId, chatId, peerTl) -> {
             String targetType = type;
             if (chatId != null && ("user".equals(type)
@@ -219,7 +272,7 @@ final class FlashReports {
                 targetType = "chat";
             }
             submit(targetType, authorId, chatId, messageId, ref,
-                    category, details, cb, boolResult);
+                    category, details, cb, boolResult, subcategory);
         });
     }
 
@@ -227,6 +280,13 @@ final class FlashReports {
                                String chatId, String messageId, String ref,
                                String category, String details,
                                RequestDelegate cb, boolean boolResult) {
+        submit(targetType, authorId, chatId, messageId, ref, category, details, cb, boolResult, "");
+    }
+    private static void submit(String targetType, String authorId,
+                               String chatId, String messageId, String ref,
+                               String category, String details,
+                               RequestDelegate cb, boolean boolResult,
+                               String subcategory) {
         String me = FlashBridge.client().getUserId();
         if (me == null) {
             FlashBridge.err(cb, 401, "AUTH_KEY_UNREGISTERED");
@@ -261,12 +321,12 @@ final class FlashReports {
                                         ? "bot" : targetType;
                                 write(type, null, chatId, messageId,
                                         ref != null ? ref : botRef,
-                                        category, details, cb, boolResult);
+                                        category, details, cb, boolResult, subcategory);
                             }
                         }
                         @Override public void onError(int code, String msg) {
                             write(targetType, authorId, chatId, messageId,
-                                    ref, category, details, cb, boolResult);
+                                    ref, category, details, cb, boolResult, subcategory);
                         }
                     });
         } else {
@@ -278,11 +338,13 @@ final class FlashReports {
     private static void write(String targetType, String authorId,
                               String chatId, String messageId, String ref,
                               String category, String details,
-                              RequestDelegate cb, boolean boolResult) {
+                              RequestDelegate cb, boolean boolResult,
+                              String subcategory) {
         try {
             JSONObject args = new JSONObject()
                     .put("p_target_type", targetType)
                     .put("p_category", category)
+                    .put("p_subcategory", subcategory == null ? "" : subcategory)
                     .put("p_details", details == null ? "" : details);
             args.put("p_target_user",
                     authorId == null ? JSONObject.NULL : authorId);
@@ -291,7 +353,7 @@ final class FlashReports {
             args.put("p_target_message",
                     messageId == null ? JSONObject.NULL : messageId);
             args.put("p_target_ref", ref == null ? JSONObject.NULL : ref);
-            FlashBridge.client().rpc("submit_report", args,
+            FlashBridge.client().rpc("submit_report_v2", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             done(cb, boolResult);
@@ -305,7 +367,7 @@ final class FlashReports {
                                     || m.contains("submit_report")) {
                                 insertDirect(targetType, authorId, chatId,
                                         messageId, ref, category, details,
-                                        cb, boolResult);
+                                        cb, boolResult, subcategory);
                             } else {
                                 FlashBridge.err(cb, 500, "FLASH_ERROR");
                             }
@@ -320,7 +382,7 @@ final class FlashReports {
                                      String chatId, String messageId,
                                      String ref, String category,
                                      String details, RequestDelegate cb,
-                                     boolean boolResult) {
+                                     boolean boolResult, String subcategory) {
         try {
             // Live check constraints (pre-v39): map newer types /
             // categories onto allowed values, keeping the exact key
@@ -351,6 +413,7 @@ final class FlashReports {
                     .put("reporter_id", FlashBridge.client().getUserId())
                     .put("target_type", type)
                     .put("category", cat)
+                    .put("subcategory", subcategory == null || subcategory.isEmpty() ? JSONObject.NULL : subcategory)
                     .put("details", text)
                     .put("status", "open");
             if (authorId != null) row.put("target_user_id", authorId);
@@ -382,17 +445,16 @@ final class FlashReports {
     }
 
     private static boolean isCategory(String c) {
-        return isLiveCategory(c) || "pornography".equals(c)
-                || "illegal_drugs".equals(c)
-                || "personal_details".equals(c)
-                || "geo_irrelevant".equals(c);
+        return isLiveCategory(c) || categoryIndex(c) >= 0
+                || "pornography".equals(c) || "illegal_drugs".equals(c)
+                || "personal_details".equals(c) || "geo_irrelevant".equals(c);
     }
 
     private static boolean isLiveCategory(String c) {
-        return "spam".equals(c) || "scam".equals(c) || "fake".equals(c)
-                || "violence".equals(c) || "child_safety".equals(c)
-                || "copyright".equals(c) || "impersonation".equals(c)
-                || "other".equals(c);
+        return categoryIndex(c) >= 0 || "fake".equals(c)
+                || "impersonation".equals(c) || "pornography".equals(c)
+                || "illegal_drugs".equals(c) || "personal_details".equals(c)
+                || "geo_irrelevant".equals(c);
     }
 
     private static String categoryOf(TLRPC.ReportReason reason) {
@@ -408,3 +470,4 @@ final class FlashReports {
         return "other";
     }
 }
+

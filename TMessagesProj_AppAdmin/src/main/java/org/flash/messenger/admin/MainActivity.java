@@ -3343,7 +3343,50 @@ public class MainActivity extends Activity {
             case "personal_details": return "بيانات شخصية";
             case "copyright": return "حقوق نشر";
             case "geo_irrelevant": return "موقع غير ذي صلة";
+            case "dislike": return "لا يعجبني";
+            case "illegal_goods_services": return "سلع وخدمات غير قانونية";
+            case "illegal_adult_content": return "محتوى للبالغين غير قانوني";
+            case "personal_data": return "بيانات شخصية";
+            case "takedown_request": return "طلب إزالة";
             default: return "أخرى";
+        }
+    }
+
+    private String reportSubcategoryLabel(String c) {
+        if (c == null || c.isEmpty() || "null".equals(c)) return "—";
+        switch (c) {
+            case "just_dislike": return "لا يعجبني فحسب";
+            case "offensive": return "محتوى مسيء";
+            case "harassment": return "مضايقة أو تنمر";
+            case "hate": return "خطاب كراهية";
+            case "csam": return "مواد إساءة جنسية للأطفال";
+            case "minor_sexual": return "محتوى جنسي يخص قاصرًا";
+            case "child_exploitation": return "استغلال الأطفال";
+            case "threats": return "تهديدات بالعنف";
+            case "graphic": return "محتوى عنيف صادم";
+            case "incitement": return "تحريض على العنف";
+            case "drugs": return "مخدرات";
+            case "weapons": return "أسلحة";
+            case "stolen": return "سلع أو مستندات مسروقة";
+            case "nonconsensual": return "محتوى حميم دون موافقة";
+            case "my_data": return "بيانات المُبلِّغ الشخصية";
+            case "others_data": return "بيانات شخصية لشخص آخر";
+            case "private_media": return "صور أو مقاطع خاصة";
+            case "contact_location": return "الموقع أو بيانات الاتصال";
+            case "financial_scam": return "احتيال مالي";
+            case "impersonation": return "انتحال شخصية";
+            case "fake_giveaway": return "هدية أو استثمار وهمي";
+            case "phishing": return "تصيد أو روابط ضارة";
+            case "my_copyright": return "محتوى يملك المُبلِّغ حقوقه";
+            case "others_copyright": return "محتوى يملك آخرون حقوقه";
+            case "trademark": return "انتهاك علامة تجارية";
+            case "unsolicited": return "رسائل غير مرغوب فيها";
+            case "advertising": return "إعلان أو ترويج";
+            case "automated": return "محتوى آلي أو متكرر";
+            case "content_about_me": return "محتوى يخص المُبلِّغ";
+            case "my_media": return "صورة أو مقطع المُبلِّغ";
+            case "defamation": return "تشهير";
+            default: return c;
         }
     }
 
@@ -3428,7 +3471,7 @@ public class MainActivity extends Activity {
 
     private void loadReports(LinearLayout box, int gen, boolean silent) {
         String query = "select=id,reporter_id,target_type,target_user_id,"
-                + "target_chat_id,target_message_id,target_ref,category,"
+                + "target_chat_id,target_message_id,target_ref,category,subcategory,"
                 + "details,status,resolution,assigned_admin_id,created_at,"
                 + "updated_at,resolved_at,"
                 + "reporter:profiles!reports_reporter_id_fkey"
@@ -3530,6 +3573,7 @@ public class MainActivity extends Activity {
         detailRow("الحالة", reportStatusLabel(r.optString("status")), true, null);
         detailRow("النوع", reportTypeLabel(r.optString("target_type")), true, null);
         detailRow("التصنيف", reportCategoryLabel(r.optString("category")), true, null);
+        detailRow("السبب الفرعي", reportSubcategoryLabel(r.optString("subcategory")), true, null);
         detailRow("وقت البلاغ", reportTime(r.optString("created_at")), true, null);
         detailRow("المُبلِّغ",
                 peerLabel(r.optJSONObject("reporter"), "display_name"), true, null);
@@ -8892,6 +8936,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 

@@ -12220,7 +12220,64 @@
     <string name="LiquidGlassSubtitle">Glass navigation, headers, composer, sheets and menus</string>
     <string name="LiquidGlassPreview">Liquid Glass</string>
     <string name="LiquidGlassInfo">Intensity %1$d%%. Applies to navigation, headers, composer, sheets and menus. Off restores the original appearance.</string>
+    <string name="ReportWhatWrongUser">What is wrong with this user?</string>
+    <string name="ReportWhatWrongBot">What is wrong with this bot?</string>
+    <string name="ReportWhatWrongGroup">What is wrong with this group?</string>
+    <string name="ReportWhatWrongChannel">What is wrong with this channel?</string>
+    <string name="ReportWhatWrongMessage">What is wrong with this message?</string>
+    <string name="ReportWhatWrongStory">What is wrong with this story?</string>
+    <string name="ReportReasonDislike">I don\'t like it</string>
+    <string name="ReportReasonChildAbuse">Child abuse</string>
+    <string name="ReportReasonViolence">Violence</string>
+    <string name="ReportReasonIllegalGoods">Illegal goods and services</string>
+    <string name="ReportReasonIllegalAdult">Illegal adult content</string>
+    <string name="ReportReasonPersonalData">Personal data</string>
+    <string name="ReportReasonScam">Scam or fraud</string>
+    <string name="ReportReasonCopyright">Copyright</string>
+    <string name="ReportReasonSpam">Spam</string>
+    <string name="ReportReasonOther">Other</string>
+    <string name="ReportReasonTakedown">It\'s not illegal, but must be taken down</string>
+    <string name="ReportSubJustDislike">I just don\'t like it</string>
+    <string name="ReportSubOffensive">Offensive content</string>
+    <string name="ReportSubHarassment">Harassment or bullying</string>
+    <string name="ReportSubHate">Hate speech</string>
+    <string name="ReportSubCsam">Child sexual abuse material</string>
+    <string name="ReportSubMinorSexual">Sexual content involving a minor</string>
+    <string name="ReportSubChildExploitation">Child exploitation</string>
+    <string name="ReportSubChildOther">Other child safety concern</string>
+    <string name="ReportSubThreats">Threats of violence</string>
+    <string name="ReportSubGraphic">Graphic violent content</string>
+    <string name="ReportSubIncitement">Incitement to violence</string>
+    <string name="ReportSubDrugs">Drugs</string>
+    <string name="ReportSubWeapons">Weapons</string>
+    <string name="ReportSubStolen">Stolen goods or documents</string>
+    <string name="ReportSubIllegalOther">Other illegal goods or services</string>
+    <string name="ReportSubNonconsensual">Non-consensual intimate content</string>
+    <string name="ReportSubIllegalPornography">Illegal pornography</string>
+    <string name="ReportSubAdultOther">Other illegal adult content</string>
+    <string name="ReportSubMyData">My personal data</string>
+    <string name="ReportSubOthersData">Someone else\'s personal data</string>
+    <string name="ReportSubPrivateMedia">Private photos or videos</string>
+    <string name="ReportSubContactLocation">Location or contact details</string>
+    <string name="ReportSubFinancialScam">Financial scam</string>
+    <string name="ReportSubImpersonation">Impersonation</string>
+    <string name="ReportSubFakeGiveaway">Fake giveaway or investment</string>
+    <string name="ReportSubPhishing">Phishing or malicious links</string>
+    <string name="ReportSubMyCopyright">My copyrighted content</string>
+    <string name="ReportSubOthersCopyright">Someone else\'s copyrighted content</string>
+    <string name="ReportSubTrademark">Trademark violation</string>
+    <string name="ReportSubIpOther">Other intellectual property issue</string>
+    <string name="ReportSubUnsolicited">Unsolicited messages</string>
+    <string name="ReportSubAdvertising">Advertising or promotion</string>
+    <string name="ReportSubAutomated">Automated or repetitive content</string>
+    <string name="ReportSubSpamOther">Other spam</string>
+    <string name="ReportSubSomethingElse">Something else</string>
+    <string name="ReportSubContentAboutMe">Content about me</string>
+    <string name="ReportSubMyMedia">My photo or video</string>
+    <string name="ReportSubDefamation">Defamation</string>
+    <string name="ReportSubTakedownOther">Other takedown request</string>
 </resources>
+
 
 
 

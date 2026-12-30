@@ -1356,7 +1356,64 @@
     <string name="LiquidGlassInfo">الشدة %1$d%%. تنطبق على التنقل والعناوين وحقل الكتابة والأوراق والقوائم. الإيقاف يعيد المظهر الأصلي.</string>
     <string name="PremiumPreviewLongPosts">محرّر المنشورات الطويلة</string>
     <string name="PremiumPreviewLongPostsDescription">اكتب منشورات تصل إلى 32,768 حرفًا مع عناوين وجداول وقوائم وصور داخل النص. ويمكن للجميع قراءتها.</string>
+    <string name="ReportWhatWrongUser">ما المشكلة في هذا المستخدم؟</string>
+    <string name="ReportWhatWrongBot">ما المشكلة في هذا البوت؟</string>
+    <string name="ReportWhatWrongGroup">ما المشكلة في هذه المجموعة؟</string>
+    <string name="ReportWhatWrongChannel">ما المشكلة في هذه القناة؟</string>
+    <string name="ReportWhatWrongMessage">ما المشكلة في هذه الرسالة؟</string>
+    <string name="ReportWhatWrongStory">ما المشكلة في هذه القصة؟</string>
+    <string name="ReportReasonDislike">لا يعجبني</string>
+    <string name="ReportReasonChildAbuse">إساءة إلى الأطفال</string>
+    <string name="ReportReasonViolence">عنف</string>
+    <string name="ReportReasonIllegalGoods">سلع وخدمات غير قانونية</string>
+    <string name="ReportReasonIllegalAdult">محتوى للبالغين غير قانوني</string>
+    <string name="ReportReasonPersonalData">بيانات شخصية</string>
+    <string name="ReportReasonScam">احتيال أو نصب</string>
+    <string name="ReportReasonCopyright">حقوق النشر</string>
+    <string name="ReportReasonSpam">رسائل مزعجة</string>
+    <string name="ReportReasonOther">أخرى</string>
+    <string name="ReportReasonTakedown">ليس غير قانوني، لكن يجب إزالته</string>
+    <string name="ReportSubJustDislike">لا يعجبني فحسب</string>
+    <string name="ReportSubOffensive">محتوى مسيء</string>
+    <string name="ReportSubHarassment">مضايقة أو تنمر</string>
+    <string name="ReportSubHate">خطاب كراهية</string>
+    <string name="ReportSubCsam">مواد إساءة جنسية للأطفال</string>
+    <string name="ReportSubMinorSexual">محتوى جنسي يخص قاصرًا</string>
+    <string name="ReportSubChildExploitation">استغلال الأطفال</string>
+    <string name="ReportSubChildOther">مخاوف أخرى تتعلق بسلامة الأطفال</string>
+    <string name="ReportSubThreats">تهديدات بالعنف</string>
+    <string name="ReportSubGraphic">محتوى عنيف صادم</string>
+    <string name="ReportSubIncitement">تحريض على العنف</string>
+    <string name="ReportSubDrugs">مخدرات</string>
+    <string name="ReportSubWeapons">أسلحة</string>
+    <string name="ReportSubStolen">سلع أو مستندات مسروقة</string>
+    <string name="ReportSubIllegalOther">سلع أو خدمات غير قانونية أخرى</string>
+    <string name="ReportSubNonconsensual">محتوى حميم دون موافقة</string>
+    <string name="ReportSubIllegalPornography">مواد إباحية غير قانونية</string>
+    <string name="ReportSubAdultOther">محتوى آخر للبالغين غير قانوني</string>
+    <string name="ReportSubMyData">بياناتي الشخصية</string>
+    <string name="ReportSubOthersData">بيانات شخصية لشخص آخر</string>
+    <string name="ReportSubPrivateMedia">صور أو مقاطع خاصة</string>
+    <string name="ReportSubContactLocation">الموقع أو بيانات الاتصال</string>
+    <string name="ReportSubFinancialScam">احتيال مالي</string>
+    <string name="ReportSubImpersonation">انتحال شخصية</string>
+    <string name="ReportSubFakeGiveaway">هدية أو استثمار وهمي</string>
+    <string name="ReportSubPhishing">تصيد أو روابط ضارة</string>
+    <string name="ReportSubMyCopyright">محتوى أملك حقوق نشره</string>
+    <string name="ReportSubOthersCopyright">محتوى يملك آخرون حقوق نشره</string>
+    <string name="ReportSubTrademark">انتهاك علامة تجارية</string>
+    <string name="ReportSubIpOther">مشكلة أخرى في الملكية الفكرية</string>
+    <string name="ReportSubUnsolicited">رسائل غير مرغوب فيها</string>
+    <string name="ReportSubAdvertising">إعلان أو ترويج</string>
+    <string name="ReportSubAutomated">محتوى آلي أو متكرر</string>
+    <string name="ReportSubSpamOther">رسائل مزعجة أخرى</string>
+    <string name="ReportSubSomethingElse">شيء آخر</string>
+    <string name="ReportSubContentAboutMe">محتوى يخصني</string>
+    <string name="ReportSubMyMedia">صورتي أو مقطعي</string>
+    <string name="ReportSubDefamation">تشهير</string>
+    <string name="ReportSubTakedownOther">طلب إزالة آخر</string>
 </resources>
+
 
 
 
