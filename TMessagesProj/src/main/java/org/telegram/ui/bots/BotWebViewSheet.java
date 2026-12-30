@@ -395,8 +395,11 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
             tab.webView.onResume();
             webViewContainer.replaceWebView(currentAccount, tab.webView, tab.proxy, tab.trustedOrigin, tab.sameOrigin);
             webViewContainer.setState(tab.ready || tab.webView.isPageLoaded(), tab.lastUrl);
+            // Flash X: a minimized WebView is detached, so it misses
+            // didSetNewTheme; always re-send the original theme_changed
+            // event on restore, not only on a dark/light flip.
+            webViewContainer.notifyThemeChanged();
             if (Theme.isCurrentThemeDark() != tab.themeIsDark) {
-                webViewContainer.notifyThemeChanged();
 //                if (webViewContainer.getWebView() != null) {
 //                    webViewContainer.getWebView().animate().cancel();
 //                    webViewContainer.getWebView().animate().alpha(0).start();
@@ -1661,8 +1664,10 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
                 case TYPE_WEB_VIEW_BOT_APP: {
                     TLRPC.TL_messages_requestAppWebView req = new TLRPC.TL_messages_requestAppWebView();
                     TLRPC.TL_inputBotAppID botApp = new TLRPC.TL_inputBotAppID();
-                    botApp.id = props.app.id;
-                    botApp.access_hash = props.app.access_hash;
+                    // props.app is null for a tab restored after a
+                    // process restart; appId/appAccessHash carry it.
+                    botApp.id = props.app != null ? props.app.id : props.appId;
+                    botApp.access_hash = props.app != null ? props.app.access_hash : props.appAccessHash;
 
                     req.app = botApp;
                     req.write_allowed = props.allowWrite;
@@ -1744,7 +1749,9 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
                     break;
                 }
                 case TYPE_FAKE_WEB_VIEW: {
-                    if (!fromTab) {
+                    // fromTab with a live WebView keeps its page; fromTab
+                    // restored after a process restart has none, so load.
+                    if (!fromTab || webViewContainer.getWebView() == null) {
                         webViewContainer.loadUrl(currentAccount, props.buttonUrl, false);
                     }
                     break;

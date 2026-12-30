@@ -23,6 +23,11 @@ public class WebViewRequestProps {
     public long monoforumTopicId;
     public boolean silent;
     public TLRPC.BotApp app;
+    // Flash X: id/access_hash kept separately so a minimized mini app
+    // restored after a process restart (no live BotApp object) can
+    // re-request its WebView exactly like the original TYPE_WEB_VIEW_BOT_APP.
+    public long appId;
+    public long appAccessHash;
     public boolean allowWrite;
     public String startParam;
     public TLRPC.User botUser;
@@ -63,6 +68,10 @@ public class WebViewRequestProps {
         p.monoforumTopicId = monoforumTopicId;
         p.silent = silent;
         p.app = app;
+        if (app != null) {
+            p.appId = app.id;
+            p.appAccessHash = app.access_hash;
+        }
         p.allowWrite = allowWrite;
         p.startParam = startParam;
         p.botUser = botUser;
@@ -99,7 +108,7 @@ public class WebViewRequestProps {
             type == p.type &&
             replyToMsgId == p.replyToMsgId &&
             silent == p.silent &&
-            (app == null ? 0 : app.id) == (p.app == null ? 0 : p.app.id) &&
+            (app == null ? appId : app.id) == (p.app == null ? p.appId : p.app.id) &&
             allowWrite == p.allowWrite &&
             TextUtils.equals(startParam, p.startParam) &&
             (botUser == null ? 0 : botUser.id) == (p.botUser == null ? 0 : p.botUser.id) &&

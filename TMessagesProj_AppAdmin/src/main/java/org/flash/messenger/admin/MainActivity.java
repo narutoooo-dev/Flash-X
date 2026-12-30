@@ -538,6 +538,20 @@ public class MainActivity extends Activity {
             {"bot_not_found_or_not_owner", "لم يُعثر على البوت أو أنه ليس بوتك."},
             {"username_must_end_bot", "يوزرنيم البوت يجب أن ينتهي بـ bot وأن يكون من 5 إلى 32 حرفًا."},
             {"bot_limit", "وصلت إلى حد عدد البوتات المسموح به."},
+            {"miniapp_disabled", "التطبيقات المصغّرة متوقفة حاليًا من الإدارة."},
+            {"miniapp_not_found", "التطبيق المصغّر غير موجود."},
+            {"miniapp_pending_approval", "التطبيق المصغّر بانتظار اعتماد الإدارة."},
+            {"miniapp_rollout_excluded", "التطبيق المصغّر لم يصل إلى هذا المستخدم بعد ضمن نسبة الطرح."},
+            {"miniapp_rollout_invalid", "اختر نسبة من القائمة الجاهزة فقط."},
+            {"miniapp_approval_invalid", "اختر حالة اعتماد من القائمة الجاهزة فقط."},
+            {"miniapp_minimized_limit", "وصل المستخدم إلى حد التطبيقات المصغّرة المحفوظة."},
+            {"miniapp_url_invalid", "رابط التطبيق المصغّر يجب أن يبدأ بـ https://."},
+            {"invoice_not_found", "الفاتورة غير موجودة."},
+            {"invoice_not_payable", "الفاتورة غير قابلة للدفع الآن."},
+            {"invoice_expired", "انتهت صلاحية الفاتورة."},
+            {"insufficient_stars", "رصيد النجوم غير كافٍ."},
+            {"insufficient_gram", "رصيد GRAM غير كافٍ."},
+            {"wallet_frozen", "المحفظة مجمّدة ولا يمكن الدفع منها."},
             {"account_banned", "هذا الحساب محظور."},
             {"auth_required", "انتهت الجلسة، سجّل الدخول من جديد."},
             {"not authenticated", "انتهت الجلسة، سجّل الدخول من جديد."},
@@ -3914,6 +3928,12 @@ public class MainActivity extends Activity {
 
     private void showBots() {
         screen("البوتات", true);
+        header("التطبيقات المصغّرة");
+        row("نسبة طرح التطبيقات المصغّرة لكل المستخدمين", null, true,
+                v -> miniAppGlobalRollout());
+        row("حد التطبيقات المصغّرة المحفوظة لكل مستخدم", null, false,
+                v -> showLimits());
+        shadow();
         header("البوتات — كما تظهر في التطبيق");
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -3999,12 +4019,283 @@ public class MainActivity extends Activity {
         row("حالة تجميد البوت والعدّاد", null, true,
                 v -> freezeStatus("bot", b.optString("id"),
                         b.optString("display_name", "")));
+        row("التطبيقات المصغّرة وزر القائمة", null, true,
+                v -> showBotMiniApps(b));
         TextSettingsCell revoke = row("إلغاء توكن البوت فورًا", null, false,
                 v -> confirmPreview("إلغاء التوكن", botPreview(b), null,
                         "إلغاء التوكن فورًا", true,
                         () -> rpcDone("admin_revoke_bot_token",
                                 obj("p_bot", b.optString("id")))));
         revoke.setTextColor(Theme.getColor(Theme.key_text_RedRegular));
+        shadow();
+    }
+
+
+    // ---------- mini apps: Admin allow/approve/close/rollout ----------
+    // Ready lists only: the Admin never types a limit key, a percent
+    // or a status; every choice below is a selection row and the
+    // server RPCs re-validate against the same lists.
+    private static final int[] MINIAPP_ROLLOUT_READY =
+            {0, 1, 5, 10, 25, 50, 100};
+    private static final long[] MINIAPP_MINIMIZED_READY =
+            {0, 1, 2, 3, 5, 8, 10, 15, 20};
+
+    private String miniAppApprovalLabel(String status) {
+        if ("approved".equals(status)) return "معتمد";
+        if ("pending".equals(status)) return "بانتظار الاعتماد";
+        if ("closed".equals(status)) return "مغلق من الإدارة";
+        return status == null ? "" : status;
+    }
+
+    private void miniAppGlobalRollout() {
+        screen("نسبة طرح التطبيقات المصغّرة", true);
+        info("اختر نسبة المستخدمين الذين تصلهم التطبيقات المصغّرة. الاختيار من القائمة الجاهزة فقط، ويصل للتطبيقات لحظيًا عبر Realtime، ويفرضه الخادم عند كل تشغيل فلا يكفي تعديل التطبيق لتجاوزه. النسبة 0 توقف التطبيقات المصغّرة عن الجميع، و100 تفتحها للجميع.");
+        header("اختر النسبة");
+        for (int percent : MINIAPP_ROLLOUT_READY) {
+            final int chosen = percent;
+            row(chosen + "٪ من المستخدمين", null, true, v ->
+                    confirmSummary("نسبة طرح التطبيقات المصغّرة",
+                            new String[]{"النسبة", "الأثر"},
+                            new String[]{chosen + "٪",
+                                    chosen == 0
+                                            ? "تتوقف التطبيقات المصغّرة عن الجميع فورًا"
+                                            : chosen == 100
+                                            ? "تصل التطبيقات المصغّرة إلى كل المستخدمين"
+                                            : "تصل إلى نسبة ثابتة من المستخدمين دون تبديل عند إعادة التشغيل"},
+                            "تطبيق النسبة", chosen == 0, () ->
+                                    rpc("admin_set_miniapp_rollout",
+                                            obj("p_percent", chosen,
+                                                    "p_enabled", true),
+                                            (rows, error) -> ui(() -> {
+                                                toast(error == null
+                                                        ? "تم تطبيق النسبة ووصلت لحظيًا"
+                                                        : friendlyError(error));
+                                                if (error == null) showBots();
+                                            }))));
+        }
+        shadow();
+    }
+
+    private void editMiniAppMinimizedLimit(JSONObject l) {
+        screen("الحد الأقصى للتطبيقات المصغّرة المحفوظة", true);
+        info("أكبر عدد من التطبيقات المصغّرة المصغّرة يحتفظ به الخادم لكل مستخدم ليستعيدها بعد إعادة تشغيل التطبيق. الاختيار من القائمة الجاهزة فقط دون كتابة أي رقم أو مفتاح. القيمة 0 تعني إيقاف التصغير تمامًا، و«غير محدود» تلغي الحد. يفرض الخادم الحد عند كل حفظ، ويصل التعديل للتطبيقات لحظيًا عبر Realtime. التعديل للمالك فقط ويُسجَّل في سجل التدقيق.");
+        final long[] chosen = {
+                l.isNull("free_value") ? -1 : l.optLong("free_value"),
+                l.isNull("premium_value") ? -1 : l.optLong("premium_value")};
+        header("الحد للمستخدم العادي");
+        for (long value : MINIAPP_MINIMIZED_READY) {
+            final long v0 = value;
+            row(v0 == 0 ? "0 — إيقاف التصغير" : String.valueOf(v0),
+                    chosen[0] == v0 ? "المختار حاليًا" : null, true,
+                    v -> { chosen[0] = v0; editMiniAppMinimizedLimit(
+                            miniAppLimitJson(chosen)); });
+        }
+        row("غير محدود", chosen[0] < 0 ? "المختار حاليًا" : null, false,
+                v -> { chosen[0] = -1; editMiniAppMinimizedLimit(
+                        miniAppLimitJson(chosen)); });
+        shadow();
+        header("الحد لمستخدم بريميوم");
+        for (long value : MINIAPP_MINIMIZED_READY) {
+            final long v1 = value;
+            row(v1 == 0 ? "0 — إيقاف التصغير" : String.valueOf(v1),
+                    chosen[1] == v1 ? "المختار حاليًا" : null, true,
+                    v -> { chosen[1] = v1; editMiniAppMinimizedLimit(
+                            miniAppLimitJson(chosen)); });
+        }
+        row("غير محدود", chosen[1] < 0 ? "المختار حاليًا" : null, false,
+                v -> { chosen[1] = -1; editMiniAppMinimizedLimit(
+                        miniAppLimitJson(chosen)); });
+        shadow();
+        row("حفظ الحد", null, false, v -> confirmSummary("حفظ الحد",
+                new String[]{"الحد", "العادي", "بريميوم"},
+                new String[]{"التطبيقات المصغّرة المحفوظة",
+                        chosen[0] < 0 ? "غير محدود" : String.valueOf(chosen[0]),
+                        chosen[1] < 0 ? "غير محدود" : String.valueOf(chosen[1])},
+                "حفظ الحد", false, () -> {
+                    try {
+                        JSONObject args = obj("p_key", "miniapp_minimized_max");
+                        args.put("p_free", chosen[0] < 0
+                                ? JSONObject.NULL : chosen[0]);
+                        args.put("p_premium", chosen[1] < 0
+                                ? JSONObject.NULL : chosen[1]);
+                        rpc("admin_set_limit", args, (rows, error) ->
+                                ui(() -> {
+                                    toast(error == null
+                                            ? "تم حفظ الحد ووصل لحظيًا"
+                                            : friendlyError(error));
+                                    if (error == null) showLimits();
+                                }));
+                    } catch (Exception e) { toast("تعذّر الحفظ"); }
+                }));
+        shadow();
+    }
+
+    private JSONObject miniAppLimitJson(long[] chosen) {
+        try {
+            JSONObject l = new JSONObject();
+            l.put("key", "miniapp_minimized_max");
+            l.put("free_value", chosen[0] < 0
+                    ? JSONObject.NULL : chosen[0]);
+            l.put("premium_value", chosen[1] < 0
+                    ? JSONObject.NULL : chosen[1]);
+            return l;
+        } catch (Exception e) { return new JSONObject(); }
+    }
+
+    private void showBotMiniApps(JSONObject bot) {
+        screen("التطبيقات المصغّرة", true);
+        info("جارٍ التحميل…");
+        rpc("admin_miniapp_overview", new JSONObject(), (rows, error) ->
+                ui(() -> {
+                    JSONObject root = rows != null && rows.length() > 0
+                            ? rows.optJSONObject(0) : null;
+                    screen("التطبيقات المصغّرة — @"
+                            + bot.optString("username"), true);
+                    if (root == null) {
+                        info(friendlyError(error));
+                        shadow();
+                        return;
+                    }
+                    JSONObject found = null;
+                    org.json.JSONArray bots = root.optJSONArray("bots");
+                    if (bots != null) for (int i = 0; i < bots.length(); i++) {
+                        JSONObject b = bots.optJSONObject(i);
+                        if (b != null && bot.optString("id")
+                                .equals(b.optString("id"))) found = b;
+                    }
+                    if (found == null) {
+                        info("لا توجد بيانات لهذا البوت.");
+                        shadow();
+                        return;
+                    }
+                    final JSONObject botRow = found;
+                    JSONObject menu = botRow.optJSONObject("menu_button");
+                    header("زر قائمة البوت");
+                    info(menu == null ? "الزر الافتراضي"
+                            : "النوع: " + menu.optString("type", "default")
+                            + ("web_app".equals(menu.optString("type"))
+                                    ? "\nالنص: " + menu.optString("text")
+                                            + "\nالرابط: " + (menu
+                                                    .optJSONObject("web_app") == null
+                                                    ? "" : menu.optJSONObject("web_app")
+                                                            .optString("url"))
+                                    : ""));
+                    info("جلسات مصغّرة محفوظة الآن: "
+                            + botRow.optLong("minimized_sessions", 0));
+                    header("تطبيقات البوت المصغّرة");
+                    org.json.JSONArray apps = botRow.optJSONArray("apps");
+                    if (apps == null || apps.length() == 0) {
+                        info("لا توجد تطبيقات مصغّرة لهذا البوت بعد. ينشئها مالك البوت من BotFather بأمر /newapp، ويضبط زر القائمة بأمر /setmenubutton.");
+                    } else {
+                        for (int i = 0; i < apps.length(); i++) {
+                            JSONObject a = apps.optJSONObject(i);
+                            if (a == null) continue;
+                            final JSONObject app = a;
+                            row(app.optString("title", app.optString("short_name"))
+                                            + (app.optBoolean("is_main")
+                                                    ? " — التطبيق الرئيسي" : ""),
+                                    miniAppApprovalLabel(app.optString(
+                                            "approval_status", "approved"))
+                                            + " • طرح "
+                                            + app.optInt("rollout_percent", 100)
+                                            + "٪"
+                                            + (app.optBoolean("is_enabled", true)
+                                                    ? "" : " • متوقف"),
+                                    i < apps.length() - 1,
+                                    v -> miniAppDetail(bot, app));
+                        }
+                    }
+                    shadow();
+                }));
+    }
+
+    private void miniAppDetail(JSONObject bot, JSONObject app) {
+        screen(app.optString("title", "تطبيق مصغّر"), true);
+        info("الاسم القصير: " + app.optString("short_name")
+                + "\nالرابط: " + app.optString("url")
+                + "\nحالة الاعتماد: " + miniAppApprovalLabel(
+                        app.optString("approval_status", "approved"))
+                + "\nنسبة الطرح: " + app.optInt("rollout_percent", 100) + "٪"
+                + "\nالتشغيل: " + (app.optBoolean("is_enabled", true)
+                        ? "مفعّل" : "متوقف"));
+        header("الاعتماد والإغلاق");
+        String[] statuses = {"approved", "pending", "closed"};
+        String[] labels = {"اعتماد التطبيق والسماح بتشغيله",
+                "إعادته إلى انتظار الاعتماد",
+                "إغلاق التطبيق ومنع تشغيله فورًا"};
+        for (int i = 0; i < statuses.length; i++) {
+            final String status = statuses[i];
+            final String label = labels[i];
+            row(label, status.equals(app.optString(
+                    "approval_status", "approved")) ? "الحالة الحالية" : null,
+                    true, v -> confirmSummary(label,
+                            new String[]{"التطبيق", "الحالة الجديدة"},
+                            new String[]{app.optString("title"),
+                                    miniAppApprovalLabel(status)},
+                            label, "closed".equals(status), () ->
+                                    rpc("admin_set_bot_app_approval",
+                                            obj("p_app", app.optString("id"),
+                                                    "p_status", status),
+                                            (rows, error) -> ui(() -> {
+                                                toast(error == null
+                                                        ? "تم التنفيذ على السيرفر"
+                                                        : friendlyError(error));
+                                                if (error == null) {
+                                                    showBotMiniApps(bot);
+                                                }
+                                            }))));
+        }
+        boolean enabled = app.optBoolean("is_enabled", true);
+        row(enabled ? "إيقاف تشغيل التطبيق" : "تفعيل تشغيل التطبيق",
+                null, false, v -> rpc("admin_set_bot_app_enabled",
+                        obj("p_app", app.optString("id"),
+                                "p_enabled", !enabled),
+                        (rows, error) -> ui(() -> {
+                            toast(error == null
+                                    ? "تم التنفيذ على السيرفر"
+                                    : friendlyError(error));
+                            if (error == null) showBotMiniApps(bot);
+                        })));
+        shadow();
+        boolean isMain = app.optBoolean("is_main", false);
+        row(isMain ? "إلغاء تعيينه تطبيقًا رئيسيًا"
+                        : "تعيينه التطبيق الرئيسي للبوت",
+                isMain ? "يظهر الآن في ملف البوت بزر فتح التطبيق"
+                        : "سيظهر في ملف البوت بزر فتح التطبيق",
+                false, v -> rpc("admin_set_bot_app_main",
+                        obj("p_app", app.optString("id"),
+                                "p_is_main", !isMain),
+                        (rows, error) -> ui(() -> {
+                            toast(error == null
+                                    ? "تم التنفيذ على السيرفر"
+                                    : friendlyError(error));
+                            if (error == null) showBotMiniApps(bot);
+                        })));
+        header("نسبة طرح هذا التطبيق");
+        info("اختر من القائمة الجاهزة فقط. يفرض الخادم النسبة عند كل تشغيل، والمستخدم نفسه لا يتبدّل بين داخل النسبة وخارجها عند إعادة تشغيل التطبيق.");
+        for (int percent : MINIAPP_ROLLOUT_READY) {
+            final int chosen = percent;
+            row(chosen + "٪ من المستخدمين",
+                    app.optInt("rollout_percent", 100) == chosen
+                            ? "المختار حاليًا" : null, true, v ->
+                            confirmSummary("نسبة طرح التطبيق",
+                                    new String[]{"التطبيق", "النسبة"},
+                                    new String[]{app.optString("title"),
+                                            chosen + "٪"},
+                                    "تطبيق النسبة", chosen == 0, () ->
+                                            rpc("admin_set_bot_app_rollout",
+                                                    obj("p_app",
+                                                            app.optString("id"),
+                                                            "p_percent", chosen),
+                                                    (rows, error) -> ui(() -> {
+                                                        toast(error == null
+                                                                ? "تم تطبيق النسبة"
+                                                                : friendlyError(error));
+                                                        if (error == null) {
+                                                            showBotMiniApps(bot);
+                                                        }
+                                                    }))));
+        }
         shadow();
     }
 
@@ -6274,6 +6565,9 @@ public class MainActivity extends Activity {
         if ("topics_min_members".equals(key)) {
             return "الحد الأدنى لأعضاء المجموعة لتفعيل المواضيع";
         }
+        if ("miniapp_minimized_max".equals(key)) {
+            return "الحد الأقصى للتطبيقات المصغّرة المحفوظة";
+        }
         return key;
     }
 
@@ -6317,6 +6611,10 @@ public class MainActivity extends Activity {
     }
 
     private void editLimit(JSONObject l) {
+        if ("miniapp_minimized_max".equals(l.optString("key"))) {
+            editMiniAppMinimizedLimit(l);
+            return;
+        }
         screen(limitTitle(l.optString("key")), true);
         if ("topics_min_members".equals(l.optString("key"))) {
             info("أصغر عدد أعضاء في المجموعة يسمح بتفعيل المواضيع من شاشة تعديل المجموعة الأصلية. القيمة 0 تعني بلا حد أدنى، فيستطيع مالك مجموعة من عضو واحد التفعيل للتجربة. الحد الفعلي هو الأكبر من قيمتي العادي وبريميوم، ويفرضه الخادم نفسه عند التفعيل أو إنشاء مجموعة مواضيع، فلا يكفي تعديل التطبيق لتجاوزه. لرفع الحد ارفع أيًّا من القيمتين، ولخفضه اخفضهما معًا. التعديل للمالك فقط ويُسجَّل في سجل التدقيق.");
@@ -8534,6 +8832,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 

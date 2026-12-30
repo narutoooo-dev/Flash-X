@@ -8,6 +8,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -35,7 +36,10 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.customview.widget.ExploreByTouchHelper;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLog;
@@ -85,6 +89,9 @@ public class BottomSheetTabs extends FrameLayout {
         accessibilityHelper = new TabsAccessibilityHelper(this);
         ViewCompat.setAccessibilityDelegate(this, accessibilityHelper);
 
+        // Flash X: bring back minimized mini apps saved before a
+        // process restart (descriptors only, no live WebView).
+        ensureRestoredTabs(currentAccount);
         updateMultipleTitle();
         updateVisibility(false);
     }
@@ -128,6 +135,10 @@ public class BottomSheetTabs extends FrameLayout {
             }
             if (fragment.getContext() == null || fragment.getParentActivity() == null) {
                 return;
+            }
+            if (tab.props != null && tab.props.botUser == null) {
+                // Restored after a process restart: no live bot user.
+                tab.props.botUser = MessagesController.getInstance(tab.props.currentAccount).getUser(tab.props.botId);
             }
             BotWebViewSheet sheet = new BotWebViewSheet(fragment.getContext(), fragment.getResourceProvider());
             sheet.setParentActivity(fragment.getParentActivity());
@@ -260,6 +271,8 @@ public class BottomSheetTabs extends FrameLayout {
         if (currentAccount != account) {
             currentAccount = account;
 
+            ensureRestoredTabs(currentAccount);
+            updateMultipleTitle();
             updateVisibility(false);
             invalidate();
         }
@@ -312,6 +325,35 @@ public class BottomSheetTabs extends FrameLayout {
     }
 
     public TabDrawable pushTab(WebTabData tab) {
+        if (isMiniAppTab(tab)) {
+            // One minimized tab per mini app: re-minimizing the same
+            // app replaces its old tab instead of stacking duplicates.
+            final ArrayList<WebTabData> existing = new ArrayList<>(getTabs());
+            for (int i = 0; i < existing.size(); ++i) {
+                WebTabData old = existing.get(i);
+                if (old != tab && isMiniAppTab(old) && tab.props.equals(old.props)) {
+                    removeTab(currentAccount, old, true, false);
+                }
+            }
+            // Paused while minimized (also done in saveState; kept here
+            // so every entry into the bar is covered). Timers are NOT
+            // pauseTimers(): that is process-global for all WebViews.
+            if (tab.webView != null) {
+                tab.webView.onPause();
+            }
+            if (tab.sensors != null) {
+                tab.sensors.pause();
+            }
+        }
+        TabDrawable tabDrawable = addTab(tab, true);
+        if (isMiniAppTab(tab)) {
+            enforceMiniAppTabsLimit(tab);
+            persistTabs(currentAccount);
+        }
+        return tabDrawable;
+    }
+
+    private TabDrawable addTab(WebTabData tab, boolean animated) {
         final ArrayList<WebTabData> tabs = getTabs();
         final ArrayList<TabDrawable> tabDrawables = getTabDrawables();
 
@@ -331,13 +373,283 @@ public class BottomSheetTabs extends FrameLayout {
         }
         updateMultipleTitle();
 
-        updateVisibility(true);
+        updateVisibility(animated);
 
         invalidate();
         if (accessibilityHelper != null) {
             accessibilityHelper.invalidateRoot();
         }
         return tabDrawable;
+    }
+
+    // ---------- Flash X mini apps: limit + restart persistence ----------
+    // The bar, cards, shape and animation above are the original
+    // Telegram ones. What upstream does not have: a cap on minimized
+    // mini apps and any survival across a process restart (tabs are a
+    // static in-memory map holding live WebViews). Below adds only
+    // that, with the limit owned by the server/Admin.
+
+    private static final HashSet<Integer> restoredAccounts = new HashSet<>();
+
+    static boolean isMiniAppTab(WebTabData tab) {
+        return tab != null && tab.articleViewer == null && tab.props != null;
+    }
+
+    private static boolean isPersistableTab(WebTabData tab) {
+        // Guard (chat-join) web views are bound to a one-time query_id;
+        // restoring one after a restart could only fail, so it is not
+        // persisted. Everything else re-requests a fresh URL/init data
+        // from the server on open, exactly like restoreState with a
+        // null WebView already does upstream.
+        return isMiniAppTab(tab)
+                && tab.props.type != BotWebViewSheet.TYPE_WEB_VIEW_GUARD;
+    }
+
+    /** Admin limit: app_limits.miniapp_minimized_max -> mini_app_tabs_limit_*. */
+    static int miniAppTabsLimit(int account) {
+        try {
+            boolean premium = UserConfig.getInstance(account).isPremium();
+            int value = premium
+                    ? MessagesController.getInstance(account).config.miniAppTabsLimitPremium.get()
+                    : MessagesController.getInstance(account).config.miniAppTabsLimitDefault.get();
+            return Math.max(1, Math.min(12, value));
+        } catch (Exception e) {
+            FileLog.e(e);
+            return 5;
+        }
+    }
+
+    private void enforceMiniAppTabsLimit(WebTabData keep) {
+        final int limit = miniAppTabsLimit(currentAccount);
+        while (true) {
+            final ArrayList<WebTabData> tabs = getTabs();
+            int miniCount = 0;
+            WebTabData victim = null;
+            // Index 0 is the newest; evict the oldest first. A tab whose
+            // app asked for close confirmation is never evicted silently,
+            // and the just-minimized tab is never the victim; if every
+            // older tab needs confirmation the bar temporarily exceeds
+            // the limit rather than destroying unsaved state.
+            for (int i = tabs.size() - 1; i >= 0; --i) {
+                WebTabData tab = tabs.get(i);
+                if (!isMiniAppTab(tab)) {
+                    continue;
+                }
+                miniCount++;
+                if (victim == null && tab != keep && !tab.confirmDismiss) {
+                    victim = tab;
+                }
+            }
+            if (miniCount <= limit || victim == null) {
+                return;
+            }
+            removeTab(currentAccount, victim, true, false);
+        }
+    }
+
+    private static SharedPreferences miniAppTabsPrefs() {
+        return ApplicationLoader.applicationContext
+                .getSharedPreferences("flash_mini_app_tabs", Context.MODE_PRIVATE);
+    }
+
+    /**
+     * Persist minimal session descriptors (never WebView internals,
+     * never the loaded URL/init data, never query_id) so the bar can
+     * be rebuilt after a process restart. Opening a restored tab
+     * re-requests the mini app from the server; in-page JS state,
+     * scroll and form input do not survive a restart, while the
+     * WebView profile's own localStorage/cookies do (same app data).
+     */
+    private void persistTabs(int account) {
+        try {
+            long owner = UserConfig.getInstance(account).getClientUserId();
+            if (owner == 0) {
+                return;
+            }
+            JSONArray array = new JSONArray();
+            final ArrayList<WebTabData> tabs = getTabs(account);
+            for (int i = 0; i < tabs.size(); ++i) {
+                WebTabData tab = tabs.get(i);
+                if (isPersistableTab(tab)) {
+                    array.put(tabDescriptor(tab));
+                }
+            }
+            JSONObject root = new JSONObject();
+            root.put("owner", owner);
+            root.put("tabs", array);
+            miniAppTabsPrefs().edit()
+                    .putString("tabs_" + account, root.toString())
+                    .apply();
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private static JSONObject tabDescriptor(WebTabData tab) throws Exception {
+        WebViewRequestProps p = tab.props;
+        JSONObject o = new JSONObject();
+        o.put("peerId", p.peerId);
+        o.put("botId", p.botId);
+        if (p.buttonText != null) o.put("buttonText", p.buttonText);
+        if (p.buttonUrl != null) o.put("buttonUrl", p.buttonUrl);
+        o.put("type", p.type);
+        o.put("replyToMsgId", p.replyToMsgId);
+        o.put("monoforumTopicId", p.monoforumTopicId);
+        o.put("silent", p.silent);
+        o.put("appId", p.app != null ? p.app.id : p.appId);
+        o.put("appAccessHash", p.app != null ? p.app.access_hash : p.appAccessHash);
+        o.put("allowWrite", p.allowWrite);
+        if (p.startParam != null) o.put("startParam", p.startParam);
+        o.put("flags", p.flags);
+        o.put("compact", p.compact);
+        o.put("fullscreen", p.fullscreen);
+        String title = tab.getTitle();
+        if (!TextUtils.isEmpty(title)) o.put("title", title);
+        o.put("expanded", tab.expanded);
+        if (tab.expandedOffset != Float.MAX_VALUE) {
+            o.put("expandedOffset", (double) tab.expandedOffset);
+        }
+        o.put("fullsize", tab.fullsize);
+        o.put("needsContext", tab.needsContext);
+        o.put("confirmDismiss", tab.confirmDismiss);
+        o.put("allowSwipes", tab.allowSwipes);
+        o.put("backButton", tab.backButton);
+        o.put("settings", tab.settings);
+        o.put("tabFullscreen", tab.fullscreen);
+        o.put("fullscreenBlur", tab.fullscreenBlur);
+        o.put("actionBarColor", tab.actionBarColor);
+        o.put("actionBarColorKey", tab.actionBarColorKey);
+        o.put("overrideActionBarColor", tab.overrideActionBarColor);
+        o.put("overrideBackgroundColor", tab.overrideBackgroundColor);
+        o.put("backgroundColor", tab.backgroundColor);
+        o.put("navigationBarColor", tab.navigationBarColor);
+        return o;
+    }
+
+    private static String optStringOrNull(JSONObject o, String key) {
+        String value = o.optString(key, null);
+        return TextUtils.isEmpty(value) || "null".equals(value) ? null : value;
+    }
+
+    private static WebTabData tabFromDescriptor(int account, JSONObject o) {
+        if (o == null) {
+            return null;
+        }
+        int type = o.optInt("type", -1);
+        if (type < 0 || type > BotWebViewSheet.TYPE_FAKE_WEB_VIEW
+                || type == BotWebViewSheet.TYPE_WEB_VIEW_GUARD) {
+            return null;
+        }
+        WebViewRequestProps p = WebViewRequestProps.of(
+                account,
+                o.optLong("peerId"),
+                o.optLong("botId"),
+                optStringOrNull(o, "buttonText"),
+                optStringOrNull(o, "buttonUrl"),
+                type,
+                o.optInt("replyToMsgId"),
+                o.optLong("monoforumTopicId"),
+                o.optBoolean("silent"),
+                null,
+                o.optBoolean("allowWrite"),
+                optStringOrNull(o, "startParam"),
+                null,
+                o.optInt("flags"),
+                o.optBoolean("compact"),
+                o.optBoolean("fullscreen"));
+        p.appId = o.optLong("appId");
+        p.appAccessHash = o.optLong("appAccessHash");
+        if (type == BotWebViewSheet.TYPE_WEB_VIEW_BOT_APP && p.appId == 0) {
+            return null;
+        }
+        if (p.botId == 0 && type != BotWebViewSheet.TYPE_FAKE_WEB_VIEW) {
+            return null;
+        }
+        WebTabData tab = new WebTabData();
+        tab.props = p;
+        tab.title = optStringOrNull(o, "title");
+        tab.expanded = o.optBoolean("expanded");
+        tab.expandedOffset = o.has("expandedOffset")
+                ? (float) o.optDouble("expandedOffset") : Float.MAX_VALUE;
+        tab.fullsize = o.optBoolean("fullsize");
+        tab.needsContext = o.optBoolean("needsContext");
+        tab.confirmDismiss = o.optBoolean("confirmDismiss");
+        tab.allowSwipes = o.optBoolean("allowSwipes", true);
+        tab.backButton = o.optBoolean("backButton");
+        tab.settings = o.optBoolean("settings");
+        tab.fullscreen = o.optBoolean("tabFullscreen");
+        tab.fullscreenBlur = o.optBoolean("fullscreenBlur");
+        tab.actionBarColor = o.optInt("actionBarColor");
+        tab.actionBarColorKey = o.optInt("actionBarColorKey", -1);
+        tab.overrideActionBarColor = o.optBoolean("overrideActionBarColor");
+        tab.overrideBackgroundColor = o.optBoolean("overrideBackgroundColor");
+        tab.backgroundColor = o.optInt("backgroundColor");
+        tab.navigationBarColor = o.optInt("navigationBarColor");
+        // tab.webView stays null: restoreState re-requests the app.
+        return tab;
+    }
+
+    private void ensureRestoredTabs(int account) {
+        if (restoredAccounts.contains(account)) {
+            return;
+        }
+        final long owner;
+        try {
+            owner = UserConfig.getInstance(account).getClientUserId();
+        } catch (Exception e) {
+            FileLog.e(e);
+            return;
+        }
+        if (owner == 0) {
+            return; // account not loaded yet; retried on account switch
+        }
+        final ArrayList<WebTabData> tabs = getTabs(account);
+        for (int i = 0; i < tabs.size(); ++i) {
+            if (isMiniAppTab(tabs.get(i))) {
+                // Live tabs in memory are authoritative for this process.
+                restoredAccounts.add(account);
+                return;
+            }
+        }
+        restoredAccounts.add(account);
+        try {
+            String saved = miniAppTabsPrefs().getString("tabs_" + account, null);
+            if (TextUtils.isEmpty(saved)) {
+                return;
+            }
+            JSONObject root = new JSONObject(saved);
+            if (root.optLong("owner") != owner) {
+                // Different user in this account slot: never resurrect
+                // another user's mini apps.
+                miniAppTabsPrefs().edit().remove("tabs_" + account).apply();
+                return;
+            }
+            JSONArray array = root.optJSONArray("tabs");
+            if (array == null || array.length() == 0) {
+                return;
+            }
+            final int count = Math.min(array.length(), miniAppTabsLimit(account));
+            // Saved newest-first; addTab inserts at 0, so add reversed.
+            for (int i = count - 1; i >= 0; --i) {
+                WebTabData tab = tabFromDescriptor(account, array.optJSONObject(i));
+                if (tab != null) {
+                    addTab(tab, false);
+                }
+            }
+            final ArrayList<TabDrawable> drawables = getTabDrawables(account);
+            for (int i = 0; i < drawables.size(); ++i) {
+                TabDrawable drawable = drawables.get(i);
+                if (drawable.index >= 0) {
+                    drawable.animatedPosition.set(drawable.index, true);
+                    drawable.animatedAlpha.set(1f, true);
+                }
+            }
+            updateMultipleTitle();
+            updateVisibility(false);
+            invalidate();
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 
     @Override
@@ -385,6 +697,37 @@ public class BottomSheetTabs extends FrameLayout {
 
     public boolean removeAll() {
         final ArrayList<WebTabData> tabs = getTabs();
+        // Flash X: upstream close-all destroyed every tab silently,
+        // including mini apps that asked for close confirmation
+        // (web_app_setup_closing_behavior). Confirm with the original
+        // dialog/strings first; cancelling keeps every tab.
+        for (int i = 0; i < tabs.size(); ++i) {
+            WebTabData tab = tabs.get(i);
+            if (isMiniAppTab(tab) && tab.confirmDismiss) {
+                String botName = null;
+                TLRPC.User user = MessagesController.getInstance(tab.props.currentAccount).getUser(tab.props.botId);
+                if (user != null) {
+                    botName = ContactsController.formatName(user.first_name, user.last_name);
+                } else if (tab.props.type == BotWebViewSheet.TYPE_FAKE_WEB_VIEW) {
+                    botName = tab.props.buttonText;
+                }
+                AlertDialog dialog = new AlertDialog.Builder(getContext())
+                        .setTitle(botName)
+                        .setMessage(getString(R.string.BotWebViewChangesMayNotBeSaved))
+                        .setPositiveButton(getString(R.string.BotWebViewCloseAnyway), (d, w) -> removeAllInternal())
+                        .setNegativeButton(getString(R.string.Cancel), null)
+                        .create();
+                dialog.show();
+                TextView textView = (TextView) dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                ThemeBind.textColor(textView, Theme.key_text_RedBold);
+                return false;
+            }
+        }
+        return removeAllInternal();
+    }
+
+    private boolean removeAllInternal() {
+        final ArrayList<WebTabData> tabs = getTabs();
         final ArrayList<TabDrawable> tabDrawables = getTabDrawables();
 
         for (int i = 0; i < tabs.size(); ++i) {
@@ -398,6 +741,7 @@ public class BottomSheetTabs extends FrameLayout {
         updateMultipleTitle();
         updateVisibility(true);
         invalidate();
+        persistTabs(currentAccount);
         return tabs.isEmpty();
     }
 
@@ -467,6 +811,10 @@ public class BottomSheetTabs extends FrameLayout {
     }
 
     public boolean removeTab(int currentAccount, WebTabData tab, boolean destroy) {
+        return removeTab(currentAccount, tab, destroy, true);
+    }
+
+    private boolean removeTab(int currentAccount, WebTabData tab, boolean destroy, boolean persist) {
         final ArrayList<WebTabData> tabs = getTabs(currentAccount);
         final ArrayList<TabDrawable> tabDrawables = getTabDrawables(currentAccount);
 
@@ -498,6 +846,9 @@ public class BottomSheetTabs extends FrameLayout {
         invalidate();
         if (accessibilityHelper != null) {
             accessibilityHelper.invalidateRoot();
+        }
+        if (persist && isMiniAppTab(tab)) {
+            persistTabs(currentAccount);
         }
         return tabs.isEmpty();
     }
@@ -1000,6 +1351,14 @@ public class BottomSheetTabs extends FrameLayout {
 
         public void destroy() {
             try {
+                if (sensors != null) {
+                    sensors.stopAll();
+                    sensors = null;
+                }
+                // Not recycled: the overlay may still be drawing it
+                // during the close animation; dropping the reference
+                // lets GC reclaim the (downscaled) bitmap safely.
+                previewBitmap = null;
                 if (webView != null) {
                     webView.destroy();
                     webView = null;
@@ -1027,6 +1386,10 @@ public class BottomSheetTabs extends FrameLayout {
                 return props.buttonText;
             }
             TLRPC.User user = MessagesController.getInstance(props.currentAccount).getUser(props.botId);
+            if (user == null && !TextUtils.isEmpty(title)) {
+                // Restored after a restart, bot not loaded yet.
+                return title;
+            }
             return UserObject.getUserName(user);
         }
 

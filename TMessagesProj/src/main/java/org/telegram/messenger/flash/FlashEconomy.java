@@ -3175,7 +3175,11 @@ public final class FlashEconomy {
             // One payment form = one settlement, however often the
             // original screen retries it.
             String idempotency = "form-" + req.form_id;
-            if (req.invoice instanceof TLRPC.TL_inputInvoiceStarGift) {
+            if (req.invoice instanceof TLRPC.TL_inputInvoiceSlug) {
+                miniAppInvoicePay(
+                        ((TLRPC.TL_inputInvoiceSlug) req.invoice).slug,
+                        idempotency, cb);
+            } else if (req.invoice instanceof TLRPC.TL_inputInvoiceStarGift) {
                 TLRPC.TL_inputInvoiceStarGift invoice =
                         (TLRPC.TL_inputInvoiceStarGift) req.invoice;
                 String giftUuid = FlashBridge.uuidForLong(invoice.gift_id);
@@ -3430,6 +3434,127 @@ public final class FlashEconomy {
     }
 
     /**
+     * Mini app Stars invoice (web_app_open_invoice). Server contract
+     * (server/Admin track implements; nothing here invents a price):
+     *   flash_miniapp_invoice_form(p_slug text) -> one row
+     *     {status:"ok", invoice_id:uuid, bot_id:bigint, title,
+     *      description, currency:"XTR",
+     *      prices:[{label, amount}], subscription_period:int}
+     *   flash_miniapp_invoice_pay(p_slug text,
+     *     p_idempotency_key text) -> {status:"paid"}; errors raise
+     *     insufficient_stars / invoice_unavailable / account_banned /
+     *     economy_frozen. Same slug+key settles exactly once and
+     *     replays "paid". The server owns slug creation (bot API),
+     *     price, bot revenue share and the successful-payment update
+     *     to the bot; the client only renders the ORIGINAL Stars
+     *     sheet and reports invoice_closed paid/cancelled/failed.
+     * Non-XTR currencies (including the internal GRAM wallet, which
+     * has no original JS-bridge event) are rejected honestly instead
+     * of being shown in the Stars sheet under a false currency.
+     */
+    private static void miniAppInvoiceForm(String slug,
+                                           RequestDelegate cb) {
+        if (slug == null || slug.isEmpty()) {
+            FlashBridge.err(cb, 400, "INVOICE_UNAVAILABLE");
+            return;
+        }
+        try {
+            FlashBridge.client().rpc("flash_miniapp_invoice_form",
+                    new JSONObject().put("p_slug", slug),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject row = unwrap(rows);
+                            if (row == null
+                                    || !"XTR".equals(row.optString(
+                                            "currency", "XTR"))) {
+                                FlashBridge.err(cb, 403,
+                                        "الدفع بهذه العملة غير مفعّل حاليًا.");
+                                return;
+                            }
+                            JSONArray prices = row.optJSONArray("prices");
+                            if (prices == null || prices.length() == 0) {
+                                FlashBridge.err(cb, 400,
+                                        "INVOICE_UNAVAILABLE");
+                                return;
+                            }
+                            TLRPC.TL_payments_paymentFormStars form =
+                                    new TLRPC.TL_payments_paymentFormStars();
+                            long formId = FlashBridge.longId(
+                                    row.optString("invoice_id", ""));
+                            form.form_id = formId != 0
+                                    ? formId : newFormId();
+                            form.bot_id = row.optLong("bot_id", 0);
+                            form.title = row.optString("title", "");
+                            form.description =
+                                    row.optString("description", "");
+                            form.invoice = new TLRPC.TL_invoice();
+                            form.invoice.currency = "XTR";
+                            form.invoice.subscription_period =
+                                    row.optInt("subscription_period", 0);
+                            long total = 0;
+                            for (int i = 0; i < prices.length(); ++i) {
+                                JSONObject item = prices.optJSONObject(i);
+                                if (item == null) continue;
+                                TLRPC.TL_labeledPrice price =
+                                        new TLRPC.TL_labeledPrice();
+                                price.label = item.optString("label", "");
+                                price.amount = item.optLong("amount", 0);
+                                total += price.amount;
+                                form.invoice.prices.add(price);
+                            }
+                            if (total <= 0 || form.bot_id == 0) {
+                                FlashBridge.err(cb, 400,
+                                        "INVOICE_UNAVAILABLE");
+                                return;
+                            }
+                            FlashBridge.ok(cb, form);
+                        }
+                        @Override public void onError(int code,
+                                                      String msg) {
+                            FlashBridge.err(cb, 400, giftError(msg));
+                        }
+                    });
+        } catch (Exception e) {
+            FlashBridge.err(cb, 500, "FLASH_ERROR");
+        }
+    }
+
+    private static void miniAppInvoicePay(String slug,
+                                          String idempotency,
+                                          RequestDelegate cb) {
+        try {
+            JSONObject args = new JSONObject()
+                    .put("p_slug", slug)
+                    .put("p_idempotency_key", idempotency);
+            FlashBridge.client().rpc("flash_miniapp_invoice_pay", args,
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject row = unwrap(rows);
+                            if (row == null || !"paid".equals(
+                                    row.optString("status", ""))) {
+                                FlashBridge.err(cb, 400,
+                                        "INVOICE_UNAVAILABLE");
+                                return;
+                            }
+                            TLRPC.TL_payments_paymentResult result =
+                                    new TLRPC.TL_payments_paymentResult();
+                            result.updates = new TLRPC.TL_updates();
+                            FlashBridge.ok(cb, result);
+                        }
+                        @Override public void onError(int code,
+                                                      String msg) {
+                            // insufficient_stars -> BALANCE_TOO_LOW,
+                            // which the original Stars sheet turns
+                            // into its top-up flow.
+                            FlashBridge.err(cb, 400, giftError(msg));
+                        }
+                    });
+        } catch (Exception e) {
+            FlashBridge.err(cb, 500, "FLASH_ERROR");
+        }
+    }
+
+    /**
      * Original payment form backed by our hosted checkout: match the
      * invoice purpose to an active server plan, create the order through
      * the payment-webhook Edge Function (which creates the Kashier
@@ -3439,6 +3564,14 @@ public final class FlashEconomy {
      */
     private static void paymentForm(TLRPC.TL_payments_getPaymentForm req,
                                     RequestDelegate cb) {
+        if (req.invoice instanceof TLRPC.TL_inputInvoiceSlug) {
+            // Mini app web_app_open_invoice(slug): the original bridge
+            // resolves the slug through payments.getPaymentForm. This
+            // branch did not exist, so every mini-app invoice failed.
+            miniAppInvoiceForm(
+                    ((TLRPC.TL_inputInvoiceSlug) req.invoice).slug, cb);
+            return;
+        }
         TLRPC.TL_inputStorePaymentPremiumGiveaway giveaway =
                 giveawayPurpose(req.invoice);
         if (giveaway != null) {

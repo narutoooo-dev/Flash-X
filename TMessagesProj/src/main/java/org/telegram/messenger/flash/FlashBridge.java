@@ -5336,6 +5336,11 @@ public final class FlashBridge {
                 // original Stories UI
             } else if (FlashCommunities.handle(object, cb)) {
                 // original Communities screens (TL_communities_*)
+            } else if (FlashMiniApp.handle(object, cb)) {
+                // Mini apps: original BotWebViewSheet requests
+                // (menu/inline/simple/app/main/prolong/sendData/
+                // getBotApp/write-access) answered from our server;
+                // signed initData is minted server-side only.
             } else if (FlashExtra.handle(0, object, cb)) {
                 // profile/account/news/settings/chats/contacts/media/stickers/
                 // economy/botfather/calls/transcription/translation/help
@@ -6811,6 +6816,12 @@ public final class FlashBridge {
         user.linked_community_id =
                 FlashCommunities.linkedCommunityLong(bot);
         user.bot = true;
+        // Main mini app: original profile "Open App" row keys on
+        // bot_has_main_app. Server supplies has_main_app (bot row
+        // column or flash_miniapp_bot_info merge in getFullBot);
+        // absent = no main app, never guessed from menu_button.
+        user.bot_has_main_app = bot.optBoolean("has_main_app", false)
+                || bot.optBoolean("bot_has_main_app", false);
         user.self = false;
         user.bot_chat_history = true;
         // BotFather cannot be added to groups/channels (original);
@@ -9009,7 +9020,18 @@ public final class FlashBridge {
                                 new TL_keyboard.TL_keyboardInlineButton();
                         button.text = btn.optString("text", "");
                         String url = btn.optString("url", "");
-                        if (!url.isEmpty()) {
+                        JSONObject webApp = btn.optJSONObject("web_app");
+                        String webAppUrl = webApp == null ? ""
+                                : webApp.optString("url", "");
+                        if (!webAppUrl.isEmpty()) {
+                            // Bot API inline web_app button: original
+                            // TYPE_WEB_VIEW_BUTTON sheet, never a
+                            // callback with empty data.
+                            TL_keyboard.TL_inlineButtonTypeWebView type =
+                                    new TL_keyboard.TL_inlineButtonTypeWebView();
+                            type.url = webAppUrl;
+                            button.type = type;
+                        } else if (!url.isEmpty()) {
                             TL_keyboard.TL_inlineButtonTypeUrl type =
                                     new TL_keyboard.TL_inlineButtonTypeUrl();
                             type.url = url;
@@ -9046,7 +9068,21 @@ public final class FlashBridge {
                         TL_keyboard.TL_keyboardButton button =
                                 new TL_keyboard.TL_keyboardButton();
                         button.text = btn.optString("text", "");
-                        button.type = new TL_keyboard.TL_buttonTypeDefault();
+                        JSONObject webApp = btn.optJSONObject("web_app");
+                        String webAppUrl = webApp == null ? ""
+                                : webApp.optString("url", "");
+                        if (!webAppUrl.isEmpty()) {
+                            // Bot API reply-keyboard web_app button:
+                            // original simple-web-view sheet; its
+                            // sendData returns via sendWebViewData.
+                            TL_keyboard.TL_buttonTypeSimpleWebView type =
+                                    new TL_keyboard.TL_buttonTypeSimpleWebView();
+                            type.url = webAppUrl;
+                            button.type = type;
+                        } else {
+                            button.type =
+                                    new TL_keyboard.TL_buttonTypeDefault();
+                        }
                         row.buttons.add(button);
                     }
                     if (!row.buttons.isEmpty()) result.rows.add(row);
@@ -19741,6 +19777,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

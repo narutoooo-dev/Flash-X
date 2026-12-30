@@ -2221,6 +2221,11 @@ final class FlashExtra {
                                 info.flags |= 8;
                             }
                         }
+                        // Mini-app profile data (has_main_app +
+                        // app_settings colours) is merged from
+                        // flash_miniapp_bot_info below, before the
+                        // answer is delivered; menu_button above
+                        // already came from the bots row.
                         full.bot_info = info;
                         full.flags |= 1 << 3;
                         res.full_user = full;
@@ -2243,11 +2248,15 @@ final class FlashExtra {
                                             full.flags |= 1 << 14;
                                         }
                                         applyBotBlocked(full, botId, me,
-                                                () -> FlashBridge.ok(cb, res));
+                                                () -> FlashMiniApp.enrichBotInfo(
+                                                        botId, res, full, info,
+                                                        () -> FlashBridge.ok(cb, res)));
                                     }
                                     @Override public void onError(int c, String m) {
                                         applyBotBlocked(full, botId, me,
-                                                () -> FlashBridge.ok(cb, res));
+                                                () -> FlashMiniApp.enrichBotInfo(
+                                                        botId, res, full, info,
+                                                        () -> FlashBridge.ok(cb, res)));
                                     }
                                 });
                     }
@@ -4126,6 +4135,24 @@ final class FlashExtra {
         return fallback;
     }
 
+    /** miniapp_minimized_max: null (Admin unlimited) -> device max. */
+    private static double miniAppLimitValue(JSONArray rows,
+            boolean premium, double fallback) {
+        if (rows != null) {
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row != null && "miniapp_minimized_max".equals(
+                        row.optString("key"))) {
+                    String field = premium
+                            ? "premium_value" : "free_value";
+                    if (row.isNull(field)) return 12;
+                    return row.optDouble(field, fallback);
+                }
+            }
+        }
+        return fallback;
+    }
+
     /** Dotted numeric version compare; non-numeric parts count 0. */
     private static int compareVersionNames(String a, String b) {
         String[] pa = (a == null ? "" : a).split("\\.");
@@ -4233,6 +4260,20 @@ final class FlashExtra {
         // so neither field is cosmetic.
         addJson(res, "forum_upgrade_participants_min",
                 topicsMinMembers(limits));
+        // Mini apps: max simultaneously minimized mini apps in the
+        // original BottomSheetTabs bar. ONE Admin limit owns it:
+        // app_limits.miniapp_minimized_max (free_value/premium_value,
+        // حدود التطبيق, ready-list editor in Admin; the server
+        // enforces the same row for persisted sessions). Mapped to
+        // mini_app_tabs_limit_default / _premium via AppGlobalConfig,
+        // clamped [1, 12] on device (Redmi-safe); Admin "unlimited"
+        // (null) maps to the device max 12, 0 maps to 1 (minimizing
+        // still possible once; server session persistence refuses).
+        // Missing row = seeded defaults 3 / 10.
+        addJson(res, "mini_app_tabs_limit_default",
+                miniAppLimitValue(limits, false, 3));
+        addJson(res, "mini_app_tabs_limit_premium",
+                miniAppLimitValue(limits, true, 10));
         // Internal marketplace: seller keeps (1000 - bps/10) permille
         // in the original resale sheet; bounds match the server.
         // Fragment/TON resale keys stay absent = off, honestly.

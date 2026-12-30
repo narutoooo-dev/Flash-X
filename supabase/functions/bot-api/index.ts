@@ -3,7 +3,9 @@
 // Methods: getMe, sendMessage, getUpdates (long-poll), setWebhook,
 // deleteWebhook, getWebhookInfo, answerInlineQuery, answerCallbackQuery,
 // getMyCommands, setMyCommands, deleteMyCommands, getChat, sendChatAction,
-// editMessageText, deleteMessage.
+// editMessageText, deleteMessage, setChatMenuButton, getChatMenuButton,
+// createInvoiceLink, refundStarPayment, verifyInitData (Flash extension:
+// server-side initData verification for mini app backends).
 // Auth: the bot token itself; only its sha256 exists in the DB
 // (bot_api_auth RPC, service-role only). verify_jwt=false on deploy.
 // Webhook delivery: retry queue in bot_updates; delivery is attempted on
@@ -19,14 +21,15 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function rest(path: string, method: string, body?: unknown) {
+async function rest(path: string, method: string, body?: unknown,
+                    prefer = "return=representation") {
   const res = await fetch(`${SUPABASE_URL}${path}`, {
     method,
     headers: {
       apikey: SERVICE_KEY,
       Authorization: `Bearer ${SERVICE_KEY}`,
       "Content-Type": "application/json",
-      Prefer: "return=representation",
+      Prefer: prefer,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -198,6 +201,41 @@ async function deliverWebhook(bot: Bot): Promise<number> {
   return delivered;
 }
 
+
+// ---- mini apps: menu button shapes ----
+// Stored bots.menu_button (BotFather shape):
+//   {"type":"default"} | {"type":"commands"} |
+//   {"type":"web_app","text":"...","url":"https://..."}
+// Bot API shape returned/accepted here:
+//   {"type":"web_app","text":"...","web_app":{"url":"https://..."}}
+function normalizeMenuButton(raw: any) {
+  const type = raw?.type ?? "default";
+  if (type === "commands") return { type: "commands" };
+  if (type === "web_app") {
+    return {
+      type: "web_app",
+      text: raw?.text || "Menu",
+      web_app: { url: raw?.web_app?.url ?? raw?.url ?? "" },
+    };
+  }
+  return { type: "default" };
+}
+function storedMenuButton(apiShape: any) {
+  const n: any = normalizeMenuButton(apiShape);
+  if (n.type === "web_app") {
+    return { type: "web_app", text: n.text, url: n.web_app.url };
+  }
+  return n;
+}
+async function hmacHex(key: ArrayBuffer | Uint8Array, msg: string) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign(
+    "HMAC", cryptoKey, new TextEncoder().encode(msg));
+  return [...new Uint8Array(sig)]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   const parts = url.pathname.split("/").filter(Boolean);
@@ -238,8 +276,15 @@ Deno.serve(async (req) => {
   }
 
   switch (method) {
-    case "getMe":
-      return ok(botUser(bot));
+    case "getMe": {
+      const { json } = await rest(
+        `/rest/v1/bot_apps?bot_id=eq.${bot.id}&is_main=eq.true` +
+          "&is_enabled=eq.true&select=id&limit=1", "GET");
+      return ok({
+        ...botUser(bot),
+        has_main_web_app: Array.isArray(json) && json.length > 0,
+      });
+    }
 
     case "getMyCommands":
       return ok(Array.isArray(bot.commands) ? bot.commands : []);
@@ -501,6 +546,142 @@ Deno.serve(async (req) => {
       return ok(true);
     }
 
+
+    case "setChatMenuButton": {
+      const menuButton = params.menu_button ?? { type: "default" };
+      const normalized: any = normalizeMenuButton(menuButton);
+      if (normalized.type === "web_app") {
+        if (!webhookUrlAllowed(normalized.web_app.url)) {
+          return fail(400, "Bad Request: menu button URL must be a public https URL");
+        }
+        if (!normalized.text || normalized.text.length > 64) {
+          return fail(400, "Bad Request: menu button text must be 1-64 characters");
+        }
+      }
+      const chatId = params.chat_id;
+      if (chatId === undefined || chatId === null || chatId === "") {
+        // Bot-wide default menu button.
+        const { status } = await rest(`/rest/v1/bots?id=eq.${bot.id}`, "PATCH", {
+          menu_button: storedMenuButton(menuButton),
+        });
+        if (status >= 300) return fail(500, "Internal Server Error: menu button update failed");
+        return ok(true);
+      }
+      // Per-user override (private chat only, like Telegram).
+      const chat = await resolveChat(bot, chatId);
+      const userId = chat?.owner_id;
+      if (!userId) return fail(400, "Bad Request: chat not found");
+      const { status } = await rest(
+        "/rest/v1/bot_menu_buttons?on_conflict=bot_id,user_id", "POST", {
+          bot_id: bot.id, user_id: userId,
+          menu_button: storedMenuButton(menuButton),
+          updated_at: new Date().toISOString(),
+        }, "resolution=merge-duplicates,return=representation");
+      if (status >= 300) return fail(500, "Internal Server Error: menu button update failed");
+      return ok(true);
+    }
+
+    case "getChatMenuButton": {
+      const chatId = params.chat_id;
+      if (chatId !== undefined && chatId !== null && chatId !== "") {
+        const chat = await resolveChat(bot, chatId);
+        if (chat?.owner_id) {
+          const { json } = await rest(
+            `/rest/v1/bot_menu_buttons?bot_id=eq.${bot.id}` +
+              `&user_id=eq.${chat.owner_id}&select=menu_button`, "GET");
+          const row = Array.isArray(json) ? json[0] : null;
+          if (row) return ok(normalizeMenuButton(row.menu_button));
+        }
+      }
+      return ok(normalizeMenuButton(bot.menu_button));
+    }
+
+    case "createInvoiceLink": {
+      // Stars (XTR) and GRAM wallet invoices for mini apps. The link
+      // opens the original invoice sheet in Flash X; payment itself is
+      // settled only by the miniapp_invoice_pay RPC (server-verified).
+      const currency = String(params.currency ?? "");
+      if (currency !== "XTR" && currency !== "GRAM") {
+        return fail(400, "Bad Request: currency must be XTR (Stars) or GRAM on this server");
+      }
+      const prices = Array.isArray(params.prices) ? params.prices : [];
+      const amount = prices.reduce(
+        (sum: number, x: any) => sum + Number(x?.amount ?? 0), 0);
+      if (!Number.isInteger(amount) || amount <= 0) {
+        return fail(400, "Bad Request: prices must sum to a positive integer amount");
+      }
+      if (!params.title || !params.payload) {
+        return fail(400, "Bad Request: title and payload are required");
+      }
+      const { status, json } = await rest("/rest/v1/miniapp_invoices", "POST", {
+        bot_id: bot.id,
+        title: String(params.title).slice(0, 128),
+        description: String(params.description ?? "").slice(0, 512),
+        payload: String(params.payload).slice(0, 512),
+        currency, amount,
+      });
+      const invoice = Array.isArray(json) ? json[0] : null;
+      if (status >= 300 || !invoice) {
+        return fail(500, "Internal Server Error: invoice creation failed");
+      }
+      return ok(`flashx://miniapp-invoice/${invoice.id}`);
+    }
+
+    case "refundStarPayment": {
+      // Accepts our charge_id (telegram_payment_charge_id from
+      // successful_payment). Reverses Stars or GRAM on the server.
+      const chargeId = String(params.telegram_payment_charge_id ?? "");
+      if (!chargeId) {
+        return fail(400, "Bad Request: telegram_payment_charge_id is required");
+      }
+      const { json } = await rest(
+        `/rest/v1/miniapp_invoices?bot_id=eq.${bot.id}` +
+          `&charge_id=eq.${encodeURIComponent(chargeId)}&select=id`, "GET");
+      const invoice = Array.isArray(json) ? json[0] : null;
+      if (!invoice) return fail(400, "Bad Request: payment not found");
+      const { status, json: result } = await rest(
+        "/rest/v1/rpc/miniapp_invoice_refund_internal", "POST",
+        { p_invoice: invoice.id });
+      if (status >= 300) {
+        return fail(400, `Bad Request: ${result?.message ?? "refund failed"}`);
+      }
+      return ok(true);
+    }
+
+    case "verifyInitData": {
+      // Flash extension for mini app backends: verify initData issued
+      // by miniapp_launch. Secret derivation matches the RPC:
+      // secret = HMAC_SHA256(key="WebAppData", msg=sha256_hex(token)).
+      const initData = String(params.init_data ?? "");
+      if (!initData) return fail(400, "Bad Request: init_data is required");
+      const fields = new URLSearchParams(initData);
+      const givenHash = fields.get("hash") ?? "";
+      fields.delete("hash");
+      const pairs = [...fields.entries()]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([k, v]) => `${k}=${v}`).join("\n");
+      const tokenHash = await sha256Hex(tokenPart.slice(3));
+      const secretHex = await hmacHex(
+        new TextEncoder().encode("WebAppData"), tokenHash);
+      const secretBytes = new Uint8Array(
+        secretHex.match(/.{2}/g)!.map((h) => parseInt(h, 16)));
+      const expected = await hmacHex(secretBytes, pairs);
+      const authDate = Number(fields.get("auth_date") ?? 0);
+      const ttl = Number(params.max_age_seconds ?? 86400);
+      const fresh = authDate > 0 &&
+        Math.floor(Date.now() / 1000) - authDate <= ttl;
+      let user: any = null;
+      try { user = JSON.parse(fields.get("user") ?? "null"); } catch { /* invalid */ }
+      return ok({
+        valid: expected === givenHash && fresh && !!user,
+        fresh,
+        auth_date: authDate || null,
+        user: expected === givenHash ? user : null,
+        start_param: fields.get("start_param"),
+        query_id: fields.get("query_id"),
+      });
+    }
+
     case "answerCallbackQuery":
       return ok(true);
 
@@ -508,3 +689,4 @@ Deno.serve(async (req) => {
       return fail(404, `Not Found: method ${method} is not supported on this server yet`);
   }
 });
+

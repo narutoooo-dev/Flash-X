@@ -351,6 +351,13 @@ public class AppGlobalConfig {
     public final ConfigBoolean callRequestsDisabled = ConfigBoolean.builder().name("call_requests_disabled").storageKey("callRequestsDisabled").build(registry);
     public final ConfigInt todoTitleLengthMax = ConfigInt.builder().name("todo_title_length_max").storageKey("todoTitleLengthMax").defaultValue(32).build(registry);
     public final ConfigInt todoItemLengthMax = ConfigInt.builder().name("todo_item_length_max").storageKey("todoItemLengthMax").defaultValue(64).build(registry);
+    // Flash X mini apps: max simultaneously minimized mini apps in the
+    // original BottomSheetTabs bar. Server/Admin value comes from
+    // app_limits.miniapp_minimized_max (free_value/premium_value), mapped to
+    // these app-config keys by FlashExtra.appConfigJson. Defaults are
+    // only the pre-seed fallback; the client clamps to [1, 12].
+    public final ConfigInt miniAppTabsLimitDefault = ConfigInt.builder().name("mini_app_tabs_limit_default").storageKey("miniAppTabsLimitDefault").defaultValue(3).range(1, 12).build(registry);
+    public final ConfigInt miniAppTabsLimitPremium = ConfigInt.builder().name("mini_app_tabs_limit_premium").storageKey("miniAppTabsLimitPremium").defaultValue(10).range(1, 12).build(registry);
     /** "enabled" | "alternative" | "system" | "disabled". */
     public final ConfigString translationsManualEnabled = ConfigString.builder().name("translations_manual_enabled").storageKey("translationsManualEnabled").defaultValue("enabled").build(registry);
     /** "enabled" | "alternative" | "system" | "disabled". */

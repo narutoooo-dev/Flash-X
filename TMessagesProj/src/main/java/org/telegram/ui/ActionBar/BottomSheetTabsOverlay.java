@@ -555,7 +555,7 @@ public class BottomSheetTabsOverlay extends View {
                 if (view != null && tab.previewBitmap == null && tab.viewWidth > 0 && tab.viewHeight > 0) {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                         renderHardwareViewToBitmap(view, -tab.viewScroll, b -> {
-                            tab.previewBitmap = b;
+                            tab.previewBitmap = downscalePreview(b);
                             sheet.getWindowView().setDrawingFromOverlay(false);
                             sheet.release();
                         });
@@ -563,10 +563,11 @@ public class BottomSheetTabsOverlay extends View {
                         invalidate();
                         return;
                     } else {
-                        tab.previewBitmap = Bitmap.createBitmap(tab.viewWidth, tab.viewHeight, Bitmap.Config.RGB_565);
-                        Canvas canvas = new Canvas(tab.previewBitmap);
+                        Bitmap preview = Bitmap.createBitmap(tab.viewWidth, tab.viewHeight, Bitmap.Config.RGB_565);
+                        Canvas canvas = new Canvas(preview);
                         canvas.translate(0, -tab.viewScroll);
                         view.draw(canvas);
+                        tab.previewBitmap = downscalePreview(preview);
                     }
                 }
                 sheet.getWindowView().setDrawingFromOverlay(false);
@@ -590,6 +591,28 @@ public class BottomSheetTabsOverlay extends View {
             return true;
         }
         return false;
+    }
+
+    // Flash X (Redmi 9T): the original preview is a full-resolution
+    // ARGB_8888 bitmap per minimized tab (~4 MB at 720p, times the
+    // Admin tab limit). The card only ever draws it scaled down to
+    // the card width, so keep at most dp(360) wide; shape, placement
+    // and animation are the original ones, only the bitmap shrinks.
+    private static Bitmap downscalePreview(Bitmap bitmap) {
+        if (bitmap == null) {
+            return null;
+        }
+        final int maxWidth = dp(360);
+        if (bitmap.getWidth() <= maxWidth) {
+            return bitmap;
+        }
+        final float scale = maxWidth / (float) bitmap.getWidth();
+        Bitmap scaled = Bitmap.createScaledBitmap(bitmap, maxWidth,
+                Math.max(1, Math.round(bitmap.getHeight() * scale)), true);
+        if (scaled != bitmap) {
+            bitmap.recycle();
+        }
+        return scaled;
     }
 
     private Bitmap blurBitmap;
