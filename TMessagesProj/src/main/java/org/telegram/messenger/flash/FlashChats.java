@@ -5747,7 +5747,7 @@ final class FlashChats {
                             } else {
                                 continue;
                             }
-                            res.add(dialogPeer);
+                            res.objects.add(dialogPeer);
                         }
                         FlashBridge.ok(cb, res);
                     }
@@ -8544,7 +8544,7 @@ final class FlashChats {
         return "self";
     }
 
-    private static String savedDialogKey(TLRPC.TL_savedDialog dialog,
+    private static String savedDialogKey(TLRPC.savedDialog dialog,
                                          String me) {
         if (dialog == null || dialog.peer == null) return null;
         if (dialog.peer instanceof TLRPC.TL_peerChannel) {
@@ -8633,7 +8633,7 @@ final class FlashChats {
                                 pin.optInt("position", i));
                     }
                 }
-                for (TLRPC.TL_savedDialog dialog : res.dialogs) {
+                for (TLRPC.savedDialog dialog : res.dialogs) {
                     String key = savedDialogKey(dialog, me);
                     if (key != null && order.containsKey(key)) {
                         dialog.pinned = true;
