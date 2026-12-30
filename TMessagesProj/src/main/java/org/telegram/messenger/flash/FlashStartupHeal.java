@@ -111,6 +111,7 @@ public final class FlashStartupHeal {
             SharedPreferences p = prefs();
             if (p == null) return false;
             purgeCorruptAudioCacheOnce(p);
+            purgePoisonedImageCacheOnce(p);
             boolean previousDied = boolPref(p, "startup_in_progress");
             int incomplete = previousDied
                     ? intPref(p, "incomplete_starts", 0) + 1 : 0;
@@ -275,6 +276,128 @@ public final class FlashStartupHeal {
         thread.start();
     }
 
+    /**
+     * One-time purge of poisoned image/Lottie cache (2026-12-30
+     * blank Posts/Archived/Gifts tiles persisting across
+     * install-over updates): older builds left zero-length,
+     * truncated, or error-body files under FileLoader names
+     * (volume_id_local_id.ext, local_id always 1 for Flash
+     * locations, so one poisoned file blanks every size/surface).
+     * FileLoadOperation only size-checks when totalBytesCount != 0
+     * and never for ungzip (.tgs), and the gift heal only checked
+     * the .png name while original cells also load thumbs as
+     * .jpg -- so poisoned files painted blank forever. Delete
+     * ONLY rebuildable cache files whose magic bytes do not match
+     * their extension (or empty / truncated Lottie JSON); valid
+     * files, session, chats, settings untouched. Key is v2: the
+     * v1 heal was authored 2026-12-30 but never integrated into
+     * 13.4.36 (617f723), so no installed copy can have consumed
+     * it; v2 also covers any test build that did.
+     */
+    private static void purgePoisonedImageCacheOnce(
+            SharedPreferences p) {
+        if (boolPref(p, "image_cache_heal_v2")) return;
+        Thread thread = new Thread(() -> {
+            try {
+                java.io.File cache = null;
+                for (int i = 0; i < 50; i++) {
+                    cache = org.telegram.messenger.FileLoader
+                            .checkDirectory(org.telegram.messenger
+                                    .FileLoader.MEDIA_DIR_CACHE);
+                    if (cache != null) break;
+                    Thread.sleep(200);
+                }
+                if (cache == null) return;
+                java.io.File stories = org.telegram.messenger
+                        .FileLoader.checkDirectory(
+                                org.telegram.messenger.FileLoader
+                                        .MEDIA_DIR_STORIES);
+                java.io.File[] dirs = {cache, stories};
+                for (java.io.File dir : dirs) {
+                    if (dir == null || !dir.isDirectory()) continue;
+                    java.io.File[] files = dir.listFiles();
+                    if (files == null) continue;
+                    for (java.io.File f : files) {
+                        if (!f.isFile()) continue;
+                        String name = f.getName().toLowerCase();
+                        boolean image = name.endsWith(".jpg")
+                                || name.endsWith(".jpeg")
+                                || name.endsWith(".png")
+                                || name.endsWith(".webp");
+                        boolean lottie = name.endsWith(".tgs");
+                        if (!image && !lottie) continue;
+                        if (f.length() == 0 || !magicOk(f, name)) {
+                            try { f.delete(); }
+                            catch (Throwable ignored) {}
+                        }
+                    }
+                }
+                SharedPreferences hp = prefs();
+                if (hp != null) {
+                    hp.edit().putBoolean(
+                            "image_cache_heal_v2", true).commit();
+                }
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError) {
+                    throw (VirtualMachineError) e;
+                }
+                FileLog.e(e);
+            }
+        }, "flash-image-cache-heal");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static boolean magicOk(java.io.File f, String name) {
+        try (java.io.FileInputStream in =
+                     new java.io.FileInputStream(f)) {
+            byte[] magic = new byte[12];
+            int read = in.read(magic);
+            if (read < 3) return false;
+            if (name.endsWith(".tgs")) {
+                // Ungzipped Lottie JSON: must start '{' and end '}'
+                // (a truncated body passed the old first-byte check
+                // and RLottie stayed blank forever).
+                if (magic[0] != '{') return false;
+                try (java.io.RandomAccessFile raf =
+                             new java.io.RandomAccessFile(f, "r")) {
+                    long len = raf.length();
+                    for (long i = len - 1; i >= 0 && i >= len - 64;
+                            i--) {
+                        raf.seek(i);
+                        int c = raf.read();
+                        if (c == ' ' || c == '\n' || c == '\r'
+                                || c == '\t') continue;
+                        return c == '}';
+                    }
+                    return false;
+                }
+            }
+            if (name.endsWith(".png")) {
+                return (magic[0] & 0xff) == 0x89
+                        && magic[1] == 'P' && magic[2] == 'N';
+            }
+            if (name.endsWith(".webp")) {
+                return read >= 12 && magic[0] == 'R'
+                        && magic[1] == 'I' && magic[2] == 'F'
+                        && magic[3] == 'F' && magic[8] == 'W'
+                        && magic[9] == 'E' && magic[10] == 'B'
+                        && magic[11] == 'P';
+            }
+            // .jpg/.jpeg: accept JPEG, and PNG/WebP bodies saved
+            // under a .jpg name (gift thumbs are PNG bytes loaded
+            // as "jpg" by original cells).
+            return ((magic[0] & 0xff) == 0xff
+                        && (magic[1] & 0xff) == 0xd8)
+                    || ((magic[0] & 0xff) == 0x89
+                        && magic[1] == 'P')
+                    || (magic[0] == 'R' && magic[1] == 'I'
+                        && magic[2] == 'F');
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
     public static void markBackgrounded() {
         // v5: a pause inside the first seconds (finish/redirect/
         // crash-after-pause, splash still up) must NOT erase loop
@@ -307,4 +430,5 @@ public final class FlashStartupHeal {
         }
     }
 }
+
 

@@ -23265,6 +23265,15 @@ public class ChatActivity extends BaseFragment implements
                 loadingForward = false;
                 if (!messages.isEmpty()) {
                     showProgressView(false);
+                } else {
+                    // Empty chat + failed page: an earlier empty
+                    // answer may have set endReached, which would
+                    // suppress the retry below forever and leave
+                    // the skeleton/spinner as the whole history
+                    // (2026-12-30 video). A dialog with a top
+                    // message has history; keep retrying it.
+                    endReached[0] = false;
+                    cacheEndReached[0] = false;
                 }
                 if (chatAdapter != null) {
                     chatAdapter.updateRowsSafe();

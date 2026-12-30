@@ -12080,7 +12080,11 @@ public final class FlashBridge {
      *  The most recent chats still warm first. */
     private static void prefetchSyncCaches(ArrayList<String> topChats) {
         if (topChats != null) {
-            for (int i = 0; i < Math.min(6, topChats.size()); i += 2) {
+            // Top 10, still batches of 2 every 500 ms: Saved /
+            // bot / group chats just below the old top-6 cut
+            // opened on an empty cache + spinner while their
+            // history sat on the server (2026-12-30 video).
+            for (int i = 0; i < Math.min(10, topChats.size()); i += 2) {
                 ArrayList<String> batch = new ArrayList<>(
                         topChats.subList(i,
                                 Math.min(i + 2, topChats.size())));
@@ -12132,45 +12136,40 @@ public final class FlashBridge {
             return;
         }
         historyPrefetchAt[currentAccount()].put(chatUuid, System.currentTimeMillis());
+        // Same single-flight key as an open-chat first page
+        // (h|chat|0|50): opening the chat while its prefetch is
+        // in flight now JOINS that RPC instead of firing a
+        // duplicate history request competing with it on the
+        // 4-thread priority lane (the waiter timeout in
+        // singleRequestHistory used to do exactly that).
         try {
-            client().rpc("flash_chat_history", new JSONObject()
+            historyRpc("h|" + chatUuid + "|0|50",
+                    "flash_chat_history", new JSONObject()
                     .put("p_chat", chatUuid).put("p_limit", 50)
                     .put("p_before_seq", JSONObject.NULL),
-                    new FlashSupabaseClient.Callback<JSONArray>() {
-                @Override public void onSuccess(JSONArray rows) {
-                    JSONObject result = rpcObject(rows);
-                    boolean usable = result != null
-                            && result.has("messages");
-                    if (usable) {
-                        historyPrefetch[currentAccount()].put(chatUuid, result);
-                        historyPrefetchAt[currentAccount()].put(chatUuid,
-                                System.currentTimeMillis());
-                        storePrefetchedHistory(chatUuid, result);
-                        TLRPC.Peer peer =
-                                peerCache[currentAccount()].get(chatUuid);
-                        if (peer != null) {
-                            scheduleOlderHistoryPrefetch(chatUuid,
-                                    result, 0,
-                                    (oldest, depth) ->
-                                            prefetchOlderChatPage(
-                                                    chatUuid, peer,
-                                                    oldest, depth));
-                        }
-                    } else {
-                        historyPrefetchAt[currentAccount()]
-                                .remove(chatUuid);
-                    }
-                    drainHistoryWaiters(chatUuid, waiters,
-                            usable ? result : null);
-                }
-                @Override public void onError(int code, String msg) {
-                    // Retryable: do not let the throttle stamp of a
-                    // failed attempt block the next dialogs/open sync
-                    // for 10 s, and release open-chat waiters to
-                    // fetch fresh themselves.
+                    result -> {
+                boolean usable = result != null
+                        && result.has("messages");
+                if (usable) {
+                    historyPrefetch[currentAccount()].put(chatUuid, result);
+                    historyPrefetchAt[currentAccount()].put(chatUuid,
+                            System.currentTimeMillis());
+                    storePrefetchedHistory(chatUuid, result);
+                    // No one-page-ahead chain from dialogs
+                    // prefetch: 10 prefetched chats x 4 older
+                    // pages flooded the priority lane ahead of
+                    // the chat the user actually opened. The
+                    // chain still runs from an open/scroll page
+                    // (fetchHistoryPage), where it is wanted.
+                } else {
+                    // Retryable: do not let the throttle stamp of
+                    // a failed attempt block the next dialogs/open
+                    // sync, and release open-chat waiters to fetch
+                    // fresh themselves.
                     historyPrefetchAt[currentAccount()].remove(chatUuid);
-                    drainHistoryWaiters(chatUuid, waiters, null);
                 }
+                drainHistoryWaiters(chatUuid, waiters,
+                        usable ? result : null);
             });
         } catch (Exception ignored) {
             historyPrefetchAt[currentAccount()].remove(chatUuid);
@@ -19917,6 +19916,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

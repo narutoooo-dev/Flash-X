@@ -1192,12 +1192,24 @@ public final class FlashFiles {
                     // in place; the range is idempotent.
                     Exception last = null;
                     bytes = null;
-                    int attempts = publicBucket && limit <= 262144 ? 3 : 1;
+                    // Retry small ranges for ALL buckets: private
+                    // media/stories tiles (Posts/Archived) used
+                    // to get ONE attempt, so a transient blip
+                    // was a terminally blank tile. The range
+                    // read is idempotent.
+                    int attempts = limit <= 262144 ? 3 : 1;
                     for (int attempt = 0; attempt < attempts; attempt++) {
                         try {
                             bytes = FlashBridge.client().rawBytes("GET", url, null, null,
                                     !external && !publicBucket,
                                     external ? null : "bytes=" + offset + "-" + end);
+                            if (bytes == null || bytes.length == 0) {
+                                // An empty 200 body written as a
+                                // finished cache file paints blank
+                                // forever; treat it as a failure.
+                                throw new java.io.IOException(
+                                        "empty range body");
+                            }
                             last = null;
                             break;
                         } catch (Exception e) {
@@ -1262,6 +1274,7 @@ public final class FlashFiles {
         });
     }
 }
+
 
 
 

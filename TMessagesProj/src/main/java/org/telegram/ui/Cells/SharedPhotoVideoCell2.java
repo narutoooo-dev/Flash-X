@@ -275,6 +275,10 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
             ((currentMessageObject != null ? currentMessageObject.uploadingStory : null) == (messageObject != null ? messageObject.uploadingStory : null)) &&
             ((currentMessageObject != null ? currentMessageObject.parentStoriesList : null) == (messageObject != null ? messageObject.parentStoriesList : null)) &&
             mediaEqual(getStoryMedia(currentMessageObject), getStoryMedia(messageObject)) &&
+            // A blank/failed bitmap must not dedup: rebind (scroll
+            // back, reopen, heal purge) has to retry the load or
+            // the tile stays blank for the cell's lifetime.
+            imageReceiver.getBitmap() != null &&
             oldParentColumnsCount == parentColumnsCount &&
             (privacyType == 100) == isStoryPinned &&
             privacyType == getPrivacyType(messageObject) &&
@@ -1323,4 +1327,5 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         invalidate();
     }
 }
+
 

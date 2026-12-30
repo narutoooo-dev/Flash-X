@@ -912,6 +912,30 @@ public final class FlashEconomy {
                                      new java.io.FileInputStream(file)) {
                             int first = in.read();
                             bad = first != '{';
+                            if (!bad) {
+                                // Truncated Lottie JSON also starts
+                                // with '{' but never paints; require
+                                // a closing '}' near EOF.
+                                try (java.io.RandomAccessFile raf =
+                                             new java.io.RandomAccessFile(
+                                                     file, "r")) {
+                                    long len = raf.length();
+                                    bad = true;
+                                    for (long i = len - 1;
+                                            i >= 0 && i >= len - 64;
+                                            i--) {
+                                        raf.seek(i);
+                                        int c = raf.read();
+                                        if (c == ' ' || c == '\n'
+                                                || c == '\r'
+                                                || c == '\t') {
+                                            continue;
+                                        }
+                                        bad = c != '}';
+                                        break;
+                                    }
+                                }
+                            }
                         }
                     }
                     if (bad) file.delete();
@@ -919,7 +943,11 @@ public final class FlashEconomy {
             }
             if (document.thumbs != null) {
                 for (TLRPC.PhotoSize thumb : document.thumbs) {
-                    java.io.File file = loader.getPathToAttach(thumb, "png", false);
+                  // Original cells also load the thumb as "jpg"
+                  // (ImageReceiver default ext); a poisoned .jpg
+                  // name was never healed and blanked the tile.
+                  for (String ext : new String[]{"png", "jpg"}) {
+                    java.io.File file = loader.getPathToAttach(thumb, ext, false);
                     if (file != null && file.exists()) {
                         // Poison check by content, not exact size:
                         // catalog preview_size is missing/stale for
@@ -944,6 +972,7 @@ public final class FlashEconomy {
                         }
                         if (bad) file.delete();
                     }
+                  }
                 }
             }
         } catch (Throwable ignored) {}
@@ -4960,6 +4989,7 @@ public final class FlashEconomy {
     }
 
 }
+
 
 
 

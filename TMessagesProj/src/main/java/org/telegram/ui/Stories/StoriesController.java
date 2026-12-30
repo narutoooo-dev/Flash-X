@@ -4224,7 +4224,14 @@ public class StoriesController {
                     // state (error/done): only real rows paint.
                     return messageObjects.size();
                 }
-                return Math.max(messageObjects.size(), totalCount);
+                // Cap phantom skeleton cells to one page past
+                // the loaded rows: a stale/inflated totalCount
+                // rendered a full blank grid (Posts/Archived,
+                // 2026-12-30 video) for posts that do not exist
+                // (server: pinned=0, archived=1).
+                return Math.max(messageObjects.size(),
+                        Math.min(totalCount,
+                                messageObjects.size() + 30));
             } else {
                 return messageObjects.size();
             }
@@ -5397,5 +5404,6 @@ public class StoriesController {
         }));
     }
 }
+
 
 

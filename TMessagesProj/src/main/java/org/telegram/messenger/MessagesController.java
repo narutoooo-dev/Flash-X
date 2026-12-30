@@ -1480,7 +1480,15 @@ public class MessagesController extends BaseController implements NotificationCe
         } else if (date1 > date2) {
             return -1;
         }
-        return 0;
+        // Flash: last_message_date is whole seconds, so chats
+        // whose top messages landed in the same second tied at 0
+        // and swapped places on every dialogs merge (2026-12-30
+        // video: BotFather/#Batman/Saved all 8:53 PM reordering).
+        // top_message is the global server seq: a total order.
+        if (dialog1.top_message != dialog2.top_message) {
+            return dialog1.top_message < dialog2.top_message ? 1 : -1;
+        }
+        return Long.compare(dialog2.id, dialog1.id);
     };
 
     public void sortDialogsList(ArrayList<TLRPC.Dialog> dialogs) {
@@ -1516,7 +1524,15 @@ public class MessagesController extends BaseController implements NotificationCe
         } else if (date1 > date2) {
             return -1;
         }
-        return 0;
+        // Flash: last_message_date is whole seconds, so chats
+        // whose top messages landed in the same second tied at 0
+        // and swapped places on every dialogs merge (2026-12-30
+        // video: BotFather/#Batman/Saved all 8:53 PM reordering).
+        // top_message is the global server seq: a total order.
+        if (dialog1.top_message != dialog2.top_message) {
+            return dialog1.top_message < dialog2.top_message ? 1 : -1;
+        }
+        return Long.compare(dialog2.id, dialog1.id);
     };
 
     private Comparator<CommunityPeerDialog> communityPeerDialogComparator = (peer1, peer2) -> {
@@ -10215,11 +10231,19 @@ public class MessagesController extends BaseController implements NotificationCe
             // or the last sync is stale (>60 s, so edits/deletes
             // still land). A complete fresh cache page is the
             // whole paint with zero server load.
-            boolean cacheComplete = resCount >= count || isEnd;
+            // An empty cache page is never "complete": isEnd can
+            // be true from a poisoned hole row while the dialog
+            // top proves history exists, and the freshness stamp
+            // below is written before the fetch, so one failed
+            // sync suppressed every re-entry for a minute and
+            // the chat stayed blank/skeleton (2026-12-30 video:
+            // Saved Messages, Stickers, Flash Messenger, group).
+            boolean cacheComplete = resCount > 0
+                    && (resCount >= count || isEnd);
             long lastSavedQuery = lastSavedServerQueryTime.get(threadMessageId, 0L);
             boolean savedStale = lastSavedQuery == 0
                     || SystemClock.elapsedRealtime() - lastSavedQuery > 60 * 1000;
-            reload = !cacheComplete
+            reload = resCount == 0 || !cacheComplete
                     || (load_type == LOAD_FROM_UNREAD && savedStale);
         } else {
             // Flash history-instant: same rule for chats, channels,
@@ -10232,19 +10256,23 @@ public class MessagesController extends BaseController implements NotificationCe
             // history, no server round trip, no trickle. Thread
             // surfaces key freshness by dialog+thread so opening
             // comments never suppresses the channel's own sync.
-            boolean cacheComplete = resCount >= count || isEnd;
+            boolean cacheComplete = resCount > 0
+                    && (resCount >= count || isEnd);
             int cachedNewest = 0;
             for (int a = 0; a < messagesRes.messages.size(); a++) {
                 cachedNewest = Math.max(cachedNewest, messagesRes.messages.get(a).id);
             }
-            TLRPC.Dialog knownDialog = threadMessageId == 0 ? dialogs_dict.get(dialogId) : null;
+            // Thread/saved surfaces key freshness by thread, but
+            // the dialog top still proves newer history exists
+            // than an empty/truncated thread cache page.
+            TLRPC.Dialog knownDialog = dialogs_dict.get(dialogId);
             boolean topNewer = knownDialog != null && knownDialog.top_message > cachedNewest;
             long historyQueryKey = threadMessageId == 0 ? dialogId
                     : dialogId ^ (threadMessageId * 1000003L);
             long lastQuery = lastServerQueryTime.get(historyQueryKey, 0L);
             boolean stale = lastQuery == 0
                     || SystemClock.elapsedRealtime() - lastQuery > 60 * 1000;
-            reload = !cacheComplete || topNewer
+            reload = resCount == 0 || !cacheComplete || topNewer
                     || (load_type == LOAD_FROM_UNREAD && stale);
         }
         if (!DialogObject.isEncryptedDialog(dialogId) && isCache && reload) {
