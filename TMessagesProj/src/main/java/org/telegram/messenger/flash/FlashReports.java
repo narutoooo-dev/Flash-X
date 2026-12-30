@@ -311,7 +311,7 @@ final class FlashReports {
                             if (bot == null) {
                                 write(targetType, authorId, chatId,
                                         messageId, ref, category, details,
-                                        cb, boolResult);
+                                        cb, boolResult, subcategory);
                             } else {
                                 String botRef = bot.optString("username", "");
                                 if (botRef.isEmpty() || "null".equals(botRef)) {
@@ -331,7 +331,7 @@ final class FlashReports {
                     });
         } else {
             write(targetType, null, chatId, messageId, ref, category,
-                    details, cb, boolResult);
+                    details, cb, boolResult, subcategory);
         }
     }
 
@@ -470,4 +470,5 @@ final class FlashReports {
         return "other";
     }
 }
+
 

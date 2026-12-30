@@ -1017,9 +1017,10 @@ public class TranslateController extends BaseController {
         }
         // Delayed like checkDialogTranslatable's own notification:
         // this can run while cells are binding.
+        final boolean turnedOffFinal = turnedOff;
         AndroidUtilities.runOnUIThread(() -> {
             NotificationCenter.getInstance(currentAccount).postNotificationName(
-                turnedOff ? NotificationCenter.dialogTranslate : NotificationCenter.dialogIsTranslatable,
+                turnedOffFinal ? NotificationCenter.dialogTranslate : NotificationCenter.dialogIsTranslatable,
                 dialogId, false);
         }, 450);
     }
@@ -2628,3 +2629,4 @@ public class TranslateController extends BaseController {
 //        layout.setProgress(percent);
 //    }
 }
+
