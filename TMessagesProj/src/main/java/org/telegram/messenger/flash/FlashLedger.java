@@ -406,7 +406,7 @@ public final class FlashLedger {
         // ---- ephemeral (non-welcome) ----
         else if (o instanceof TL_ephemeral.TL_deleteMessage) {
             deleteEphemeral((TL_ephemeral.TL_deleteMessage) o, cb);
-        else if (o instanceof TLRPC.TL_contacts_getTopPeers) {
+        } else if (o instanceof TLRPC.TL_contacts_getTopPeers) {
             topPeers((TLRPC.TL_contacts_getTopPeers) o, cb);
         } else if (o instanceof TLRPC.TL_contacts_resetTopPeerRating) {
             TLRPC.TL_contacts_resetTopPeerRating req =
