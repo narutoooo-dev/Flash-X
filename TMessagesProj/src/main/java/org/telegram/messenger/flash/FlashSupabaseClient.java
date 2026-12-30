@@ -272,7 +272,8 @@ public final class FlashSupabaseClient {
     }
 
     private static int priorityOf(String label) {
-        if ("send_message".equals(label)) return 0;
+        if ("send_message".equals(label)
+                || "flash_secret_send".equals(label)) return 0;
         if ("wallet_transfer".equals(label)) return 1;
         if ("wallet_me".equals(label) || "wallet_peer".equals(label)) return 2;
         // Opening a chat outranks a background dialogs reload:
@@ -291,6 +292,16 @@ public final class FlashSupabaseClient {
         if ("select:messages".equals(label)
                 || "update:messages".equals(label)
                 || "update:polls".equals(label)) return 2;
+        // Gift catalog/owned rows are the profile Gifts grid and
+        // the send sheet: user-visible, tiny, and previously queued
+        // sheddable on the general pool behind the whole profile
+        // wave, so the grid sat on 3 flicker tiles while the
+        // server answered the same query in <1 ms (2026-12-30).
+        if ("select:gift_ownership".equals(label)
+                || "select:gifts_catalog".equals(label)
+                || "flash_gifts_home".equals(label)
+                || "flash_gift_collection_memberships".equals(label)
+                || "flash_gift_collection_items".equals(label)) return 3;
         // Presence heartbeat must never block user-visible work.
         if ("flash_presence_heartbeat".equals(label)) return 5;
         return 6;
@@ -412,7 +423,8 @@ public final class FlashSupabaseClient {
     private static boolean breakerCritical(String label) {
         if (label == null) return false;
         switch (label) {
-            case "send_message": case "wallet_transfer":
+            case "send_message": case "flash_secret_send":
+            case "wallet_transfer":
             case "create_direct_chat": case "bot_open_chat":
             case "flash_bootstrap": case "get_dialogs_full":
             case "flash_chat_history": case "flash_history_page":
@@ -421,6 +433,11 @@ public final class FlashSupabaseClient {
             case "mark_read": case "flash_delete_messages":
             case "select:messages": case "update:messages":
             case "update:polls":
+            case "select:gift_ownership":
+            case "select:gifts_catalog":
+            case "flash_gifts_home":
+            case "flash_gift_collection_memberships":
+            case "flash_gift_collection_items":
                 return true;
             default:
                 return label.startsWith("anon:");
@@ -1076,10 +1093,21 @@ public final class FlashSupabaseClient {
         // the existing chat), and a rich/long payload is exactly
         // what times out on a slow server: previously that first
         // 500 turned the bubble red with no retry at all.
-        if ((code == 500 || code == 408 || code == 409)
+        // 409 is transient ONLY for send_message (dedup-index race).
+        // For create_direct_chat/bot_open_chat a 409 is the
+        // deterministic chat_members->profiles FK violation when the
+        // peer is a bot whose username cache is cold: retrying it
+        // for the whole 45 s ladder kept /newbot on the clock and
+        // then surfaced PEER_ID_INVALID instead of falling through
+        // to the bots lookup immediately (2026-12-30 video).
+        if (code == 409) {
+            return "send_message".equals(label);
+        }
+        if ((code == 500 || code == 408)
                 && ("send_message".equals(label)
                 || "create_direct_chat".equals(label)
                 || "bot_open_chat".equals(label)
+                || "flash_secret_send".equals(label)
                 || (label != null && (label.startsWith("select:")
                 || label.startsWith("update:"))))) {
             return true;
@@ -1193,9 +1221,26 @@ public final class FlashSupabaseClient {
                 // 'not authenticated' red error; fail fast with the
                 // original AUTH_KEY_UNREGISTERED instead.
                 if (accessToken == null && refreshToken == null) {
-                    FileLog.e("FlashSupabaseClient " + label
-                            + " aborted: no session tokens");
-                    safeError(effectiveCallback, 401, "not authenticated");
+                    // Parked send class (send_message / resolve):
+                    // no session right now is not a permanent
+                    // refusal of THIS message. The original unsent
+                    // queue keeps the bubble in "sending" across a
+                    // re-login; erroring here turned it red and
+                    // excluded it from that queue forever. Park
+                    // and retry: a fresh login in this account
+                    // slot replaces the tokens and the next
+                    // attempt sends with the same client_msg_id.
+                    if (transientRetriesLeft > 1) {
+                        scheduleTransientRetry(method, url, body,
+                                effectiveCallback, transientRetriesLeft,
+                                label, 401, "session pending",
+                                deadlineAtMs, retryIndex);
+                    } else {
+                        FileLog.e("FlashSupabaseClient " + label
+                                + " aborted: no session tokens");
+                        safeError(effectiveCallback, 401,
+                                "not authenticated");
+                    }
                     return;
                 }
                 // Fresh session BEFORE the send when the access token
@@ -1255,7 +1300,10 @@ public final class FlashSupabaseClient {
                 // 4x8s, wallet 1x8s); a 12 s read x attempts used
                 // to finish after the deadline, so the late success
                 // was dropped and surfaces retried into the choke.
-                int readMs = "flash_chat_history".equals(label)
+                int readMs = "select:gift_ownership".equals(label)
+                        || "select:gifts_catalog".equals(label)
+                        || "flash_gifts_home".equals(label) ? 5_000
+                        : "flash_chat_history".equals(label)
                         || "flash_history_page".equals(label)
                         || "flash_thread_history".equals(label)
                         || "flash_saved_history".equals(label) ? 5_000
@@ -1351,7 +1399,9 @@ public final class FlashSupabaseClient {
                 pool.execute(task);
             }
         } catch (java.util.concurrent.RejectedExecutionException e) {
-            if ("send_message".equals(label)
+            if (("send_message".equals(label)
+                    || "select:gift_ownership".equals(label)
+                    || "select:gifts_catalog".equals(label))
                     && transientRetriesLeft > 1) {
                 // Queue-full is transient: keep the bubble pending
                 // and retry, never an instant red send.
@@ -1384,12 +1434,19 @@ public final class FlashSupabaseClient {
                 : retryIndex == 1 ? 1500
                 : retryIndex == 2 ? 4000
                 : retryIndex == 3 ? 8000 : 15000;
-        if ("send_message".equals(label) && retryIndex >= 4) {
-            // Last retries inside the 75 s send deadline: capped
-            // 15 s spacing, same p_client_msg_id on every attempt
-            // = no duplicates. Past the deadline the original
-            // unsent queue owns the retry, not a stuck clock.
-            delayMs = 15000;
+        if (("send_message".equals(label)
+                || "create_direct_chat".equals(label)
+                || "bot_open_chat".equals(label)
+                || "flash_secret_send".equals(label))
+                && retryIndex >= 4) {
+            // Parked send class: capped 30 s spacing forever,
+            // same p_client_msg_id on every attempt = no
+            // duplicates. There is no deadline error for this
+            // class (see rpc()): a transient failure must never
+            // become a red bubble, because the original marks
+            // ANY error callback SEND_ERROR and its unsent
+            // queue then excludes the message permanently.
+            delayMs = 30000;
         }
         if (label != null && (label.startsWith("select:")
                 || label.startsWith("update:"))) {
@@ -1786,11 +1843,17 @@ public final class FlashSupabaseClient {
         // had NO transient retry: one blip red-failed the send/edit
         // before send_message ever ran. Bounded to messages so
         // background selects cannot storm a slow server.
-        boolean retryable = "messages".equals(table);
+        // Every select is a read: bounded transient retry for all
+        // tables, not only messages. The send path depends on
+        // select:bots (cold bot-username cache) and select:chats
+        // (group/channel type) before send_message ever runs; one
+        // blip there used to surface PEER_ID_INVALID red although
+        // the peer was fine. Breaker still sheds these fast while
+        // the server chokes (select:messages stays critical).
         requestArray("GET", FlashServerConfig.REST_URL + "/" + table + "?"
                 + safeProfilesQuery(table, query), null, true,
                 withDeadline("select:" + table, 30_000, callback),
-                false, retryable ? 3 : 1, "select:" + table,
+                false, 3, "select:" + table,
                 System.currentTimeMillis() + 30_000, 0);
     }
 
@@ -1838,8 +1901,11 @@ public final class FlashSupabaseClient {
         try {
             return rawBytesOnce(method, url, body, contentType, auth, range);
         } catch (HttpError e) {
+            // Force: this is a user media send/upload, not a
+            // background read; a refresh backoff from an earlier
+            // 429/5xx must not fail the upload outright.
             if (auth && e.code == 401 && refreshToken != null
-                    && refreshOnce(sentToken, false)) {
+                    && refreshOnce(sentToken, true)) {
                 return rawBytesOnce(method, url, body, contentType, auth, range);
             }
             throw e;
@@ -1994,6 +2060,9 @@ public final class FlashSupabaseClient {
         boolean idempotent = "send_message".equals(fn)
                 || "create_direct_chat".equals(fn)
                 || "bot_open_chat".equals(fn)
+                // Secret-chat send dedups server-side on
+                // (chat, sender, random_id): same parked class.
+                || "flash_secret_send".equals(fn)
                 // wallet_transfer dedups server-side on the
                 // p_idempotency key (same args/key on every retry),
                 // so a transport retry can never double-debit.
@@ -2039,14 +2108,28 @@ public final class FlashSupabaseClient {
                 || "flash_history_page".equals(fn)
                 || "flash_thread_history".equals(fn)
                 || "flash_saved_history".equals(fn);
-        // Send deadline 75 s (was 25 min): a /newbot to BotFather
-        // sat on the pending clock with no reply and no error for
-        // the whole ladder (2026-12-30 video) because every retry
-        // kept failing inside a 25-minute deadline. 75 s rides out
-        // a session renewal / network blip, then the original
-        // timeout surface + unsent-queue retry (same random_id,
-        // server dedup) takes over instead of a stuck clock.
-        long deadlineMs = "send_message".equals(fn) ? 75_000
+        // Parked send class: send_message + the two peer-resolve
+        // RPCs have NO deadline and no attempt cap. The previous
+        // 75 s / 45 s deadlines answered FLASH_SEND_TIMEOUT /
+        // PEER_ID_INVALID, and the original SendMessagesHelper
+        // marks ANY error callback SEND_ERROR (red) while its
+        // unsent queue only re-sends send_state=SENDING -- so a
+        // transient outage, a slow session renewal or a cold
+        // bot-peer resolve permanently red-failed the bubble and
+        // nothing ever auto-retried it (2026-12-30 video: /newbot
+        // red in the chat list, Batman text on the clock, and no
+        // message row reached the server). Like the original
+        // connection queue, a transient failure now stays in
+        // "sending" with capped backoff until it lands; only a
+        // deterministic server refusal (guard 400/403, shape
+        // 404/422) answers an error, which is the only red.
+        // Idempotency makes parking safe: send_message dedups on
+        // p_client_msg_id, resolve RPCs return the existing chat.
+        boolean parkedSend = "send_message".equals(fn)
+                || "create_direct_chat".equals(fn)
+                || "bot_open_chat".equals(fn)
+                || "flash_secret_send".equals(fn);
+        long deadlineMs = parkedSend ? 0
                 : "wallet_transfer".equals(fn) ? 45_000
                 : walletRead ? 15_000
                 : historyRead ? 20_000
@@ -2057,17 +2140,20 @@ public final class FlashSupabaseClient {
         // foreground/realtime; one bounded attempt, no ladder that
         // outlives the deadline. Generic RPCs: one attempt, but
         // labelled (breaker class + pre-refresh + priority).
-        int attempts = "wallet_transfer".equals(fn) ? 4
+        int attempts = parkedSend ? Integer.MAX_VALUE
+                : "wallet_transfer".equals(fn) ? 4
                 : walletRead ? 1
                 : "flash_presence_heartbeat".equals(fn) ? 1
                 : historyRead ? 3
-                : "send_message".equals(fn) ? 7 : idempotent ? 7 : retryableRead ? 4 : 1;
+                : idempotent ? 7 : retryableRead ? 4 : 1;
         FileLog.d("FlashSupabaseClient rpc start " + fn
                 + " account=" + account + " attempts=" + attempts);
         requestArray("POST", FlashServerConfig.REST_URL + "/rpc/" + fn, args,
-                true, withDeadline(fn, deadlineMs, callback), false,
+                true, parkedSend ? callback
+                        : withDeadline(fn, deadlineMs, callback), false,
                 attempts, fn,
-                System.currentTimeMillis() + deadlineMs, 0);
+                parkedSend ? 0
+                        : System.currentTimeMillis() + deadlineMs, 0);
     }
 
     /**
@@ -2084,6 +2170,7 @@ public final class FlashSupabaseClient {
                 "anon:" + fn, System.currentTimeMillis() + 30_000, 0);
     }
 }
+
 
 
 

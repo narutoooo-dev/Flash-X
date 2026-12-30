@@ -273,32 +273,50 @@ public final class FlashFiles {
 
     public static void upload(String bucket, String path, byte[] bytes, String mime,
                               Runnable done, Runnable error) {
+        uploadAttempt(bucket, path, bytes, mime, done, error, 0);
+    }
+
+    private static void uploadAttempt(String bucket, String path,
+            byte[] bytes, String mime, Runnable done, Runnable error,
+            int attempt) {
         executeBound(() -> {
-            // One transient storage/network failure used to leave the
-            // message on the red clock forever (small @stickers PNG
-            // included). Same path + x-upsert makes retry idempotent.
-            Exception last = null;
-            for (int attempt = 0; attempt < 3; attempt++) {
-                try {
-                    FlashBridge.client().rawBytes("POST",
-                            FlashServerConfig.STORAGE_URL + "/object/" + bucket + "/" + path,
-                            bytes, mime == null ? "application/octet-stream" : mime, true, null);
-                    if (done != null) done.run();
+            // Parked upload: same path + x-upsert makes every retry
+            // idempotent, so a transient storage/network/session
+            // failure retries with capped backoff until it lands
+            // instead of erroring after 3 attempts -- the caller
+            // turned that error into MEDIA_INVALID and the original
+            // red-failed the media bubble permanently (its unsent
+            // queue excludes SEND_ERROR). Only a deterministic
+            // storage refusal (400/403/404/413/422) errors. Retries
+            // re-queue through FlashGuard.delayed instead of
+            // sleeping on a pool thread, so parked uploads never
+            // starve downloads/avatars of the 8-thread pool.
+            try {
+                FlashBridge.client().rawBytes("POST",
+                        FlashServerConfig.STORAGE_URL + "/object/" + bucket + "/" + path,
+                        bytes, mime == null ? "application/octet-stream" : mime, true, null);
+                if (done != null) done.run();
+            } catch (Exception e) {
+                int code = e instanceof FlashSupabaseClient.HttpError
+                        ? ((FlashSupabaseClient.HttpError) e).code : -1;
+                boolean permanent = code == 400 || code == 403
+                        || code == 404 || code == 413 || code == 422;
+                FileLog.e("FlashFiles upload attempt=" + attempt
+                        + " http=" + code + " permanent=" + permanent);
+                if (permanent) {
+                    if (error != null) error.run();
                     return;
-                } catch (Exception e) {
-                    last = e;
-                    FileLog.e(e);
-                    if (attempt < 2) {
-                        try { Thread.sleep(800L * (attempt + 1)); }
-                        catch (InterruptedException ie) {
-                            Thread.currentThread().interrupt();
-                            break;
-                        }
-                    }
                 }
+                long delay = attempt <= 0 ? 800
+                        : attempt == 1 ? 1600
+                        : attempt == 2 ? 3200
+                        : attempt == 3 ? 6400
+                        : attempt == 4 ? 12800
+                        : attempt == 5 ? 25600 : 30000;
+                FlashGuard.delayed("upload-retry", delay,
+                        () -> uploadAttempt(bucket, path, bytes, mime,
+                                done, error, attempt + 1));
             }
-            if (last != null) FileLog.e(last);
-            if (error != null) error.run();
         });
     }
 
@@ -1159,9 +1177,30 @@ public final class FlashFiles {
                     System.arraycopy(halves[1], 0, bytes,
                             halves[0].length, halves[1].length);
                 } else {
-                    bytes = FlashBridge.client().rawBytes("GET", url, null, null,
-                            !external && !publicBucket,
-                            external ? null : "bytes=" + offset + "-" + end);
+                    // Small public artwork (gift .tgs/PNG thumb,
+                    // sticker/emoji): one transient storage blip
+                    // used to fail the FileLoadOperation for good
+                    // (see error mapping below), leaving a blank
+                    // gift tile until rebind/restart. Retry twice
+                    // in place; the range is idempotent.
+                    Exception last = null;
+                    bytes = null;
+                    int attempts = publicBucket && limit <= 262144 ? 3 : 1;
+                    for (int attempt = 0; attempt < attempts; attempt++) {
+                        try {
+                            bytes = FlashBridge.client().rawBytes("GET", url, null, null,
+                                    !external && !publicBucket,
+                                    external ? null : "bytes=" + offset + "-" + end);
+                            last = null;
+                            break;
+                        } catch (Exception e) {
+                            last = e;
+                            if (attempt + 1 < attempts) {
+                                Thread.sleep(400L * (attempt + 1));
+                            }
+                        }
+                    }
+                    if (last != null) throw last;
                 }
                 if (bytes.length > Math.max(1, limit)) {
                     // A 200 full-file answer to a Range request must
@@ -1193,7 +1232,14 @@ public final class FlashFiles {
                 }
             } catch (Exception e) {
                 FileLog.e(e);
-                FlashBridge.err(cb, 404, "FILE_REFERENCE_EXPIRED");
+                // The reference is valid (bucket/path parsed); this
+                // is a transient storage failure. Reporting
+                // FILE_REFERENCE_EXPIRED sent FileLoadOperation
+                // into FileRefController, which cannot refresh a
+                // gift/sticker parent, so the tile failed terminally
+                // blank. A plain error lets the next bind/prefetch
+                // retry the same valid reference.
+                FlashBridge.err(cb, 500, "FLASH_ERROR");
                 if (waiters != null) {
                     java.util.List<RequestDelegate> copy;
                     synchronized (waiters) {
@@ -1202,14 +1248,14 @@ public final class FlashFiles {
                     }
                     SMALL_PUBLIC_INFLIGHT.remove(cacheKey, waiters);
                     for (RequestDelegate waiter : copy) {
-                        FlashBridge.err(waiter, 404,
-                                "FILE_REFERENCE_EXPIRED");
+                        FlashBridge.err(waiter, 500, "FLASH_ERROR");
                     }
                 }
             }
         });
     }
 }
+
 
 
 

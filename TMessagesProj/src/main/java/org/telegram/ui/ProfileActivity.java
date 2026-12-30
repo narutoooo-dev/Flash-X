@@ -1397,14 +1397,47 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     /**
+     * A profile colour can itself be white/grey (a mono palette, a light collectible backdrop, a server
+     * palette with no dark variant): white header/content text over it is unreadable, expanded photo or not.
+     * Every foreground that used to assume "peer colour = white text" goes through these instead, judged by
+     * the brighter end of the gradient (the worst case), in light and dark themes alike.
+     */
+    private boolean peerColorIsLight() {
+        if (peerColor == null) {
+            return false;
+        }
+        final boolean dark = Theme.isCurrentThemeDark();
+        final float brightness = Math.max(
+            AndroidUtilities.computePerceivedBrightness(peerColor.getBgColor1(dark)),
+            AndroidUtilities.computePerceivedBrightness(peerColor.getBgColor2(dark)));
+        return brightness > 0.58f;
+    }
+
+    private int peerHeaderColor() {
+        return peerColorIsLight() ? 0xFF1C1C1E : Color.WHITE;
+    }
+
+    private int peerHeaderSelectorColor() {
+        return peerColorIsLight() ? 0x20000000 : 0x20ffffff;
+    }
+
+    private int peerHeaderStrongSelectorColor() {
+        return peerColorIsLight() ? 0x33000000 : Theme.ACTION_BAR_WHITE_SELECTOR_COLOR;
+    }
+
+    /**
      * Light content over the colours, unless they are too light for white text. Changing it re-applies the colours of
      * the rows and the pages (their theme bindings and their own drawing).
      */
     private void updateContentLight(boolean animated) {
         boolean light = newDesign && topView != null && topView.hasColorById;
         if (light) {
-            final int middle = ColorUtils.blendARGB(topView.color1, topView.color2, 0.5f);
-            light = AndroidUtilities.computePerceivedBrightness(middle) < 0.78f;
+            // white/alpha content only where even the brighter end of the colours (and the cards over
+            // them, ~0.75 of their brightness) keeps it readable; a white/grey profile keeps dark content
+            final float brightness = Math.max(
+                AndroidUtilities.computePerceivedBrightness(topView.color1),
+                AndroidUtilities.computePerceivedBrightness(topView.color2));
+            light = brightness < 0.58f;
         }
         if (contentLightTarget == light && (contentLightAnimator != null || contentLight == (light ? 1f : 0f))) {
             return;
@@ -2918,7 +2951,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         };
         actionBar.setForceSkipTouches(true);
         actionBar.setBackgroundColor(Color.TRANSPARENT);
-        actionBar.setItemsBackgroundColor(peerColor != null ? 0x20ffffff : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), false);
+        actionBar.setItemsBackgroundColor(peerColor != null ? peerHeaderSelectorColor() : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), false);
         actionBar.setItemsColor(getThemedColor(Theme.key_actionBarDefaultIcon), false);
         actionBar.setItemsColor(getThemedColor(Theme.key_actionBarDefaultIcon), true);
         actionBar.setCastShadows(false);
@@ -6236,7 +6269,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             public void onAnimationEnd(Animator animation) {
                 // the listeners of the expansion change the visibility of the header's images
                 glassEngine.invalidate();
-                actionBar.setItemsBackgroundColor(isPulledDown ? Theme.ACTION_BAR_WHITE_SELECTOR_COLOR : peerColor != null ? 0x20ffffff : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), false);
+                actionBar.setItemsBackgroundColor(isPulledDown ? Theme.ACTION_BAR_WHITE_SELECTOR_COLOR : peerColor != null ? peerHeaderSelectorColor() : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), false);
                 avatarImage.clearForeground();
                 doNotSetForeground = false;
                 updateStoriesViewBounds(false);
@@ -7053,7 +7086,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         if (lockIconDrawable != null) {
-            lockIconDrawable.setColorFilter(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_chat_lockIcon), Color.WHITE, value), PorterDuff.Mode.MULTIPLY);
+            lockIconDrawable.setColorFilter(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, value) : ColorUtils.blendARGB(getThemedColor(Theme.key_chat_lockIcon), Color.WHITE, value), PorterDuff.Mode.MULTIPLY);
         }
 
         if (verifiedCrossfadeDrawable != null) {
@@ -7123,8 +7156,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             showStatusButton.setBackgroundColor(ColorUtils.blendARGB(Theme.multAlpha(Theme.adaptHSV(actionBarBackgroundColor, +0.18f, -0.1f), 0.5f), 0x23ffffff, currentExpandAnimatorValue));
         }
 
-        nameTextView.setTextColor(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
-        actionBar.setItemsColor(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, value), false);
+        nameTextView.setTextColor(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, currentExpandAnimatorValue) : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+        actionBar.setItemsColor(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, value) : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, value), false);
         actionBar.setMenuOffsetSuppressed(true);
 
         avatarImage.setForegroundAlpha(value);
@@ -8450,23 +8483,23 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             topView.invalidate();
 
-            int color1 = peerColor != null ? Color.WHITE : getThemedColor(Theme.key_profile_title);
+            int color1 = peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_profile_title);
             int color2 = getThemedColor(Theme.key_player_actionBarTitle);
             int c = AndroidUtilities.getOffsetColor(color1, color2, value, 1.0f);
             nameTextView.setTextColor(c);
             if (lockIconDrawable != null) {
-                lockIconDrawable.setColorFilter(peerColor != null ? Color.WHITE : c, PorterDuff.Mode.MULTIPLY);
+                lockIconDrawable.setColorFilter(peerColor != null ? peerHeaderColor() : c, PorterDuff.Mode.MULTIPLY);
             }
             if (scamDrawable != null) {
                 color1 = getThemedColor(Theme.key_avatar_subtitleInProfileBlue);
                 scamDrawable.setColor(AndroidUtilities.getOffsetColor(color1, color2, value, 1.0f));
             }
 
-            color1 = peerColor != null ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon);
+            color1 = peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_actionBarDefaultIcon);
             color2 = getThemedColor(Theme.key_actionBarActionModeDefaultIcon);
             actionBar.setItemsColor(AndroidUtilities.getOffsetColor(color1, color2, value, 1.0f), false);
 
-            color1 = peerColor != null ? Theme.ACTION_BAR_WHITE_SELECTOR_COLOR : peerColor != null ? 0x20ffffff : getThemedColor(Theme.key_avatar_actionBarSelectorBlue);
+            color1 = peerColor != null ? peerHeaderStrongSelectorColor() : peerColor != null ? peerHeaderSelectorColor() : getThemedColor(Theme.key_avatar_actionBarSelectorBlue);
             color2 = getThemedColor(Theme.key_actionBarActionModeDefaultSelector);
             actionBar.setItemsBackgroundColor(AndroidUtilities.getOffsetColor(color1, color2, value, 1.0f), false);
 
@@ -8480,7 +8513,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             if (verifiedCheckDrawable != null) {
-                color1 = peerColor != null ? Color.WHITE : dontApplyPeerColor(getThemedColor(Theme.key_profile_verifiedCheck));
+                color1 = peerColor != null ? peerHeaderColor() : dontApplyPeerColor(getThemedColor(Theme.key_profile_verifiedCheck));
                 color2 = getThemedColor(Theme.key_windowBackgroundWhite);
                 verifiedCheckDrawable.setColorFilter(AndroidUtilities.getOffsetColor(color1, color2, value, 1.0f), PorterDuff.Mode.MULTIPLY);
             }
@@ -9591,13 +9624,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 avatarImage.setBlurRadiusProgressForExpand(avatarAnimationProgress, avatarScale, true);
 
                 overlaysView.setAlphaValue(avatarAnimationProgress, false);
-                actionBar.setItemsColor(ColorUtils.blendARGB(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, avatarAnimationProgress), false);
+                actionBar.setItemsColor(ColorUtils.blendARGB(peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, avatarAnimationProgress), false);
 
                 if (scamDrawable != null) {
                     scamDrawable.setColor(ColorUtils.blendARGB(getThemedColor(Theme.key_avatar_subtitleInProfileBlue), Color.argb(179, 255, 255, 255), avatarAnimationProgress));
                 }
                 if (lockIconDrawable != null) {
-                    lockIconDrawable.setColorFilter(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_chat_lockIcon), Color.WHITE, avatarAnimationProgress), PorterDuff.Mode.MULTIPLY);
+                    lockIconDrawable.setColorFilter(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, avatarAnimationProgress) : ColorUtils.blendARGB(getThemedColor(Theme.key_chat_lockIcon), Color.WHITE, avatarAnimationProgress), PorterDuff.Mode.MULTIPLY);
                 }
                 if (verifiedCrossfadeDrawable != null) {
                     verifiedCrossfadeDrawable.setProgress(avatarAnimationProgress);
@@ -10801,12 +10834,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         topView.setBackgroundColor(ColorUtils.blendARGB(actionBarColor, color, progress));
         timerDrawable.setBackgroundColor(ColorUtils.blendARGB(actionBarColor2, color, progress));
 
-        color = peerColor != null ? Color.WHITE : AvatarDrawable.getIconColorForId(userId != 0 || ChatObject.isChannel(chatId, currentAccount) && !currentChat.megagroup ? 5 : chatId, resourcesProvider);
+        color = peerColor != null ? peerHeaderColor() : AvatarDrawable.getIconColorForId(userId != 0 || ChatObject.isChannel(chatId, currentAccount) && !currentChat.megagroup ? 5 : chatId, resourcesProvider);
         int iconColor = getThemedColor(Theme.key_actionBarDefaultIcon);
         actionBar.setItemsColor(ColorUtils.blendARGB(iconColor, color, avatarAnimationProgress), false);
 
-        color = peerColor != null ? Color.WHITE : getThemedColor(Theme.key_profile_title);
-        int titleColor = /*peerColor != null ? Color.WHITE :*/ getThemedColor(Theme.key_actionBarDefaultTitle);
+        color = peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_profile_title);
+        int titleColor = /*peerColor != null ? peerHeaderColor() :*/ getThemedColor(Theme.key_actionBarDefaultTitle);
         if (nameTextView != null && playProfileAnimation != 2) {
             nameTextView.setTextColor(ColorUtils.blendARGB(titleColor, color, progress));
         }
@@ -12895,8 +12928,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             showStatusButton.setBackgroundColor(ColorUtils.blendARGB(Theme.multAlpha(Theme.adaptHSV(actionBarBackgroundColor, +0.18f, -0.1f), 0.5f), 0x23ffffff, currentExpandAnimatorValue));
         }
         if (actionBar != null) {
-            actionBar.setItemsColor(ColorUtils.blendARGB(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), getThemedColor(Theme.key_actionBarActionModeDefaultIcon), mediaHeaderAnimationProgress), false);
-            actionBar.setItemsBackgroundColor(ColorUtils.blendARGB(peerColor != null ? Theme.ACTION_BAR_WHITE_SELECTOR_COLOR : peerColor != null ? 0x20ffffff : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), getThemedColor(Theme.key_actionBarActionModeDefaultSelector), mediaHeaderAnimationProgress), false);
+            actionBar.setItemsColor(ColorUtils.blendARGB(peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_actionBarDefaultIcon), getThemedColor(Theme.key_actionBarActionModeDefaultIcon), mediaHeaderAnimationProgress), false);
+            actionBar.setItemsBackgroundColor(ColorUtils.blendARGB(peerColor != null ? peerHeaderStrongSelectorColor() : peerColor != null ? peerHeaderSelectorColor() : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), getThemedColor(Theme.key_actionBarActionModeDefaultSelector), mediaHeaderAnimationProgress), false);
         }
         if (verifiedDrawable != null) {
             final int color1 = peerColor != null ? Theme.adaptHSV(ColorUtils.blendARGB(peerColor.getColor2(), peerColor.hasColor6(Theme.isCurrentThemeDark()) ? peerColor.getColor5() : peerColor.getColor3(), .4f), +.1f, Theme.isCurrentThemeDark() ? -.1f : -.08f) : getThemedColor(Theme.key_profile_verifiedBackground);
@@ -12904,18 +12937,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             verifiedDrawable.setColorFilter(AndroidUtilities.getOffsetColor(color1, color2, mediaHeaderAnimationProgress, 1.0f), PorterDuff.Mode.MULTIPLY);
         }
         if (verifiedCheckDrawable != null) {
-            final int color1 = peerColor != null ? Color.WHITE : dontApplyPeerColor(getThemedColor(Theme.key_profile_verifiedCheck));
+            final int color1 = peerColor != null ? peerHeaderColor() : dontApplyPeerColor(getThemedColor(Theme.key_profile_verifiedCheck));
             final int color2 = getThemedColor(Theme.key_windowBackgroundWhite);
             verifiedCheckDrawable.setColorFilter(AndroidUtilities.getOffsetColor(color1, color2, mediaHeaderAnimationProgress, 1.0f), PorterDuff.Mode.MULTIPLY);
         }
         if (nameTextView != null) {
-            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB(peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
         }
         if (autoDeletePopupWrapper != null && autoDeletePopupWrapper.textView != null) {
             autoDeletePopupWrapper.textView.invalidate();
         }
         if (lockIconDrawable != null) {
-            lockIconDrawable.setColorFilter(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_chat_lockIcon), Color.WHITE, avatarAnimationProgress), PorterDuff.Mode.MULTIPLY);
+            lockIconDrawable.setColorFilter(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, avatarAnimationProgress) : ColorUtils.blendARGB(getThemedColor(Theme.key_chat_lockIcon), Color.WHITE, avatarAnimationProgress), PorterDuff.Mode.MULTIPLY);
         }
         if (musicView != null) {
             musicView.setColor(peerColor);
@@ -12982,6 +13015,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } else {
                     return adaptedColors.valueAt(index);
                 }
+            }
+            if (peerColorIsLight()) {
+                // the story/accent colour itself may be white/grey: dark status/accent on a light profile
+                return online != null && online ? 0xFF1E8E3E : 0xB31C1C1E;
             }
             final int baseColor = getThemedColor(actionBar ? Theme.key_actionBarDefault : Theme.key_windowBackgroundWhiteBlueIcon);
             final int storyColor = ColorUtils.blendARGB(peerColor.getStoryColor1(Theme.isCurrentThemeDark()), peerColor.getStoryColor2(Theme.isCurrentThemeDark()), .5f);
@@ -16670,6 +16707,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else if (contentLightTarget && getBackdropProgress() > 0.5f) {
             // the status bar over the profile's colours is white, as the texts over them
             return false;
+        } else if (peerColorIsLight() && getBackdropProgress() > 0.5f) {
+            // a white/grey profile: dark status-bar icons, as its dark header texts
+            return true;
         } else if (mediaHeaderVisible || headerBlurFactor > 0.5f) {
             color = getThemedColor(Theme.key_windowBackgroundWhite);
         } else if (peerColor != null) {
@@ -17931,8 +17971,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         ACTIONBAR_HEADER_PROGRESS.set(actionBar, mediaHeaderAnimationProgress);
         if (mediaHeaderAnimationProgress <= 0 && currentExpandAnimatorValue > 0) {
-            nameTextView.setTextColor(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
-            actionBar.setItemsColor(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, currentExpandAnimatorValue), false);
+            nameTextView.setTextColor(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, currentExpandAnimatorValue) : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+            actionBar.setItemsColor(peerColor != null ? ColorUtils.blendARGB(peerHeaderColor(), Color.WHITE, currentExpandAnimatorValue) : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, currentExpandAnimatorValue), false);
         }
     }
 
@@ -17947,7 +17987,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             }
                         }
                         if (lockIconDrawable != null) {
-                            lockIconDrawable.setColorFilter(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_chat_lockIcon), PorterDuff.Mode.MULTIPLY);
+                            lockIconDrawable.setColorFilter(peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_chat_lockIcon), PorterDuff.Mode.MULTIPLY);
                         }
                         if (scamDrawable != null) {
                             scamDrawable.setColor(getThemedColor(Theme.key_avatar_subtitleInProfileBlue));
@@ -17956,8 +17996,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             nameTextView.setTextColor(getThemedColor(Theme.key_profile_title));
                         }
                         if (actionBar != null) {
-                            actionBar.setItemsColor(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), false);
-                            actionBar.setItemsBackgroundColor(peerColor != null ? 0x20ffffff : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), false);
+                            actionBar.setItemsColor(peerColor != null ? peerHeaderColor() : getThemedColor(Theme.key_actionBarDefaultIcon), false);
+                            actionBar.setItemsBackgroundColor(peerColor != null ? peerHeaderSelectorColor() : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), false);
                         }
         //                if (sharedMediaLayout != null) {
         //                    sharedMediaLayout.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
@@ -17999,6 +18039,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         keys.add(Theme.key_avatar_actionBarSelectorBlue);
     }
 }
+
 
 
 

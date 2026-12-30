@@ -1050,6 +1050,9 @@ final class FlashChats {
                 @Override public void onError() {
                     FlashBridge.err(cb, 400, "PEER_ID_INVALID");
                 }
+                @Override public void onError(int code, String msg) {
+                    FlashBridge.errResolve(cb, code, msg);
+                }
             });
             return true;
         }
@@ -5280,6 +5283,11 @@ final class FlashChats {
 
     private static void forwardMessages(TLRPC.TL_messages_forwardMessages req,
                                         RequestDelegate cb) {
+        forwardMessages(req, cb, 0);
+    }
+
+    private static void forwardMessages(TLRPC.TL_messages_forwardMessages req,
+                                        RequestDelegate cb, int attempt) {
         if (req.id == null || req.id.isEmpty()) {
             FlashBridge.ok(cb, new TLRPC.TL_updates());
             return;
@@ -5295,7 +5303,18 @@ final class FlashChats {
         // updateMessageID, and a user retry duplicated the subset
         // when its random_id list entry was missing.
         if (ids.size() != req.id.size()) {
-            FlashBridge.err(cb, 400, "MSG_ID_INVALID");
+            // Unmapped seq is usually a cold id map (search /
+            // notification entry before history landed), not a
+            // deleted message: park-retry while dialogs/history
+            // populate the mapping, then answer the permanent
+            // error. Immediate MSG_ID_INVALID red-failed forwards
+            // that would have worked seconds later.
+            if (attempt < 6) {
+                FlashGuard.delayed("forward-idmap", 3_000,
+                        () -> forwardMessages(req, cb, attempt + 1));
+            } else {
+                FlashBridge.err(cb, 400, "MSG_ID_INVALID");
+            }
             return;
         }
         FlashBridge.client().select("messages",
@@ -5376,10 +5395,25 @@ final class FlashChats {
                                         FlashBridge.err(cb, 400,
                                                 "PEER_ID_INVALID");
                                     }
+                                    @Override public void onError(
+                                            int code, String msg) {
+                                        FlashBridge.errResolve(cb, code,
+                                                msg);
+                                    }
                                 });
                     }
                     @Override public void onError(int code, String msg) {
-                        FlashBridge.err(cb, 500, "FLASH_ERROR");
+                        if (FlashBridge.isTransientSendFailure(
+                                code, msg)) {
+                            // Source-row select blip: park-retry
+                            // the whole forward (nothing sent yet,
+                            // per-item random_id dedups on retry).
+                            FlashGuard.delayed("forward-source",
+                                    5_000, () -> forwardMessages(req,
+                                            cb, attempt + 1));
+                        } else {
+                            FlashBridge.err(cb, 500, "FLASH_ERROR");
+                        }
                     }
                 });
     }
@@ -5709,7 +5743,15 @@ final class FlashChats {
                 cb.onUploaded(null, null, null, null, true);
             }
             @Override public void onError(int code, String msg) {
-                cb.onUploaded(null, null, null, null, true);
+                if (FlashBridge.isTransientSendFailure(code, msg)) {
+                    // Park-retry the resolve: reporting peerError
+                    // here turned a select/session blip into a
+                    // permanent PEER_ID_INVALID album failure.
+                    FlashGuard.delayed("album-resolve", 5_000,
+                            () -> uploadAlbumItem(peer, media, cb));
+                } else {
+                    cb.onUploaded(null, null, null, null, true);
+                }
             }
         });
     }
@@ -9173,6 +9215,7 @@ final class FlashChats {
                 });
     }
 }
+
 
 
 

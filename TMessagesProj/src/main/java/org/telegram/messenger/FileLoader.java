@@ -1466,11 +1466,25 @@ public class FileLoader extends BaseController {
         if (sizes == null || sizes.isEmpty()) {
             return null;
         }
+        // A cached/stripped size carries no downloadable location: if it wins over a real size, the cell
+        // can only show whatever stale bytes it holds (blank for old zero-dimension-era media) and never
+        // re-requests from the server. Prefer location-bearing sizes; fall back only if there are none.
+        boolean hasLocationSize = false;
+        for (int a = 0; a < sizes.size(); a++) {
+            TLRPC.PhotoSize obj = sizes.get(a);
+            if (obj != null && obj != toIgnore && !(obj instanceof TLRPC.TL_photoSizeEmpty)
+                && !(obj instanceof TLRPC.TL_photoPathSize) && !(obj instanceof TLRPC.TL_photoStrippedSize)
+                && !(obj instanceof TLRPC.TL_photoCachedSize) && obj.location != null) {
+                hasLocationSize = true;
+                break;
+            }
+        }
         int lastSide = 0;
         TLRPC.PhotoSize closestObject = null;
         for (int a = 0; a < sizes.size(); a++) {
             TLRPC.PhotoSize obj = sizes.get(a);
-            if (obj == null || obj == toIgnore || obj instanceof TLRPC.TL_photoSizeEmpty || obj instanceof TLRPC.TL_photoPathSize || ignoreStripped && obj instanceof TLRPC.TL_photoStrippedSize) {
+            if (obj == null || obj == toIgnore || obj instanceof TLRPC.TL_photoSizeEmpty || obj instanceof TLRPC.TL_photoPathSize || ignoreStripped && obj instanceof TLRPC.TL_photoStrippedSize
+                || hasLocationSize && (obj instanceof TLRPC.TL_photoCachedSize || obj instanceof TLRPC.TL_photoStrippedSize || obj.location == null)) {
                 continue;
             }
             if (byMinSide) {
@@ -1972,3 +1986,4 @@ public class FileLoader extends BaseController {
         uploadFile(path, false, false, ConnectionsManager.FileTypeFile);
     }
 }
+

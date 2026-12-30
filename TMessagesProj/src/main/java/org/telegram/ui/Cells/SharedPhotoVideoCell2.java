@@ -400,7 +400,15 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
                         showImageStub = true;
                     }
                 }
-            } else if (photo != null && !messageObject.photoThumbs.isEmpty()) {
+            } else if (photo != null && (!messageObject.photoThumbs.isEmpty() || photo.sizes != null && !photo.sizes.isEmpty())) {
+                if (messageObject.photoThumbs.isEmpty()) {
+                    // partial/old payloads (Posts/archived stories) can arrive without photoThumbs:
+                    // render from the photo's own sizes instead of a permanent blank stub
+                    messageObject.photoThumbs.addAll(photo.sizes);
+                    if (messageObject.photoThumbsObject == null) {
+                        messageObject.photoThumbsObject = photo;
+                    }
+                }
                 if (messageObject.mediaExists || canAutoDownload(messageObject) || isStory) {
                     if (messageObject.mediaThumb != null) {
                         if (messageObject.strippedThumb != null) {
@@ -1315,3 +1323,4 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         invalidate();
     }
 }
+

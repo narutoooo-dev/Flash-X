@@ -839,9 +839,8 @@ public final class FlashEconomy {
     // Gift artwork already asked of FileLoader this process, by
     // document id + thumb location id, so grid/catalog/detail/chat
     // re-opens paint from the on-disk cache instead of re-queueing.
-    private static final java.util.Set<Long> giftArtworkPrefetched =
-            java.util.Collections.newSetFromMap(
-                    new java.util.concurrent.ConcurrentHashMap<>());
+    private static final java.util.Map<Long, Long> giftArtworkPrefetched =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Warm the original file cache for gift artwork (animation +
@@ -877,10 +876,60 @@ public final class FlashEconomy {
         }
     }
 
+    private static boolean giftArtworkDue(long key) {
+        // Re-ask at most every 30 s per file: the old permanent
+        // per-process dedup meant one failed prefetch (storage
+        // blip, queue shed) left that gift blank for the whole
+        // process even on profile re-entry. FileLoader itself
+        // dedupes in-flight loads and hits the disk cache.
+        long now = System.currentTimeMillis();
+        Long last = giftArtworkPrefetched.get(key);
+        if (last != null && now - last < 30_000L) return false;
+        giftArtworkPrefetched.put(key, now);
+        return true;
+    }
+
+    private static void healPoisonedGiftCache(FileLoader loader,
+                                              TLRPC.Document document) {
+        try {
+            // A truncated/poisoned ungzipped .tgs cache file is
+            // never size-checked by FileLoadOperation (ungzip
+            // path), so RLottie stayed blank forever. The final
+            // cache file must be Lottie JSON; anything else is
+            // deleted here and re-downloaded by the load below.
+            if (document.mime_type != null
+                    && document.mime_type.contains("tgsticker")) {
+                java.io.File file = loader.getPathToAttach(document);
+                if (file != null && file.exists()) {
+                    boolean bad = file.length() == 0;
+                    if (!bad) {
+                        try (java.io.FileInputStream in =
+                                     new java.io.FileInputStream(file)) {
+                            int first = in.read();
+                            bad = first != '{';
+                        }
+                    }
+                    if (bad) file.delete();
+                }
+            }
+            if (document.thumbs != null) {
+                for (TLRPC.PhotoSize thumb : document.thumbs) {
+                    java.io.File file = loader.getPathToAttach(thumb, "png", false);
+                    if (file != null && file.exists()
+                            && thumb.size > 0
+                            && file.length() != thumb.size) {
+                        file.delete();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static void prefetchGiftDocument(FileLoader loader,
                                              TLRPC.Document document) {
         if (document == null || document.id == 0) return;
-        if (giftArtworkPrefetched.add(document.id)) {
+        healPoisonedGiftCache(loader, document);
+        if (giftArtworkDue(document.id)) {
             loader.loadFile(document, "flash-gift-prefetch",
                     FileLoader.PRIORITY_LOW, 1);
         }
@@ -889,7 +938,7 @@ public final class FlashEconomy {
                 ImageLocation location = ImageLocation.getForDocument(
                         thumb, document);
                 if (location != null && location.location != null
-                        && giftArtworkPrefetched.add(
+                        && giftArtworkDue(
                                 -location.location.volume_id)) {
                     loader.loadFile(location, "flash-gift-prefetch",
                             "png", FileLoader.PRIORITY_LOW, 1);
@@ -961,10 +1010,12 @@ public final class FlashEconomy {
                 // Deliver as the waiter's account, not the fetcher's.
                 FlashSupabaseClient.withAccount(waiterAccount, () -> {
                     if (rowsHolder[0] == null) {
-                        TL_stars.TL_starGifts res =
-                                new TL_stars.TL_starGifts();
-                        res.hash = 1;
-                        FlashBridge.ok(waiterCb, res);
+                        // Never an empty success: the client cleared
+                        // its catalog and cached the empty list in
+                        // star_gifts2, so the send sheet stayed
+                        // blank across restarts. A real error keeps
+                        // the cached catalog and retries on reopen.
+                        FlashBridge.err(waiterCb, 500, "FLASH_ERROR");
                     } else {
                         buildStarGifts(rowsHolder[0],
                                 lotsHolder[0] == null
@@ -1332,7 +1383,9 @@ public final class FlashEconomy {
         if (peer instanceof TLRPC.TL_inputPeerUser) {
             String uuid = FlashBridge.uuidForLong(
                     ((TLRPC.TL_inputPeerUser) peer).user_id);
-            return new String[]{uuid != null ? uuid : me, null};
+            // Unresolved other/bot user must not fall back to my
+            // own gifts (wrong profile) or an empty success.
+            return new String[]{uuid, null};
         }
         if (peer instanceof TLRPC.TL_inputPeerSelf) {
             return new String[]{me, null};
@@ -1367,8 +1420,11 @@ public final class FlashEconomy {
                 && peer[0].equals(me);
         boolean collectionTab = req != null && (req.flags & 64) != 0
                 && req.collection_id != 0;
-        if (!chatPeer && peer[0] == null) {
-            FlashBridge.ok(cb, new TL_stars.TL_payments_savedStarGifts());
+        if (peer[0] == null && peer[1] == null) {
+            // Peer uuid not resolved yet (channel/group/bot/other
+            // user): retryable error, never an empty success that
+            // settles the Gifts tab as "no gifts" for good.
+            FlashBridge.err(cb, 500, "FLASH_ERROR");
             return;
         }
         final java.util.HashMap<String, ArrayList<Integer>> memberships =
@@ -1385,9 +1441,12 @@ public final class FlashEconomy {
         // Gifts grid on blank flicker tiles (2026-12-30 video).
         // If memberships land first they are used; if not, the
         // list paints without the tags and the next load has them.
+        // chat_notifications_enabled is decoration too: waiting on
+        // chat_members held the whole channel/group grid on
+        // flicker tiles. If it lands first it is used.
         final java.util.concurrent.atomic.AtomicInteger pending =
                 new java.util.concurrent.atomic.AtomicInteger(
-                        1 + (collectionTab ? 1 : 0) + (chatPeer ? 1 : 0));
+                        1 + (collectionTab ? 1 : 0));
         final java.util.concurrent.atomic.AtomicBoolean answered =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
         Runnable join = () -> {
@@ -1491,15 +1550,12 @@ public final class FlashEconomy {
                                 chatNotify[0] = true;
                                 chatNotify[1] = notify != null && notify
                                         .optBoolean("star_gifts", false);
-                                join.run();
                             }
                             @Override public void onError(int code,
                                                           String msg) {
-                                join.run();
                             }
                         });
             } catch (Exception e) {
-                join.run();
             }
         }
         // Other people's profiles show displayed gifts only (RLS
@@ -1550,6 +1606,7 @@ public final class FlashEconomy {
         TL_stars.TL_payments_savedStarGifts res =
                 new TL_stars.TL_payments_savedStarGifts();
         ArrayList<String> fromIds = new ArrayList<>();
+        ArrayList<JSONObject> pageRowObjects = new ArrayList<>();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null || savedGiftExcluded(req, row)) {
@@ -1577,21 +1634,42 @@ public final class FlashEconomy {
                 savedGift.flags |= 1 << 15;
             }
             res.gifts.add(savedGift);
+            pageRowObjects.add(row);
             String from = row.optString("acquired_from", "");
             fromIds.add(!from.isEmpty() && !"null".equals(from)
                     && !row.optBoolean("name_hidden", false)
                     ? from : "");
         }
-        if (collectionOrder != null) {
-            java.util.Collections.sort(res.gifts,
-                    (a, b) -> Integer.compare(
-                            collectionOrder.indexOf(
-                                    FlashBridge.uuidForLong(a.saved_id)),
-                            collectionOrder.indexOf(
-                                    FlashBridge.uuidForLong(b.saved_id))));
-        } else if (req != null && req.sort_by_value) {
-            java.util.Collections.sort(res.gifts,
-                    (a, b) -> Long.compare(giftValue(b), giftValue(a)));
+        if (collectionOrder != null
+                || (req != null && req.sort_by_value)) {
+            // Sort gifts, their source rows and sender ids together
+            // so pagination/prefetch/profiles stay aligned.
+            ArrayList<Integer> order = new ArrayList<>();
+            for (int i = 0; i < res.gifts.size(); i++) order.add(i);
+            if (collectionOrder != null) {
+                java.util.Collections.sort(order, (a, b) ->
+                        Integer.compare(
+                                collectionOrder.indexOf(FlashBridge
+                                        .uuidForLong(res.gifts.get(a).saved_id)),
+                                collectionOrder.indexOf(FlashBridge
+                                        .uuidForLong(res.gifts.get(b).saved_id))));
+            } else {
+                java.util.Collections.sort(order, (a, b) ->
+                        Long.compare(giftValue(res.gifts.get(b)),
+                                giftValue(res.gifts.get(a))));
+            }
+            ArrayList<TL_stars.SavedStarGift> sortedGifts = new ArrayList<>();
+            ArrayList<JSONObject> sortedRows = new ArrayList<>();
+            ArrayList<String> sortedFrom = new ArrayList<>();
+            for (int at : order) {
+                sortedGifts.add(res.gifts.get(at));
+                sortedRows.add(pageRowObjects.get(at));
+                sortedFrom.add(fromIds.get(at));
+            }
+            res.gifts.clear();
+            res.gifts.addAll(sortedGifts);
+            pageRowObjects = sortedRows;
+            fromIds = sortedFrom;
         }
         // Real pagination: count is the filtered total, the
         // page is sliced by the numeric offset the client
@@ -1621,15 +1699,15 @@ public final class FlashEconomy {
             res.flags |= 2;
             res.chat_notifications_enabled = chatNotify[1];
         }
-        // Prefetch the page being painted, not every owned row:
-        // queueing artwork for the whole collection before
-        // answering delayed the first paint it was warming.
+        // Prefetch the page being painted, not every owned row,
+        // and only AFTER answering below: queueing artwork before
+        // the answer delayed the first paint it was warming.
+        // Page rows are the exact filtered rows behind this page
+        // (indexing the raw rows misaligned after exclusions).
         JSONArray pageRows = new JSONArray();
-        for (int i = from; i < to && i < rows.length(); i++) {
-            JSONObject pageRow = rows.optJSONObject(i);
-            if (pageRow != null) pageRows.put(pageRow);
+        for (int i = from; i < to && i < pageRowObjects.size(); i++) {
+            pageRows.put(pageRowObjects.get(i));
         }
-        prefetchGiftArtwork(null, pageRows);
         ArrayList<String> userIds = new ArrayList<>();
         if (collectionOrder == null
                 && !(req != null && req.sort_by_value)) {
@@ -1648,6 +1726,7 @@ public final class FlashEconomy {
         }
         if (userIds.isEmpty()) {
             FlashBridge.ok(cb, res);
+            prefetchGiftArtwork(null, pageRows);
         } else {
             // Sender profiles are decoration on the gift rows:
             // never hold the whole list (and the Gifts tab) hostage
@@ -1657,9 +1736,12 @@ public final class FlashEconomy {
             Runnable answer = () -> {
                 if (answeredProfiles.compareAndSet(false, true)) {
                     FlashBridge.ok(cb, res);
+                    prefetchGiftArtwork(null, pageRows);
                 }
             };
-            AndroidUtilities.runOnUIThread(answer, 3_000L);
+            // 800 ms grace, not 3 s of flicker tiles for sender
+            // names the grid does not even paint.
+            AndroidUtilities.runOnUIThread(answer, 800L);
             FlashBridge.loadProfiles(userIds, users -> {
                 res.users.addAll(users);
                 answer.run();
@@ -4715,6 +4797,7 @@ public final class FlashEconomy {
     }
 
 }
+
 
 
 

@@ -10630,12 +10630,43 @@ public final class FlashBridge {
         FileLog.e("FlashBridge " + where + " failed http=" + code + " " + m);
     }
 
+    /** Transient transport/server/session failure: must never be
+     *  reported as a permanent peer/message refusal. The parked
+     *  send RPCs retry these internally forever, so this is the
+     *  backstop classification for the non-parked steps around
+     *  them (bots/chats selects, reply resolve, forward source). */
+    static boolean isTransientSendFailure(int code, String msg) {
+        String m = msg == null ? "" : msg;
+        return code == -1 || code == -2 || code == -3
+                || code == 401 || code == 408 || code == 429
+                || code == 500 || code == 502 || code == 503
+                || code == 504
+                || m.contains("FLASH_DEADLINE_EXCEEDED")
+                || m.contains("FLASH_SERVER_BUSY")
+                || m.contains("not authenticated")
+                || m.contains("auth_required")
+                || m.contains("57014")
+                || m.contains("canceling statement");
+    }
+
     static void errResolve(RequestDelegate cb, int code, String msg) {
         String m = msg == null ? "" : msg;
-        if (code == 401 || m.contains("not authenticated")) {
-            err(cb, 401, "AUTH_KEY_UNREGISTERED");
+        if (m.contains("blocked") || m.contains("USER_BLOCKED")) {
+            err(cb, 403, "USER_BLOCKED");
+        } else if (m.contains("bot_not_found")
+                || m.contains("peer_not_found")
+                || m.contains("invalid direct chat peer")) {
+            err(cb, 400, "PEER_ID_INVALID");
         } else if (code == 429) {
             err(cb, 420, "FLOOD_WAIT_60");
+        } else if (isTransientSendFailure(code, m)) {
+            // Was PEER_ID_INVALID for every resolve failure: a
+            // transport blip / gateway 5xx / session renewal on
+            // bot_open_chat or create_direct_chat red-failed a
+            // perfectly valid BotFather/Batman send.
+            err(cb, 408, "FLASH_SEND_TIMEOUT");
+        } else if (code == 401) {
+            err(cb, 401, "AUTH_KEY_UNREGISTERED");
         } else {
             err(cb, 400, "PEER_ID_INVALID");
         }
@@ -10756,8 +10787,8 @@ public final class FlashBridge {
                             @Override public void onError(int code, String msg) {
                                 logSendError("resolveChat create_direct_chat",
                                         code, msg);
-                                if (code == 401 || code == 429
-                                        || code == -1) {
+                                if (isTransientSendFailure(code, msg)
+                                        && code != 409) {
                                     // Auth/rate/transport failure is not
                                     // "this peer is a bot": surface it
                                     // (retries already ran in the client)
@@ -17054,7 +17085,7 @@ public final class FlashBridge {
                         + "&select=*",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        if (rows.length() == 0 && attempt < 3 && isBotPeer(peer)) {
+                        if (rows.length() == 0 && attempt < 6 && isBotPeer(peer)) {
                             // Bot reply may land a beat after the
                             // send response, or realtime may be down:
                             // keep checking briefly so it paints in
@@ -17062,7 +17093,10 @@ public final class FlashBridge {
                             // (BotFather, 2026-12-24). Id dedup makes
                             // the realtime copy harmless.
                             long delay = attempt == 0 ? 800
-                                    : attempt == 1 ? 2000 : 4000;
+                                    : attempt == 1 ? 2000
+                                    : attempt == 2 ? 4000
+                                    : attempt == 3 ? 8000
+                                    : attempt == 4 ? 15000 : 30000;
                             FlashGuard.delayed(
                                     "bot-reply-" + chatUuid + "-" + afterSeq,
                                     delay,
@@ -17127,9 +17161,12 @@ public final class FlashBridge {
                         // fall back to a possibly dead socket: retry
                         // on the same schedule as the empty case.
                         FileLog.e("FlashBridge fetchNewer failed: " + msg);
-                        if (attempt < 3 && isBotPeer(peer)) {
+                        if (attempt < 6 && isBotPeer(peer)) {
                             long delay = attempt == 0 ? 800
-                                    : attempt == 1 ? 2000 : 4000;
+                                    : attempt == 1 ? 2000
+                                    : attempt == 2 ? 4000
+                                    : attempt == 3 ? 8000
+                                    : attempt == 4 ? 15000 : 30000;
                             FlashGuard.delayed(
                                     "bot-reply-" + chatUuid + "-" + afterSeq,
                                     delay,
@@ -17625,31 +17662,32 @@ public final class FlashBridge {
             };
             FileLog.d("FlashBridge send start account=" + sendAccount
                     + " kind=" + kind);
-            // Watchdog ANSWERS the callback (once) and releases the
-            // queue: releasing alone left the pending bubble in
-            // "sending" for an hour when the ack was lost. 90 s sits
-            // above the 75 s send_message total deadline plus the
-            // reply-resolve/attach steps; the original unsent queue
-            // / user retry re-sends with the same random_id, which
-            // the server dedups.
+            // Watchdog only LOGS. It used to answer
+            // FLASH_SEND_TIMEOUT at 90 s, but reply-resolve
+            // (30 s) + send ladder + legacy-shape retry could
+            // legitimately exceed that, and the original marks
+            // ANY error callback SEND_ERROR: the bubble went red
+            // while the send was still in flight, its late
+            // success was then dropped as already-delivered, and
+            // the unsent queue excludes SEND_ERROR forever.
+            // Transient failures park inside the client RPC
+            // layer until they land; only a deterministic server
+            // refusal answers the callback with an error.
+            Runnable[] watchdog = new Runnable[1];
+            watchdog[0] = () -> {
+                if (!delivered.get()) {
+                    FileLog.e("FlashBridge send still pending"
+                            + " account=" + sendAccount
+                            + " kind=" + kind + " afterMs="
+                            + (System.currentTimeMillis()
+                            - sendStartedAt));
+                    FlashGuard.delayed(
+                            "send-queue-watchdog-" + chatUuid,
+                            60_000, watchdog[0]);
+                }
+            };
             FlashGuard.delayed("send-queue-watchdog-" + chatUuid,
-                    90_000, () -> {
-                        if (delivered.compareAndSet(false, true)) {
-                            FileLog.e("FlashBridge send watchdog"
-                                    + " account=" + sendAccount
-                                    + " kind=" + kind + " afterMs="
-                                    + (System.currentTimeMillis()
-                                    - sendStartedAt));
-                            pendingSendKeys.remove(pendingKey);
-                            try {
-                                err(cb, 408, "FLASH_SEND_TIMEOUT");
-                            } finally {
-                                release.run();
-                            }
-                        } else {
-                            release.run();
-                        }
-                    });
+                    90_000, watchdog[0]);
             RequestDelegate wrapped = (res, error) -> {
                 if (!delivered.compareAndSet(false, true)) {
                     FileLog.e("FlashBridge send late callback dropped"
@@ -17725,7 +17763,20 @@ public final class FlashBridge {
                 }
                 @Override public void onError(int code, String msg) {
                     logSendError("sendToChat reply resolve", code, msg);
-                    err(cb, 500, "FLASH_ERROR");
+                    if (isTransientSendFailure(code, msg)) {
+                        // Park: the reply target exists (its seq is
+                        // in the pending bubble); a select blip
+                        // must not red-fail the send. Re-resolve
+                        // with capped backoff, same client_msg_id.
+                        FlashGuard.delayed("send-reply-resolve",
+                                5_000, () -> sendToChatInner(chatUuid,
+                                        peer, text, kind, media, replyTo,
+                                        entities, silent, scheduleDate,
+                                        groupedId, randomId, effect,
+                                        clientMsgId, cb));
+                    } else {
+                        err(cb, 400, "REPLY_MESSAGE_ID_INVALID");
+                    }
                 }
             });
             return;
@@ -17990,7 +18041,22 @@ public final class FlashBridge {
                             JSONObject msg = rows.length() > 0
                                     ? rows.optJSONObject(0) : null;
                             if (msg == null) {
-                                err(cb, 500, "FLASH_ERROR");
+                                // Empty ack for a deduped insert is
+                                // a transient server shape, not a
+                                // refusal: re-attempt with the same
+                                // client_msg_id (server returns the
+                                // stored row, no duplicate).
+                                logSendError("send_message empty ack",
+                                        500, "empty rows");
+                                FlashGuard.delayed("send-empty-ack",
+                                        3_000, () -> sendToChatAttempt(
+                                                chatUuid, peer, sendText,
+                                                sendKind, media, replyTo,
+                                                entities, silent,
+                                                scheduleDate, sendGroupedId,
+                                                randomId, effect,
+                                                clientMsgId, extended,
+                                                cb));
                                 return;
                             }
                             if (!extended && scheduled
@@ -18043,10 +18109,15 @@ public final class FlashBridge {
                             // (a dead/expired join made BotFather replies
                             // appear only after leaving and re-entering).
                             // Dedup is by message id, shared with realtime.
-                            if (isBotPeer(peer)) {
-                                fetchNewerMessages(chatUuid, peer,
-                                        (int) msg.optLong("seq", 0));
-                            }
+                            // Every send: bot replies AND business
+                            // greeting/away rows are trigger-inserted
+                            // inside the send transaction; fetching
+                            // newer rows paints them without depending
+                            // solely on the realtime socket. Empty
+                            // retries only run for bot peers (a reply
+                            // is expected there); dedup is by row id.
+                            fetchNewerMessages(chatUuid, peer,
+                                    (int) msg.optLong("seq", 0));
                             // Ack as soon as the row exists: members
                             // load in background (own bubble needs no
                             // member label) and entities were stored
@@ -18322,6 +18393,19 @@ public final class FlashBridge {
                                 // original retry reuses random_id and
                                 // the server dedups to the same row.
                                 err(cb, 408, "FLASH_SEND_TIMEOUT");
+                            } else if (m.contains("USER_BLOCKED")
+                                    || m.contains("blocked")) {
+                                err(cb, 403, "USER_BLOCKED");
+                            } else if (m.contains(
+                                    "CHAT_SEND_LINKS_FORBIDDEN")) {
+                                err(cb, 403,
+                                        "CHAT_SEND_LINKS_FORBIDDEN");
+                            } else if (m.contains(
+                                    "before_after_invalid")) {
+                                err(cb, 400, "MEDIA_INVALID");
+                            } else if (m.contains("bot_not_found")
+                                    || m.contains("peer_not_found")) {
+                                err(cb, 400, "PEER_ID_INVALID");
                             } else if (m.contains("story_not_visible")) {
                                 err(cb, 400, "STORY_ID_INVALID");
                             } else if (m.contains("chat_closed")) {
@@ -19657,6 +19741,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

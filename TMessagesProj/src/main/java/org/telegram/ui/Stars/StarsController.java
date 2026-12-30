@@ -2274,6 +2274,7 @@ public class StarsController {
     // ===== STAR GIFTS =====
 
     public boolean giftsLoading, giftsLoaded;
+    private int giftsLoadRetries;
     private boolean giftsCacheLoaded;
     public int giftsHash;
     public long giftsRemoteTime;
@@ -2316,8 +2317,22 @@ public class StarsController {
         } else {
             getStarGiftsRemote(giftsHash, giftsRemote -> {
                 giftsLoading = false;
-                giftsLoaded = true;
-                if (giftsRemote instanceof TL_stars.TL_starGifts) {
+                // Only latch loaded on a real catalog/NotModified:
+                // an error/empty answer used to clear the catalog,
+                // cache the empty list and latch for 60 s, so the
+                // send sheet stayed blank (2026-12-30 sweep).
+                giftsLoaded = giftsRemote instanceof TL_stars.TL_starGifts
+                        && !((TL_stars.TL_starGifts) giftsRemote).gifts.isEmpty()
+                        || giftsRemote instanceof TL_stars.TL_starGiftsNotModified;
+                if (!giftsLoaded && giftsLoadRetries < 12) {
+                    giftsLoadRetries++;
+                    AndroidUtilities.runOnUIThread(
+                            this::loadStarGifts, 5_000L);
+                } else if (giftsLoaded) {
+                    giftsLoadRetries = 0;
+                }
+                if (giftsRemote instanceof TL_stars.TL_starGifts
+                        && !((TL_stars.TL_starGifts) giftsRemote).gifts.isEmpty()) {
                     final TL_stars.TL_starGifts res = (TL_stars.TL_starGifts) giftsRemote;
                     MessagesController.getInstance(currentAccount).putUsers(res.users, false);
                     MessagesController.getInstance(currentAccount).putChats(res.chats, false);
@@ -3902,7 +3917,7 @@ public class StarsController {
                         .postNotificationName(
                                 NotificationCenter.starUserGiftsLoaded,
                                 dialogId, GiftsList.this);
-            }, 25_000L);
+            }, 15_000L);
         }
 
         private void onLoadError() {
@@ -3911,15 +3926,13 @@ public class StarsController {
             if (shown && !errorRetryScheduled) {
                 errorRetries++;
                 errorRetryScheduled = true;
-                // Backoff 15s -> 30s -> 60s cap, retrying while the
-                // profile is shown instead of giving up after 4: a
-                // choking server must heal the tab by itself. The
-                // delay is past the 15s load() throttle and the
-                // throttle stamp is cleared first -- scheduling at
-                // exactly 15s raced the throttle, load() refused,
-                // and no further retry was ever scheduled.
-                final long delay = Math.min(60_000L,
-                        15_000L << Math.min(2, errorRetries - 1));
+                // Backoff 3s -> 6s -> 12s -> 30s cap, retrying
+                // while the profile is shown: the old 16/31/61 s
+                // ladder left 3 blank flicker tiles on screen for
+                // a minute after one transient failure. Delay is
+                // past the load() throttle, stamp cleared first.
+                final long delay = Math.min(30_000L,
+                        3_000L << Math.min(3, errorRetries - 1));
                 AndroidUtilities.runOnUIThread(() -> {
                     errorRetryScheduled = false;
                     if (shown && !endReached && !loading) {
@@ -3938,7 +3951,7 @@ public class StarsController {
         public void load() {
             if (loading || endReached) return;
             if (lastErrorTime != 0
-                    && System.currentTimeMillis() - lastErrorTime < 15_000L) {
+                    && System.currentTimeMillis() - lastErrorTime < 2_500L) {
                 // Throttle retries after a failure: the gifts page
                 // re-calls load() on every notification while its
                 // flicker row is visible, which would otherwise
@@ -4807,6 +4820,7 @@ public class StarsController {
         return balance.asNano() >= amount.asNano();
     }
 }
+
 
 
 

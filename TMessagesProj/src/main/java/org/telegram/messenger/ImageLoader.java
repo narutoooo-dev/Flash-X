@@ -136,6 +136,8 @@ public class ImageLoader {
     private ConcurrentHashMap<String, long[]> fileProgresses = new ConcurrentHashMap<>();
     private HashMap<String, ThumbGenerateTask> thumbGenerateTasks = new HashMap<>();
     private HashMap<String, Integer> forceLoadingImages = new HashMap<>();
+    /** Keys whose undecodable cache file was already deleted + re-requested, to never loop on a bad server file. */
+    private final ConcurrentHashMap<String, Long> corruptCacheHealAttempts = new ConcurrentHashMap<>();
     private static ThreadLocal<byte[]> bytesLocal = new ThreadLocal<>();
     private static ThreadLocal<byte[]> bytesThumbLocal = new ThreadLocal<>();
     private static byte[] header = new byte[12];
@@ -892,6 +894,7 @@ public class ImageLoader {
 
         private CacheImage cacheImage;
         private boolean isCancelled;
+        private boolean corruptCacheDeleted;
 
         public CacheOutTask(CacheImage image) {
             cacheImage = image;
@@ -1424,9 +1427,7 @@ public class ImageLoader {
                         }
 
                         if (image == null) {
-                            if (cacheFileFinal.length() == 0 || cacheImage.filter == null) {
-                                cacheFileFinal.delete();
-                            }
+                            corruptCacheDeleted = deleteCorruptCacheFile(cacheFileFinal, canDeleteFile);
                         } else {
                             if (cacheImage.filter != null) {
                                 float bitmapW = image.getWidth();
@@ -1581,9 +1582,7 @@ public class ImageLoader {
                             }
                         }
                         if (image == null) {
-                            if (canDeleteFile && (cacheFileFinal.length() == 0 || cacheImage.filter == null)) {
-                                cacheFileFinal.delete();
-                            }
+                            corruptCacheDeleted = deleteCorruptCacheFile(cacheFileFinal, canDeleteFile);
                         } else {
                             boolean blured = false;
                             if (cacheImage.filter != null) {
@@ -1739,6 +1738,25 @@ public class ImageLoader {
             onPostExecute(bitmapDrawable);
         }
 
+        /**
+         * A cache file that does not decode (truncated/zero-dimension-era download, partial write) used to
+         * stay forever whenever a filter was set: every bind found the file, failed to decode it and showed
+         * blank, install-over included. Delete it (cache/image dirs only, never a user's own file or a
+         * downloaded document/video) so the load below re-requests it from the server.
+         */
+        private boolean deleteCorruptCacheFile(File file, boolean canDeleteFile) {
+            if (!canDeleteFile || file == null || !file.exists()) {
+                return false;
+            }
+            final File parent = file.getParentFile();
+            final boolean inCacheDir = parent != null && (parent.equals(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE))
+                || parent.equals(FileLoader.getDirectory(FileLoader.MEDIA_DIR_IMAGE)));
+            if (!inCacheDir && file.length() != 0) {
+                return false;
+            }
+            return file.delete();
+        }
+
         private void onPostExecute(final Drawable drawable) {
             AndroidUtilities.runOnUIThread(() -> {
                 Drawable toSet = null;
@@ -1796,7 +1814,35 @@ public class ImageLoader {
                 }
                 final Drawable toSetFinal = toSet;
                 final String decrementKetFinal = decrementKey;
-                imageLoadQueue.postRunnable(() -> cacheImage.setImageAndClear(toSetFinal, decrementKetFinal), cacheImage.priority);
+                imageLoadQueue.postRunnable(() -> {
+                    // capture who was waiting on the corrupt file before the registration is cleared
+                    final ArrayList<ImageReceiver> waitingReceivers = corruptCacheDeleted && toSetFinal == null
+                        ? new ArrayList<>(cacheImage.imageReceiverArray) : null;
+                    final ArrayList<String> waitingKeys = waitingReceivers != null ? new ArrayList<>(cacheImage.keys) : null;
+                    final ArrayList<Integer> waitingTypes = waitingReceivers != null ? new ArrayList<>(cacheImage.types) : null;
+                    cacheImage.setImageAndClear(toSetFinal, decrementKetFinal);
+                    if (waitingReceivers == null || cacheImage.key == null) {
+                        return;
+                    }
+                    final long now = System.currentTimeMillis();
+                    final Long lastHeal = corruptCacheHealAttempts.get(cacheImage.key);
+                    if (lastHeal != null && now - lastHeal < 10 * 60 * 1000L) {
+                        return;
+                    }
+                    corruptCacheHealAttempts.put(cacheImage.key, now);
+                    // the file is gone now, so this goes to the server instead of the stale blank cache;
+                    // receivers recycled to another item in the meantime are skipped by key
+                    for (int a = 0; a < waitingReceivers.size(); a++) {
+                        final ImageReceiver receiver = waitingReceivers.get(a);
+                        final String key = a < waitingKeys.size() ? waitingKeys.get(a) : null;
+                        final int type = a < waitingTypes.size() ? waitingTypes.get(a) : ImageReceiver.TYPE_IMAGE;
+                        final String currentKey = type == ImageReceiver.TYPE_THUMB ? receiver.getThumbKey()
+                            : type == ImageReceiver.TYPE_MEDIA ? receiver.getMediaKey() : receiver.getImageKey();
+                        if (key != null && key.equals(currentKey)) {
+                            loadImageForImageReceiver(receiver);
+                        }
+                    }
+                }, cacheImage.priority);
             });
         }
 
@@ -4864,4 +4910,5 @@ public class ImageLoader {
         }
     }
 }
+
 
