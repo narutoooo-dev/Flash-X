@@ -83,7 +83,15 @@ async function resolveChat(bot: Bot, chatId: unknown) {
   const { json: chats } = await rest(
     `/rest/v1/chats?numeric_id=eq.${numeric}&select=*`, "GET");
   const chat = Array.isArray(chats) ? chats[0] : null;
-  if (chat && (chat.bot_id === bot.id || chat.type !== "direct")) return chat;
+  if (chat && chat.bot_id === bot.id) return chat;
+  if (chat && chat.type !== "direct") {
+    // Original: a bot may only post where it was added. Before this
+    // any bot token could post into ANY group/channel by numeric id.
+    const { json: member } = await rest(
+      `/rest/v1/bot_chat_members?bot_id=eq.${bot.id}` +
+        `&chat_id=eq.${chat.id}&select=bot_id&limit=1`, "GET");
+    return Array.isArray(member) && member.length > 0 ? chat : null;
+  }
   const { json: users } = await rest(
     `/rest/v1/profiles?numeric_id=eq.${numeric}&select=*`, "GET");
   const user = Array.isArray(users) ? users[0] : null;
@@ -91,6 +99,10 @@ async function resolveChat(bot: Bot, chatId: unknown) {
 }
 
 async function dmChat(bot: Bot, user: Record<string, any>) {
+  const { json: blocked } = await rest(
+    `/rest/v1/bot_blocks?bot_id=eq.${bot.id}&user_id=eq.${user.id}` +
+      "&select=bot_id&limit=1", "GET");
+  if (Array.isArray(blocked) && blocked.length > 0) return null;
   const { json: existing } = await rest(
     `/rest/v1/chats?bot_id=eq.${bot.id}&type=eq.direct&owner_id=eq.${user.id}&select=*`,
     "GET");
@@ -108,7 +120,7 @@ async function dmChat(bot: Bot, user: Record<string, any>) {
 
 function messageObject(bot: Bot, chat: Record<string, any>, msg: Record<string, any>) {
   return {
-    message_id: Math.abs(hashCode(msg.id)),
+    message_id: msg.seq ?? Math.abs(hashCode(msg.id)),
     message_uuid: msg.id,
     from: botUser(bot),
     chat: {
@@ -124,6 +136,7 @@ function messageObject(bot: Bot, chat: Record<string, any>, msg: Record<string, 
       : undefined,
     is_topic_message: !!(msg.topic_seq && msg.topic_seq !== 1),
     text: msg.text ?? undefined,
+    reply_markup: msg.media?.reply_markup ?? undefined,
   };
 }
 
@@ -385,6 +398,25 @@ Deno.serve(async (req) => {
       const row: Record<string, any> = {
         chat_id: chat.id, sender_bot_id: bot.id, text, kind: "text",
       };
+      // Inline/reply keyboards: the client already renders
+      // media.reply_markup (BotFather shape) and callback taps
+      // return via getBotCallbackAnswer; Bot API used to drop it,
+      // so web_app/callback/url buttons never appeared.
+      if (params.reply_markup && typeof params.reply_markup === "object") {
+        row.media = { reply_markup: params.reply_markup };
+      }
+      if (Array.isArray(params.entities)) row.entities = params.entities;
+      if (params.disable_notification) row.silent = true;
+      const replyToSeq = Number(
+        params.reply_parameters?.message_id ?? params.reply_to_message_id ?? 0);
+      if (replyToSeq > 0) {
+        const { json: target } = await rest(
+          `/rest/v1/messages?chat_id=eq.${chat.id}&seq=eq.${replyToSeq}` +
+            "&select=id&limit=1", "GET");
+        const t = Array.isArray(target) ? target[0] : null;
+        if (!t) return fail(400, "Bad Request: message to be replied not found");
+        row.reply_to_id = t.id;
+      }
       const threadId = Number(params.message_thread_id ?? 0);
       if (threadId > 1) {
         const { json: topics } = await rest(
@@ -682,6 +714,38 @@ Deno.serve(async (req) => {
       });
     }
 
+    case "getChatMemberCount": {
+      const chat = await resolveChat(bot, params.chat_id);
+      if (!chat) return fail(400, "Bad Request: chat not found");
+      const { json } = await rest(
+        `/rest/v1/chat_members?chat_id=eq.${chat.id}&select=user_id`, "GET");
+      return ok(Array.isArray(json) ? json.length : 0);
+    }
+
+    case "getChatMember": {
+      const chat = await resolveChat(bot, params.chat_id);
+      if (!chat) return fail(400, "Bad Request: chat not found");
+      const { json: users } = await rest(
+        `/rest/v1/profiles?numeric_id=eq.${Math.abs(Number(params.user_id ?? 0))}` +
+          "&select=id,numeric_id,display_name,username", "GET");
+      const user = Array.isArray(users) ? users[0] : null;
+      if (!user) return fail(400, "Bad Request: user not found");
+      const { json: members } = await rest(
+        `/rest/v1/chat_members?chat_id=eq.${chat.id}&user_id=eq.${user.id}` +
+          "&select=role&limit=1", "GET");
+      const member = Array.isArray(members) ? members[0] : null;
+      const status = !member ? "left"
+        : member.role === "owner" ? "creator"
+        : member.role === "admin" ? "administrator"
+        : member.role === "banned" ? "kicked" : "member";
+      return ok({
+        status,
+        user: { id: user.numeric_id, is_bot: false,
+          first_name: user.display_name ?? "",
+          username: user.username ?? undefined },
+      });
+    }
+
     case "answerCallbackQuery":
       return ok(true);
 
@@ -689,4 +753,5 @@ Deno.serve(async (req) => {
       return fail(404, `Not Found: method ${method} is not supported on this server yet`);
   }
 });
+
 

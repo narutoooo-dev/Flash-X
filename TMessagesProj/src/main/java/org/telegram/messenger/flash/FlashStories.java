@@ -22,7 +22,32 @@ public final class FlashStories {
 
     public static boolean handle(Object object, RequestDelegate cb) {
         try {
-            if (object instanceof TL_stories.TL_stories_getAllStories) {
+            if (object instanceof TL_stories.TL_stories_activateStealthMode) {
+                // Original Premium stealth: past views (5 min) removed,
+                // future views (25 min) not recorded server-side.
+                TL_stories.TL_stories_activateStealthMode req =
+                        (TL_stories.TL_stories_activateStealthMode) object;
+                try {
+                    JSONObject args = new JSONObject()
+                            .put("p_past", req.past)
+                            .put("p_future", req.future);
+                    FlashBridge.client().rpc("flash_story_stealth", args,
+                            new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        }
+                        @Override public void onError(int code, String msg) {
+                            FlashBridge.err(cb, 500, "FLASH_ERROR");
+                        }
+                    });
+                } catch (Exception e) {
+                    FlashBridge.err(cb, 500, "FLASH_ERROR");
+                }
+            } else if (object instanceof TL_stories.TL_stats_getStoryStats) {
+                TL_stories.TL_stats_getStoryStats req =
+                        (TL_stories.TL_stats_getStoryStats) object;
+                storyStats(req.peer, req.id, cb);
+            } else if (object instanceof TL_stories.TL_stories_getAllStories) {
                 loadAll(cb);
             } else if (object instanceof TL_stories.TL_stories_getPeerStories) {
                 loadPeer(((TL_stories.TL_stories_getPeerStories) object).peer, cb, false);
@@ -2127,7 +2152,73 @@ public final class FlashStories {
             }
         }
     }
+
+    /** Per-story stats from real story_views (original stats screen). */
+    private static void storyStats(TLRPC.InputPeer peer, int storyId,
+                                   RequestDelegate cb) {
+        TL_stories.TL_stats_storyStats res =
+                new TL_stories.TL_stats_storyStats();
+        String storyUuid = FlashBridge.uuidForInt(storyId);
+        FlashBridge.client().select("story_views",
+                (storyUuid == null ? "" : "story_id=eq." + storyUuid + "&")
+                        + "select=viewed_at&limit=1000",
+                new FlashSupabaseClient.Callback<JSONArray>() {
+            @Override public void onSuccess(JSONArray rows) {
+                // story_views RLS already scopes to own stories; the
+                // graph is real view counts by day for visible rows.
+                java.util.TreeMap<Long, Long> byDay =
+                        new java.util.TreeMap<>();
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject row = rows.optJSONObject(i);
+                    if (row == null) continue;
+                    long viewed = FlashBridge.epochSeconds(
+                            row.optString("viewed_at", null));
+                    if (viewed > 0) {
+                        long day = viewed - (viewed % 86400);
+                        byDay.put(day, byDay.getOrDefault(day, 0L) + 1);
+                    }
+                }
+                res.views_graph = byDay.isEmpty() ? statsGraphError()
+                        : statsDailyGraph(byDay, "Views");
+                res.reactions_by_emotion_graph = statsGraphError();
+                FlashBridge.ok(cb, res);
+            }
+            @Override public void onError(int code, String msg) {
+                res.views_graph = statsGraphError();
+                res.reactions_by_emotion_graph = statsGraphError();
+                FlashBridge.ok(cb, res);
+            }
+        });
+    }
+
+    private static org.telegram.tgnet.tl.TL_stats.StatsGraph
+            statsGraphError() {
+        org.telegram.tgnet.tl.TL_stats.TL_statsGraphError error =
+                new org.telegram.tgnet.tl.TL_stats.TL_statsGraphError();
+        error.error = "No data";
+        return error;
+    }
+
+    private static org.telegram.tgnet.tl.TL_stats.StatsGraph
+            statsDailyGraph(java.util.TreeMap<Long, Long> byDay,
+                            String name) {
+        org.telegram.tgnet.tl.TL_stats.TL_statsGraph graph =
+                new org.telegram.tgnet.tl.TL_stats.TL_statsGraph();
+        StringBuilder x = new StringBuilder("[\"x\"");
+        StringBuilder y = new StringBuilder("[\"y0\"");
+        for (java.util.Map.Entry<Long, Long> e : byDay.entrySet()) {
+            x.append(',').append(e.getKey() * 1000L);
+            y.append(',').append(e.getValue());
+        }
+        graph.json = new TLRPC.TL_dataJSON();
+        graph.json.data = "{\"columns\":[" + x + "]," + y
+                + "],\"types\":{\"x\":\"x\",\"y0\":\"line\"},"
+                + "\"names\":{\"y0\":\"" + name + "\"},"
+                + "\"colors\":{\"y0\":\"#327FE5\"}}";
+        return graph;
+    }
 }
+
 
 
 

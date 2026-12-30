@@ -2341,10 +2341,11 @@ final class FlashBusiness {
                 json.put("attach_menu_bots", attach);
             }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
         }
-        if (request instanceof TLRPC.TL_messages_getStickers) {
-            FlashBridge.ok(cb, new TLRPC.TL_messages_stickers());
-            return true;
-        }
+        // TL_messages_getStickers is owned by FlashThemes
+        // (stickersByEmoticon, real packs). An empty branch here
+        // shadowed it (FlashBusiness runs before FlashThemes in
+        // FlashExtra), so emoticon sticker lookup always came back
+        // empty. Do not re-add a getStickers branch here.
         if (request instanceof TLRPC.TL_messages_getWebPage) {
             FlashBridge.ok(cb, new TLRPC.TL_messages_webPage());
             return true;

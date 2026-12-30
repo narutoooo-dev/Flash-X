@@ -3077,7 +3077,7 @@ public final class FlashBridge {
             } else if ("announcements".equals(table)) {
                 // Admin announcement changed: refresh the banner
                 // under Search Chats live, no restart.
-                fetchAnnouncementBanner();
+                fetchAnnouncementBanner(true);
                 loadDialogs(null);
             } else if (table != null && table.startsWith("community_")) {
                 // Link/unlink/request/ban/collapsed changed on another
@@ -4498,7 +4498,23 @@ public final class FlashBridge {
         return announcementBanner[currentAccount()];
     }
 
+    private static final long[] announcementFetchedAt = new long[16];
+
     public static void fetchAnnouncementBanner() {
+        fetchAnnouncementBanner(false);
+    }
+
+    public static void fetchAnnouncementBanner(boolean force) {
+        // flash_announcement_banner was 13,296 calls (2nd by total DB
+        // time): fetched unthrottled on every foreground plus on
+        // realtime. Realtime already covers live changes (force), so
+        // foreground refetch throttles to 5 minutes per account.
+        long nowMs = System.currentTimeMillis();
+        int acct = currentAccount();
+        if (!force && nowMs - announcementFetchedAt[acct] < 300_000) {
+            return;
+        }
+        announcementFetchedAt[acct] = nowMs;
         try {
             client().rpc("flash_announcement_banner", new JSONObject(),
                     new FlashSupabaseClient.Callback<JSONArray>() {
@@ -14803,8 +14819,29 @@ public final class FlashBridge {
                             FlashCommunities.search(q, seenChatIds, res, cb);
                             return;
                         }
+                        // Filter by title/username on the server (trgm
+                        // indexes exist): fetching every member chat
+                        // with select=* and filtering locally made
+                        // search slower with every chat joined and
+                        // shipped full chat rows per keystroke.
+                        // PostgREST or=() grammar: strip its separators
+                        // and wildcards from the needle first (the
+                        // local title/username check below still runs
+                        // on the raw query), and encode space as %20,
+                        // not URLEncoder's '+'.
+                        String encQ;
+                        try {
+                            encQ = java.net.URLEncoder.encode(
+                                    q.replaceAll("[,()*%\\\\\"]", " "),
+                                    "UTF-8").replace("+", "%20");
+                        } catch (Exception e) {
+                            encQ = q;
+                        }
                         client().select("chats",
-                                "id=in.(" + String.join(",", ids) + ")&select=*",
+                                "id=in.(" + String.join(",", ids) + ")"
+                                        + "&or=(title.ilike.*" + encQ
+                                        + "*,username.ilike.*" + encQ
+                                        + "*)&select=*",
                                 new FlashSupabaseClient.Callback<JSONArray>() {
                                     @Override public void onSuccess(JSONArray chats) {
                                         String needle = q.toLowerCase();
@@ -19777,6 +19814,7 @@ public final class FlashBridge {
         }
     }
 }
+
 
 
 

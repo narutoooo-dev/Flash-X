@@ -5,6 +5,8 @@ import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.Vector;
+import org.telegram.tgnet.tl.TL_bots;
 
 import java.util.ArrayList;
 
@@ -45,6 +47,33 @@ public final class FlashUnwired {
                 webPage((TLRPC.TL_messages_getWebPage) object, cb);
             } else if (object instanceof TLRPC.TL_channels_getSendAs) {
                 sendAs(cb);
+            } else if (object instanceof TLRPC.TL_contacts_getSponsoredPeers) {
+                // No sponsored peers are sold/served on our server:
+                // the original empty constructor is the truthful
+                // answer (was silent FLASH_UNSUPPORTED in search).
+                FlashBridge.ok(cb,
+                        new TLRPC.TL_contacts_sponsoredPeersEmpty());
+            } else if (object instanceof TLRPC.TL_help_getAppChangelog) {
+                // Update sheet is unpublished at the owner's order;
+                // no changelog entries exist to return.
+                FlashBridge.ok(cb, new TLRPC.TL_updates());
+            } else if (object instanceof TLRPC.TL_messages_getVoipModels) {
+                // No server voip models are published; empty vector
+                // keeps the call library on its built-in defaults.
+                FlashBridge.ok(cb, new Vector<>(
+                        TLRPC.TL_voipModel::TLdeserialize));
+            } else if (object instanceof TLRPC.TL_upload_getFileHashes
+                    || object instanceof TLRPC.TL_upload_getCdnFileHashes) {
+                // Files are served from our storage, never a CDN, so
+                // there are no CDN file hashes to verify against.
+                FlashBridge.ok(cb, new Vector<>(
+                        TLRPC.TL_fileHash::TLdeserialize));
+            } else if (object instanceof TL_bots.getPopularAppBots) {
+                // No popularity ranking is stored; empty page ends
+                // the original list loading instead of erroring.
+                FlashBridge.ok(cb, new TL_bots.popularAppBots());
+            } else if (object instanceof TL_bots.getBotRecommendations) {
+                FlashBridge.ok(cb, new TLRPC.TL_users());
             } else {
                 return false;
             }
