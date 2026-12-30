@@ -4038,7 +4038,7 @@ public class MainActivity extends Activity {
     private static final int[] MINIAPP_ROLLOUT_READY =
             {0, 1, 5, 10, 25, 50, 100};
     private static final long[] MINIAPP_MINIMIZED_READY =
-            {0, 1, 2, 3, 5, 8, 10, 15, 20};
+            {1, 2, 3, 5, 8, 10, 12};
 
     private String miniAppApprovalLabel(String status) {
         if ("approved".equals(status)) return "معتمد";
@@ -4078,7 +4078,7 @@ public class MainActivity extends Activity {
 
     private void editMiniAppMinimizedLimit(JSONObject l) {
         screen("الحد الأقصى للتطبيقات المصغّرة المحفوظة", true);
-        info("أكبر عدد من التطبيقات المصغّرة المصغّرة يحتفظ به الخادم لكل مستخدم ليستعيدها بعد إعادة تشغيل التطبيق. الاختيار من القائمة الجاهزة فقط دون كتابة أي رقم أو مفتاح. القيمة 0 تعني إيقاف التصغير تمامًا، و«غير محدود» تلغي الحد. يفرض الخادم الحد عند كل حفظ، ويصل التعديل للتطبيقات لحظيًا عبر Realtime. التعديل للمالك فقط ويُسجَّل في سجل التدقيق.");
+        info("أكبر عدد من التطبيقات المصغّرة المصغّرة يحتفظ به الخادم لكل مستخدم ليستعيدها بعد إعادة تشغيل التطبيق. الاختيار من القائمة الجاهزة فقط دون كتابة أي رقم أو مفتاح. أكبر قيمة 12 حمايةً لذاكرة الأجهزة الضعيفة، و«الحد الأقصى للجهاز» تعني 12. يفرض الخادم الحد عند كل حفظ، ويصل التعديل للتطبيقات لحظيًا عبر Realtime. التعديل للمالك فقط ويُسجَّل في سجل التدقيق.");
         final long[] chosen = {
                 l.isNull("free_value") ? -1 : l.optLong("free_value"),
                 l.isNull("premium_value") ? -1 : l.optLong("premium_value")};
@@ -4090,7 +4090,7 @@ public class MainActivity extends Activity {
                     v -> { chosen[0] = v0; editMiniAppMinimizedLimit(
                             miniAppLimitJson(chosen)); });
         }
-        row("غير محدود", chosen[0] < 0 ? "المختار حاليًا" : null, false,
+        row("الحد الأقصى للجهاز (12)", chosen[0] < 0 ? "المختار حاليًا" : null, false,
                 v -> { chosen[0] = -1; editMiniAppMinimizedLimit(
                         miniAppLimitJson(chosen)); });
         shadow();
@@ -4102,15 +4102,15 @@ public class MainActivity extends Activity {
                     v -> { chosen[1] = v1; editMiniAppMinimizedLimit(
                             miniAppLimitJson(chosen)); });
         }
-        row("غير محدود", chosen[1] < 0 ? "المختار حاليًا" : null, false,
+        row("الحد الأقصى للجهاز (12)", chosen[1] < 0 ? "المختار حاليًا" : null, false,
                 v -> { chosen[1] = -1; editMiniAppMinimizedLimit(
                         miniAppLimitJson(chosen)); });
         shadow();
         row("حفظ الحد", null, false, v -> confirmSummary("حفظ الحد",
                 new String[]{"الحد", "العادي", "بريميوم"},
                 new String[]{"التطبيقات المصغّرة المحفوظة",
-                        chosen[0] < 0 ? "غير محدود" : String.valueOf(chosen[0]),
-                        chosen[1] < 0 ? "غير محدود" : String.valueOf(chosen[1])},
+                        chosen[0] < 0 ? "12 (حد الجهاز)" : String.valueOf(chosen[0]),
+                        chosen[1] < 0 ? "12 (حد الجهاز)" : String.valueOf(chosen[1])},
                 "حفظ الحد", false, () -> {
                     try {
                         JSONObject args = obj("p_key", "miniapp_minimized_max");
@@ -8832,6 +8832,7 @@ public class MainActivity extends Activity {
         });
     }
 }
+
 
 
 

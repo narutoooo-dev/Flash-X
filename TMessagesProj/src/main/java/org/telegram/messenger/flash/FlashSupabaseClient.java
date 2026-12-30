@@ -2066,7 +2066,24 @@ public final class FlashSupabaseClient {
                 // wallet_transfer dedups server-side on the
                 // p_idempotency key (same args/key on every retry),
                 // so a transport retry can never double-debit.
-                || "wallet_transfer".equals(fn);
+                || "wallet_transfer".equals(fn)
+                // Same class (2026-12-30 gift/send sweep): these
+                // gift/economy RPCs all carry p_idempotency_key in
+                // the same args object on every retry and dedup
+                // server-side (verified in live function defs), but
+                // were classified single-attempt with a 30 s
+                // deadline -- one transport blip or lost ack showed
+                // a payment/gift error although the server may
+                // already have settled. Bounded idempotent retries
+                // (not parked: the original sheet is waiting).
+                // Excluded on purpose: buy_gift_v2 legacy and
+                // upgrade_gift send no key, so they stay
+                // exactly-once.
+                || "buy_gift_v4".equals(fn)
+                || "buy_resale_gift_v2".equals(fn)
+                || "transfer_gift_v2".equals(fn)
+                || "craft_gift".equals(fn)
+                || "flash_miniapp_invoice_pay".equals(fn);
         // Read-only startup/history RPCs are equally safe to retry:
         // one transport blip used to leave the chat list on its
         // skeleton and a chat on a truncated cached page until the
@@ -2170,6 +2187,7 @@ public final class FlashSupabaseClient {
                 "anon:" + fn, System.currentTimeMillis() + 30_000, 0);
     }
 }
+
 
 
 

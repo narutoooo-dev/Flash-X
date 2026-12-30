@@ -225,27 +225,35 @@ final class FlashMiniApp {
                                                 fullscreen),
                                         themeParams);
                             } else {
-                                fallbackOpen(kind, url, startParam,
-                                        themeParams, fullscreen, cb);
+                                // Server answered without a signed URL:
+                                // Admin close/pending/rollout must stay
+                                // closed. Never open unsigned.
+                                FlashBridge.err(cb, 400,
+                                        "BOT_APP_NOT_FOUND");
                             }
                         }
                         @Override public void onError(int code, String msg) {
-                            // RPC not deployed / transient: never leave
-                            // the original sheet blank when the tapped
-                            // URL itself is known and https.
+                            // The RPC is deployed; an error here is a
+                            // server decision (miniapp_disabled /
+                            // pending / rollout / bot_blocked) or a
+                            // transient failure. Opening the known URL
+                            // unsigned would bypass Admin allow /
+                            // approve / close / percentage, so fail
+                            // with the original sheet error surface.
                             FileLog.d("flash_miniapp_open: " + code);
-                            fallbackOpen(kind, url, startParam,
-                                    themeParams, fullscreen, cb);
+                            FlashBridge.err(cb, 400,
+                                    "BOT_APP_NOT_FOUND");
                         }
                     });
         } catch (Exception e) {
             FileLog.e(e);
-            fallbackOpen(kind, url, startParam, themeParams,
-                    fullscreen, cb);
+            FlashBridge.err(cb, 400, "BOT_APP_NOT_FOUND");
         }
     }
 
-    /** Unsigned launch: page loads, no initData authentication. */
+    /** Unsigned launch: page loads, no initData authentication.
+     *  Kept only for a future explicit caller; launch errors above
+     *  must not use it (Admin gate bypass). */
     private static void fallbackOpen(String kind, String url,
             String startParam, String themeParams, boolean fullscreen,
             RequestDelegate cb) {
@@ -309,18 +317,20 @@ final class FlashMiniApp {
                                     ? rows.optJSONObject(0) : null;
                             if (row == null
                                     || row.optString("app_id", "").isEmpty()) {
-                                getBotAppFallback(botId, shortName, cb);
+                                FlashBridge.err(cb, 400,
+                                        "BOT_APP_NOT_FOUND");
                             } else {
                                 FlashBridge.ok(cb, botAppResult(row));
                             }
                         }
                         @Override public void onError(int code, String msg) {
-                            getBotAppFallback(botId, shortName, cb);
+                            FlashBridge.err(cb, 400,
+                                    "BOT_APP_NOT_FOUND");
                         }
                     });
         } catch (Exception e) {
             FileLog.e(e);
-            getBotAppFallback(botId, shortName, cb);
+            FlashBridge.err(cb, 400, "BOT_APP_NOT_FOUND");
         }
     }
 
@@ -794,3 +804,4 @@ final class FlashMiniApp {
         }
     }
 }
+

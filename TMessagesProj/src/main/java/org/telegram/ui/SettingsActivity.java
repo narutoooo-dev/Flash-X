@@ -1087,13 +1087,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     public static String getVersionName() {
+        // Footer year (2026-12-30 video): was hardcoded 2026.
+        // Show 2027 now and roll forward automatically each year,
+        // so the Settings/Profile footer never goes stale again.
+        int year = Math.max(2027,
+                java.util.Calendar.getInstance().get(java.util.Calendar.YEAR));
         try {
             PackageInfo pInfo = ApplicationLoader.applicationContext.getPackageManager().getPackageInfo(ApplicationLoader.applicationContext.getPackageName(), 0);
-            return String.format(Locale.US, "Flash X v%s\n\u00A9\uFE0F Flash Team - 2026", pInfo.versionName);
+            return String.format(Locale.US, "Flash X v%s\n\u00A9\uFE0F Flash Team - %d", pInfo.versionName, year);
         } catch (Exception e) {
             FileLog.e(e);
         }
-        return "Flash X\n\u00A9\uFE0F Flash Team - 2026";
+        return String.format(Locale.US, "Flash X\n\u00A9\uFE0F Flash Team - %d", year);
     }
 
     @Override
@@ -1852,6 +1857,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         showDialog(builder.create());
     }
 }
+
 
 
 
