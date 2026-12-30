@@ -27,7 +27,7 @@ import java.util.UUID;
  * Original-screen handlers behind Profile/Account/Settings/News/Help.
  * No new UI: every branch answers an original TL request from our server.
  */
-final class FlashExtra {
+public final class FlashExtra {
 
     private FlashExtra() {}
 
@@ -3793,6 +3793,20 @@ final class FlashExtra {
         });
     }
 
+    // The user's saved Interesting / Not Interested choice per News post
+    // (server: feed_post_reactions, returned as `liked` by get_news_feed),
+    // keyed dialogId:messageId so the original menu can colour the chosen
+    // half after a restart or on another device.
+    public static final java.util.concurrent.ConcurrentHashMap<String, Boolean>
+            newsFeedback = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void recordNewsFeedback(long dialogId, int messageId,
+                                          Boolean liked) {
+        String key = dialogId + ":" + messageId;
+        if (liked == null) newsFeedback.remove(key);
+        else newsFeedback.put(key, liked);
+    }
+
     // ---------- news ----------
 
     interface NewsCallback { void onItems(JSONArray items); }
@@ -3947,7 +3961,11 @@ final class FlashExtra {
                 TLRPC.Peer peer = FlashBridge.peerFor(
                         chat.optString("type", "channel"),
                         chat.optString("id"), null);
-                messages.add(FlashBridge.toMessage(message, peer));
+                TLRPC.Message filled = FlashBridge.toMessage(message, peer);
+                messages.add(filled);
+                recordNewsFeedback(dialogIdOf(filled), filled.id,
+                        item.isNull("liked") ? null
+                                : item.optBoolean("liked"));
             }
         }
         callback.onFilled(messages, chats, users);
@@ -4400,6 +4418,7 @@ final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

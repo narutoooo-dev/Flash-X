@@ -47,6 +47,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FeedReports;
+import org.telegram.messenger.flash.FlashExtra;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FeedTelemetry;
 import org.telegram.messenger.browser.Browser;
@@ -2189,7 +2190,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         ItemOptions options = ItemOptions.makeOptions(this, cell);
         if (recommended) {
             // Not interested: the lifted card fades out where it stands while its row leaves the list under it, in one motion.
-            options.addView(feedbackRow(22, () -> { options.dismiss(); sendFeedback(page, message, true); }, () -> { options.leaveScrimInPlace().dismiss(); sendFeedback(page, message, false); }));
+            options.addView(feedbackRow(22, selectedFeedback(page, message), () -> { options.dismiss(); sendFeedback(page, message, true); }, () -> { options.leaveScrimInPlace().dismiss(); sendFeedback(page, message, false); }));
             options.addGap();
         }
         // [NEWS-TRANSLATE] a translated post's language can be put on Don't translate from here
@@ -2298,6 +2299,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
      * (persisted, retried, under the post's id: an album's lowest). There is no Undo, so it goes at the tap (reads.md §5).
      */
     private void sendFeedback(int page, MessageObject message, boolean interesting) {
+        FlashExtra.recordNewsFeedback(message.getDialogId(), postId(feeds[page], message), interesting);
         report(feedEvent(page, message, interesting ? FeedTelemetry.Event.LIKE : FeedTelemetry.Event.DISLIKE, null));
         if (interesting) {
             // [NEWS-PREVIEW] Filled thumbs that nod in (Lottie made from filled_reactions).
@@ -2772,12 +2774,19 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
      * Interesting / Not Interested as one binary row: two halves, each a large thumb over a small caption; the row heads
      * the menu, so its halves ripple within the menu's top corners (radius in dp).
      */
-    private LinearLayout feedbackRow(int radius, Runnable interesting, Runnable notInteresting) {
+    /** The choice saved on the server for this post, if any (album: its lowest id). */
+    private Boolean selectedFeedback(int page, MessageObject message) {
+        return FlashExtra.newsFeedback.get(message.getDialogId() + ":" + postId(feeds[page], message));
+    }
+
+    private LinearLayout feedbackRow(int radius, Boolean selected, Runnable interesting, Runnable notInteresting) {
         LinearLayout row = new LinearLayout(getParentActivity());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setMinimumWidth(dp(220));
         row.setMinimumHeight(dp(FEEDBACK_ROW));
         int iconColor = getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), textColor = getThemedColor(Theme.key_actionBarDefaultSubmenuItem);
+        // The saved choice wears the app's sky-blue accent, icon and caption only.
+        int selectedColor = getThemedColor(Theme.key_featuredStickers_addButton);
         int selector = getThemedColor(Theme.key_dialogButtonSelector);
         for (int k = 0; k < 2; k++) {
             boolean up = k == 0;
@@ -2786,13 +2795,14 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             half.setGravity(Gravity.CENTER);
             ImageView icon = new ImageView(getParentActivity());
             icon.setImageResource(up ? R.drawable.msg_rate_up : R.drawable.msg_rate_down);
-            icon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
+            boolean chosen = selected != null && selected == up;
+            icon.setColorFilter(new PorterDuffColorFilter(chosen ? selectedColor : iconColor, PorterDuff.Mode.SRC_IN));
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             half.addView(icon, LayoutHelper.createLinear(30, 30, Gravity.CENTER_HORIZONTAL));
             TextView caption = new TextView(getParentActivity());
             caption.setText(getString(up ? R.string.NewsInteresting : R.string.NewsNotInterested));
             caption.setTextSize(12);
-            caption.setTextColor(textColor);
+            caption.setTextColor(chosen ? selectedColor : textColor);
             caption.setSingleLine(true);
             half.addView(caption, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 3, 0, 0));
             float r = dp(radius);
@@ -2815,7 +2825,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         if (!getMessagesController().checkCanOpenChat(args, this)) return;
         ActionBarPopupWindow.ActionBarPopupWindowLayout menu = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getParentActivity(), R.drawable.popup_fixed_alert4, resourceProvider, ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_SHOWN_FROM_BOTTOM);
         if (recommended) {
-            menu.addView(feedbackRow(12, () -> { finishPreviewFragment(); sendFeedback(page, message, true); }, () -> { finishPreviewFragment(); sendFeedback(page, message, false); }),
+            menu.addView(feedbackRow(12, selectedFeedback(page, message), () -> { finishPreviewFragment(); sendFeedback(page, message, true); }, () -> { finishPreviewFragment(); sendFeedback(page, message, false); }),
                 LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, FEEDBACK_ROW));
             menu.addView(new ActionBarPopupWindow.GapView(getParentActivity(), resourceProvider), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
         }
@@ -4571,3 +4581,4 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         }
     }
 }
+
