@@ -452,7 +452,6 @@ public final class FlashLedger {
                     : req.id.id), req.listened_duration, cb);
         } else if (o instanceof TL_bots.reorderUsernames) {
             reorderBotUsernames((TL_bots.reorderUsernames) o, cb);
-        }
         } else {
             return false;
         }
@@ -4451,3 +4450,4 @@ public final class FlashLedger {
         }, cb);
     }
 }
+
