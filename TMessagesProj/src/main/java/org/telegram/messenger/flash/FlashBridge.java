@@ -11714,7 +11714,7 @@ public final class FlashBridge {
         // attachments embedded; the loader merges by message id
         // exactly as with a 50 page, and the older-page chain
         // below keeps warming the rest into cache.
-        limit = Math.max(limit, 200);
+        final int pageLimit = Math.max(limit, 200);
         try {
             // p_before_seq must be present (JSON null on the first
             // page): omitting it made PostgREST 404 every first page
@@ -11722,14 +11722,14 @@ public final class FlashBridge {
             // the slow fallback chain (2026-12-28 root cause).
             JSONObject args = new JSONObject()
                     .put("p_chat", chatUuid)
-                    .put("p_limit", limit)
+                    .put("p_limit", pageLimit)
                     .put("p_before_seq", offsetId > 0
                             ? (Object) offsetId : JSONObject.NULL);
             JSONObject probeArgs = new JSONObject()
                     .put("p_chat", chatUuid)
-                    .put("p_limit", limit)
+                    .put("p_limit", pageLimit)
                     .put("p_before_seq", JSONObject.NULL);
-            historyRpc("h|" + chatUuid + "|" + offsetId + "|" + limit,
+            historyRpc("h|" + chatUuid + "|" + offsetId + "|" + pageLimit,
                     "flash_chat_history", args, result -> {
                     if (result == null && offsetId == 0
                             && buildCachedHistory(chatUuid, peer, cb)) {
@@ -11755,7 +11755,7 @@ public final class FlashBridge {
                         // whose first page starts far above the
                         // cursor keeps the honest empty end page.
                         final JSONObject emptyPage = result;
-                        historyRpc("h|" + chatUuid + "|0|" + limit,
+                        historyRpc("h|" + chatUuid + "|0|" + pageLimit,
                                 "flash_chat_history",
                                 probeArgs,
                                 first -> {
@@ -11798,7 +11798,7 @@ public final class FlashBridge {
                                 && offsetId == 0)) {
                         // Never paint a blank chat from an empty page
                         // that claims a non-empty history.
-                        windowHistory(chatUuid, peer, limit, offsetId,
+                        windowHistory(chatUuid, peer, pageLimit, offsetId,
                                 0, 0, 0, cb);
                         return;
                     }
@@ -11823,7 +11823,7 @@ public final class FlashBridge {
             if (offsetId == 0 && buildCachedHistory(chatUuid, peer, cb)) {
                 return;
             }
-            windowHistory(chatUuid, peer, limit, offsetId, 0, 0, 0, cb);
+            windowHistory(chatUuid, peer, pageLimit, offsetId, 0, 0, 0, cb);
         }
     }
 

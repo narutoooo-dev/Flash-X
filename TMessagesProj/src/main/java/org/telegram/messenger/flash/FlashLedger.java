@@ -183,7 +183,7 @@ public final class FlashLedger {
             TLMethod_messages_getInlineGameHighScores req =
                     (TLMethod_messages_getInlineGameHighScores) o;
             gameScores("inline",
-                    String.valueOf(req.id == null ? 0 : req.id.id), cb);
+                    String.valueOf(inlineMessageId(req.id)), cb);
         } else if (o instanceof TLMethod_messages_setGameScore) {
             TLMethod_messages_setGameScore req =
                     (TLMethod_messages_setGameScore) o;
@@ -194,7 +194,7 @@ public final class FlashLedger {
             TLMethod_messages_setInlineGameScore req =
                     (TLMethod_messages_setInlineGameScore) o;
             setGameScore("inline",
-                    String.valueOf(req.id == null ? 0 : req.id.id),
+                    String.valueOf(inlineMessageId(req.id)),
                     req.user_id, req.score, req.force, false, cb);
         } else if (o instanceof TLMethod_messages_deletePhoneCallHistory) {
             deleteCallHistory(cb);
@@ -1593,6 +1593,17 @@ public final class FlashLedger {
                 FlashBridge.ok(cb, res);
             }, cb);
         }, cb);
+    }
+
+    /** InputBotInlineMessageID gained a parent in 13.5.0; the
+     *  id lives on the inputBotInlineMessageID constructor
+     *  (the 64-bit constructor is ignored by tlgen, not parsed). */
+    private static long inlineMessageId(TLGen_InputBotInlineMessageID id) {
+        return id instanceof
+                TLGen_InputBotInlineMessageID_inputBotInlineMessageID
+                ? ((TLGen_InputBotInlineMessageID_inputBotInlineMessageID)
+                        id).id
+                : 0;
     }
 
     private static void gameScores(String scope, String scopeId,

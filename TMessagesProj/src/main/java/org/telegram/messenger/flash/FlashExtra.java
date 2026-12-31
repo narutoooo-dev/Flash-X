@@ -1673,7 +1673,7 @@ public final class FlashExtra {
                                 // original profile header instead of
                                 // collapsing to the initial.
                                 try {
-                                    org.telegram.tgnet.TLGen_User cachedUser =
+                                    TLGen_User cachedUser =
                                             org.telegram.messenger.MessagesController
                                                     .getInstance(FlashBridge.currentAccount())
                                                     .getUser(full.id);

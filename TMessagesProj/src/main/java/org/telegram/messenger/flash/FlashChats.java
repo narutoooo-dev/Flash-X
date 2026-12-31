@@ -549,10 +549,22 @@ final class FlashChats {
                                             null, req.rank, cb)));
             return true;
         }
-        if (request instanceof TLMethod_channels_editCreator) {
-            TLMethod_channels_editCreator req =
-                    (TLMethod_channels_editCreator) request;
+        if (request instanceof TLMethod_channels_editCreator_layer222) {
+            // Upstream still sends the deprecated layer-222
+            // channels.editCreator (ChatRightsEditActivity /
+            // SelectChatUserSheet); tlgen names it with the layer.
+            TLMethod_channels_editCreator_layer222 req =
+                    (TLMethod_channels_editCreator_layer222) request;
             transferOwnership(channelId(req.channel), req.user_id, cb);
+            return true;
+        }
+        if (request instanceof TLMethod_messages_editChatCreator) {
+            // Current-layer successor of channels.editCreator:
+            // same transfer, peer instead of channel.
+            TLMethod_messages_editChatCreator req =
+                    (TLMethod_messages_editChatCreator) request;
+            FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
+                    transferOwnership(chatId, req.user_id, cb));
             return true;
         }
         if (request instanceof TLMethod_channels_toggleUsername) {
@@ -993,14 +1005,10 @@ final class FlashChats {
             dialogUnreadMarks(cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_folders_deleteFolder) {
-            // Original folder delete (distinct from
-            // updateDialogFilter with filter=null, already wired):
-            // same chat_folders row, same client_id mapping.
-            int folderId = ((TLRPC.TL_folders_deleteFolder) request).folder_id;
-            deleteFolder(folderId, cb);
-            return true;
-        }
+        // folders.deleteFolder no longer exists in the scheme
+        // (13.5.0): the original delete path is
+        // messages.updateDialogFilter with filter=null, wired
+        // below (FilterCreateActivity/DialogsActivity).
         if (request instanceof TLMethod_messages_getChats) {
             ArrayList<String> ids = new ArrayList<>();
             for (Long id : ((TLMethod_messages_getChats) request).id) {
@@ -1313,12 +1321,12 @@ final class FlashChats {
         }
         if (request instanceof TLMethod_messages_getMessages) {
             TLMethod_messages_getMessages req = (TLMethod_messages_getMessages) request;
-            getMessages(req.id, cb);
+            getMessages(inputMessageIds(req.id), cb);
             return true;
         }
         if (request instanceof TLMethod_channels_getMessages) {
             TLMethod_channels_getMessages req = (TLMethod_channels_getMessages) request;
-            getMessages(req.id, cb);
+            getMessages(inputMessageIds(req.id), cb);
             return true;
         }
         if (request instanceof TLMethod_messages_getReplies) {
@@ -6037,7 +6045,22 @@ final class FlashChats {
             return;
         }
         try {
-            TLGen_DialogFilter_dialogFilter f = req.filter;
+            // req.filter is the TLGen_DialogFilter parent; every
+            // field read below is shared except emoticon, which
+            // only the dialogFilter/dialogFilterChatlist
+            // constructors carry.
+            TLGen_DialogFilter f = req.filter;
+            if (f instanceof TLGen_DialogFilter_dialogFilterDefault) {
+                // No folder data to save; never overwrite a row
+                // with the parent's empty shared defaults.
+                FlashBridge.err(cb, 400, "FILTER_ID_INVALID");
+                return;
+            }
+            String emoticon = f instanceof TLGen_DialogFilter_dialogFilter
+                    ? ((TLGen_DialogFilter_dialogFilter) f).emoticon
+                    : f instanceof TLGen_DialogFilter_dialogFilterChatlist
+                    ? ((TLGen_DialogFilter_dialogFilterChatlist) f).emoticon
+                    : null;
             JSONObject flags = new JSONObject()
                     .put("contacts", f.contacts)
                     .put("non_contacts", f.non_contacts)
@@ -6053,7 +6076,7 @@ final class FlashChats {
                     .put("owner_id", me)
                     .put("title", f.title == null || f.title.text == null
                             ? "" : f.title.text)
-                    .put("emoji", f.emoticon == null ? "" : f.emoticon)
+                    .put("emoji", emoticon == null ? "" : emoticon)
                     .put("flags", flags)
                     .put("include_peers", peersJson(f.include_peers))
                     .put("exclude_peers", peersJson(f.exclude_peers))
@@ -7462,6 +7485,33 @@ final class FlashChats {
                         FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
                     }
                 });
+    }
+
+    /** messages/channels.getMessages now take
+     *  Vector<InputMessage> instead of Vector<int> (13.5.0).
+     *  Upstream only constructs inputMessageID
+     *  (MessagesController.getInputMessage); reply-to and
+     *  callback-query carry the same message id, pinned has
+     *  none to resolve here and is skipped. */
+    private static ArrayList<Integer> inputMessageIds(
+            ArrayList<TLGen_InputMessage> input) {
+        ArrayList<Integer> ids = new ArrayList<>();
+        if (input != null) {
+            for (TLGen_InputMessage message : input) {
+                if (message instanceof TLGen_InputMessage_inputMessageID) {
+                    ids.add(((TLGen_InputMessage_inputMessageID) message).id);
+                } else if (message
+                        instanceof TLGen_InputMessage_inputMessageReplyTo) {
+                    ids.add(((TLGen_InputMessage_inputMessageReplyTo)
+                            message).id);
+                } else if (message instanceof
+                        TLGen_InputMessage_inputMessageCallbackQuery) {
+                    ids.add(((TLGen_InputMessage_inputMessageCallbackQuery)
+                            message).id);
+                }
+            }
+        }
+        return ids;
     }
 
     private static void getMessages(ArrayList<Integer> input,
@@ -9992,54 +10042,6 @@ final class FlashChats {
 
 
     // ---------- saved (profile) music ----------
-
-    /** folders.deleteFolder: delete the chat_folders row whose
-     *  client_id (or hashed id, pre-client_id rows) matches, exactly
-     *  like updateDialogFilter's delete path. */
-    private static void deleteFolder(int folderId, RequestDelegate cb) {
-        String me = FlashBridge.client().getUserId();
-        if (me == null) {
-            FlashBridge.err(cb, 401, "AUTH_REQUIRED");
-            return;
-        }
-        FlashBridge.client().select("chat_folders",
-                "owner_id=eq." + me + "&select=id,client_id",
-                new FlashSupabaseClient.Callback<JSONArray>() {
-            @Override public void onSuccess(JSONArray rows) {
-                String target = null;
-                for (int i = 0; i < rows.length(); i++) {
-                    JSONObject row = rows.optJSONObject(i);
-                    if (row == null) continue;
-                    int clientId = row.optInt("client_id", 0);
-                    int id = clientId != 0 ? clientId
-                            : FlashBridge.intId(row.optString("id"));
-                    if (id == folderId) {
-                        target = row.optString("id");
-                        break;
-                    }
-                }
-                if (target == null) {
-                    FlashBridge.ok(cb, new TLGen_Updates_updates());
-                    return;
-                }
-                FlashBridge.client().delete("chat_folders",
-                        "id=eq." + target + "&owner_id=eq." + me,
-                        new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray r) {
-                        FlashBridge.ok(cb, new TLGen_Updates_updates());
-                        FlashBridge.pushDialogFiltersUpdate();
-                        FlashBridge.loadDialogs(null);
-                    }
-                    @Override public void onError(int c, String m) {
-                        FlashBridge.err(cb, 500, "FLASH_ERROR");
-                    }
-                });
-            }
-            @Override public void onError(int c, String m) {
-                FlashBridge.err(cb, 500, "FLASH_ERROR");
-            }
-        });
-    }
 
     /** messages.getSearchCounters: ONE flash_chat_media_counts
      *  RPC for every requested filter. The old handler ran a full

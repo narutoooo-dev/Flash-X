@@ -155,10 +155,10 @@ public class ProfileWalletCardDialog extends Dialog {
                 final int buttonTop = getHeight() - insets.bottom - dp(16) - (showButton() ? sendPill.getMeasuredHeight() : 0);
                 if (isSelf) {
                     final int totalWidth = editPill.getMeasuredWidth() + dp(8) + sendPill.getMeasuredWidth();
-                    final int left = centerX - totalWidth / 2;
-                    editPill.layout(left, buttonTop,
-                            left + editPill.getMeasuredWidth(), buttonTop + editPill.getMeasuredHeight());
-                    final int sendLeft = left + editPill.getMeasuredWidth() + dp(8);
+                    final int buttonsLeft = centerX - totalWidth / 2;
+                    editPill.layout(buttonsLeft, buttonTop,
+                            buttonsLeft + editPill.getMeasuredWidth(), buttonTop + editPill.getMeasuredHeight());
+                    final int sendLeft = buttonsLeft + editPill.getMeasuredWidth() + dp(8);
                     sendPill.layout(sendLeft, buttonTop,
                             sendLeft + sendPill.getMeasuredWidth(), buttonTop + sendPill.getMeasuredHeight());
                 } else {
