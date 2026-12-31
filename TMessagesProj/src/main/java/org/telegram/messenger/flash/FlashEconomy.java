@@ -17,6 +17,7 @@ import org.telegram.tgnet.tl.TL_payments;
 import org.telegram.tgnet.tl.TL_phone;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.UUID;
@@ -58,17 +59,23 @@ public final class FlashEconomy {
             FlashBridge.ok(cb, res);
             return true;
         }
-        if (request instanceof TL_stars.TL_payments_getStarsStatus) {
-            starsStatus(0, 50, cb);
+        if (request instanceof TLMethod_payments_getStarsStatus) {
+            // ton=true is the internal GRAM balance (Gift Market
+            // header second line), never the Stars balance again.
+            if (((TLMethod_payments_getStarsStatus) request).ton) {
+                gramStatus(cb);
+            } else {
+                starsStatus(0, 50, cb);
+            }
             return true;
         }
-        if (request instanceof TL_stars.TL_payments_getStarsTransactions) {
+        if (request instanceof TLMethod_payments_getStarsTransactions) {
             // Monetization tabs: ton=true is our internal GRAM
             // wallet ledger, ton=false is the Stars ledger. They
             // must never return the same rows (video: TON tab
             // listed Star amounts with a '?' icon).
-            TL_stars.TL_payments_getStarsTransactions req =
-                    (TL_stars.TL_payments_getStarsTransactions) request;
+            TLMethod_payments_getStarsTransactions req =
+                    (TLMethod_payments_getStarsTransactions) request;
             int txOffset = 0;
             try { txOffset = Math.max(0, Integer.parseInt(req.offset)); } catch (Exception ignored) {}
             int txLimit = Math.max(1, Math.min(50, req.limit));
@@ -172,10 +179,10 @@ public final class FlashEconomy {
             paymentForm((TLMethod_payments_getPaymentForm) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.TL_payments_sendStarsForm) {
+        if (request instanceof TLMethod_payments_sendStarsForm) {
             // Star-gift invoices are settled in our own Stars ledger on
             // our server (buy_gift_v2 / upgrade_gift / transfer_gift).
-            sendStarsForm((TL_stars.TL_payments_sendStarsForm) request, cb);
+            sendStarsForm((TLMethod_payments_sendStarsForm) request, cb);
             return true;
         }
         if (request instanceof TLMethod_payments_sendPaymentForm) {
@@ -184,8 +191,8 @@ public final class FlashEconomy {
             FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
             return true;
         }
-        if (request instanceof TL_stars.getStarGifts) {
-            starGifts(((TL_stars.getStarGifts) request).hash, cb);
+        if (request instanceof TLMethod_payments_getStarGifts) {
+            starGifts(((TLMethod_payments_getStarGifts) request).hash, cb);
             return true;
         }
         if (request instanceof TL_stars.getSavedStarGifts) {
@@ -200,17 +207,19 @@ public final class FlashEconomy {
             uniqueStarGift((TL_stars.getUniqueStarGift) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.getResaleStarGifts) {
-            resaleStarGifts((TL_stars.getResaleStarGifts) request, cb);
+        if (request instanceof TLMethod_payments_getResaleStarGifts) {
+            resaleStarGifts(
+                    (TLMethod_payments_getResaleStarGifts) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.getResaleStarGiftsMerged) {
+        if (request instanceof TLMethod_payments_getResaleStarGiftsMerged) {
             resaleStarGiftsMerged(
-                    (TL_stars.getResaleStarGiftsMerged) request, cb);
+                    (TLMethod_payments_getResaleStarGiftsMerged) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.updateStarGiftPrice) {
-            updateGiftPrice((TL_stars.updateStarGiftPrice) request, cb);
+        if (request instanceof TLMethod_payments_updateStarGiftPrice) {
+            updateGiftPrice(
+                    (TLMethod_payments_updateStarGiftPrice) request, cb);
             return true;
         }
         if (request instanceof TL_stars.toggleStarGiftsPinnedToTop) {
@@ -561,8 +570,8 @@ public final class FlashEconomy {
             FlashBridge.client().rpc("wallet_history", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            TL_stars.TL_payments_starsStatus res =
-                                    new TL_stars.TL_payments_starsStatus();
+                            TLGen_payments_StarsStatus res =
+                                    new TLGen_payments_StarsStatus();
                             res.balance = tonAmount(0);
                             res.next_offset = "";
                             JSONArray history = null;
@@ -598,21 +607,66 @@ public final class FlashEconomy {
                             res.next_offset = res.history.size() >= limit
                                     ? String.valueOf(offset + res.history.size())
                                     : null;
+                            res.flags |= 1 << 3; // history present
+                            if (res.next_offset != null) res.flags |= 1;
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int code, String msg) {
-                            TL_stars.TL_payments_starsStatus res =
-                                    new TL_stars.TL_payments_starsStatus();
+                            TLGen_payments_StarsStatus res =
+                                    new TLGen_payments_StarsStatus();
                             res.balance = tonAmount(0);
                             res.next_offset = "";
                             FlashBridge.ok(cb, res);
                         }
                     });
         } catch (Exception e) {
-            TL_stars.TL_payments_starsStatus res =
-                    new TL_stars.TL_payments_starsStatus();
+            TLGen_payments_StarsStatus res =
+                    new TLGen_payments_StarsStatus();
             res.balance = tonAmount(0);
             res.next_offset = "";
+            FlashBridge.ok(cb, res);
+        }
+    }
+
+    /** GRAM (earnings) balance for getStarsStatus ton=true: the
+     *  Gift Market header's second line and the Gram Earnings
+     *  screen. Server pot is gram_earnings_status.available_nano;
+     *  the GRAM wallet itself is shown by the wallet screens. */
+    private static void gramStatus(RequestDelegate cb) {
+        try {
+            FlashBridge.client().rpc("gram_earnings_status",
+                    new JSONObject(),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject o = rows != null && rows.length() > 0
+                                    ? rows.optJSONObject(0) : null;
+                            if (o == null && rows != null
+                                    && rows.length() > 0) {
+                                try {
+                                    o = new JSONObject(rows.optString(0));
+                                } catch (Exception ignored) {}
+                            }
+                            TLGen_payments_StarsStatus res =
+                                    new TLGen_payments_StarsStatus();
+                            res.balance = tonAmount(o == null ? 0
+                                    : Math.max(0, o.optLong(
+                                            "available_nano", 0)));
+                            res.flags |= 1 << 3; // history present (empty)
+                            FlashBridge.ok(cb, res);
+                        }
+                        @Override public void onError(int code, String msg) {
+                            TLGen_payments_StarsStatus res =
+                                    new TLGen_payments_StarsStatus();
+                            res.balance = tonAmount(0);
+                            res.flags |= 1 << 3;
+                            FlashBridge.ok(cb, res);
+                        }
+                    });
+        } catch (Exception e) {
+            TLGen_payments_StarsStatus res =
+                    new TLGen_payments_StarsStatus();
+            res.balance = tonAmount(0);
+            res.flags |= 1 << 3;
             FlashBridge.ok(cb, res);
         }
     }
@@ -639,8 +693,8 @@ public final class FlashEconomy {
                                     res0 = new JSONObject((String) v);
                                 }
                             } catch (Exception ignored) {}
-                            TL_stars.TL_payments_starsStatus res =
-                                    new TL_stars.TL_payments_starsStatus();
+                            TLGen_payments_StarsStatus res =
+                                    new TLGen_payments_StarsStatus();
                             res.balance = TL_stars.StarsAmount.ofStars(
                                     res0 == null ? 0
                                             : res0.optLong("balance", 0));
@@ -682,19 +736,21 @@ public final class FlashEconomy {
                             res.next_offset = res.history.size() >= limit
                                     ? String.valueOf(offset + res.history.size())
                                     : null;
+                            res.flags |= 1 << 3; // history present
+                            if (res.next_offset != null) res.flags |= 1;
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int code, String msg) {
-                            TL_stars.TL_payments_starsStatus res =
-                                    new TL_stars.TL_payments_starsStatus();
+                            TLGen_payments_StarsStatus res =
+                                    new TLGen_payments_StarsStatus();
                             res.balance = TL_stars.StarsAmount.ofStars(0);
                             res.next_offset = "";
                             FlashBridge.ok(cb, res);
                         }
                     });
         } catch (Exception e) {
-            TL_stars.TL_payments_starsStatus res =
-                    new TL_stars.TL_payments_starsStatus();
+            TLGen_payments_StarsStatus res =
+                    new TLGen_payments_StarsStatus();
             res.balance = TL_stars.StarsAmount.ofStars(0);
             res.next_offset = "";
             FlashBridge.ok(cb, res);
@@ -1126,7 +1182,8 @@ public final class FlashEconomy {
                 }
             }
         }
-        TL_stars.TL_starGifts res = new TL_stars.TL_starGifts();
+        TLGen_payments_StarGifts_starGifts res =
+                new TLGen_payments_StarGifts_starGifts();
         long hash = rows.length();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
@@ -1151,7 +1208,8 @@ public final class FlashEconomy {
         prefetchGiftArtwork(rows, null);
         res.hash = (int) (hash & 0x7fffffffL);
         if (clientHash != 0 && clientHash == res.hash) {
-            FlashBridge.ok(cb, new TL_stars.TL_starGiftsNotModified());
+            FlashBridge.ok(cb,
+                    new TLGen_payments_StarGifts_starGiftsNotModified());
             return;
         }
         FlashBridge.ok(cb, res);
@@ -1320,14 +1378,14 @@ public final class FlashEconomy {
             gift.flags |= 1 << 8; // value present
         }
         JSONObject craftModel = own.optJSONObject("gift_craft_models");
-        TL_stars.starGiftAttributeModel model =
-                new TL_stars.starGiftAttributeModel();
+        TLGen_StarGiftAttribute_starGiftAttributeModel model =
+                new TLGen_StarGiftAttribute_starGiftAttributeModel();
         model.name = craftModel != null
                 ? craftModel.optString("name", gift.title) : gift.title;
         model.crafted = gift.crafted;
         model.document = gift.sticker;
-        TL_stars.TL_starGiftAttributeRarity rarity =
-                new TL_stars.TL_starGiftAttributeRarity();
+        TLGen_StarGiftAttributeRarity_starGiftAttributeRarity rarity =
+                new TLGen_StarGiftAttributeRarity_starGiftAttributeRarity();
         String r = craftModel != null
                 ? craftModel.optString("rarity",
                         catalog.optString("rarity", "common"))
@@ -1347,8 +1405,8 @@ public final class FlashEconomy {
         // the gift's own animation, as its model is.
         TLGen_ShareThemeBackdropOption backdrop =
                 FlashThemes.shareBackdropFor(catalog.optString("slug", ""));
-        TL_stars.starGiftAttributeBackdrop backdropAttr =
-                new TL_stars.starGiftAttributeBackdrop();
+        TLGen_StarGiftAttribute_starGiftAttributeBackdrop backdropAttr =
+                new TLGen_StarGiftAttribute_starGiftAttributeBackdrop();
         backdropAttr.name = backdrop.name;
         backdropAttr.backdrop_id = backdrop.backdrop_id;
         backdropAttr.center_color = backdrop.center_color;
@@ -1371,15 +1429,13 @@ public final class FlashEconomy {
             backdropAttr.text_color = modelBackdrop.optInt(
                     "text_color", backdropAttr.text_color);
         }
-        backdropAttr.crafted = gift.crafted;
         backdropAttr.rarity = rarity;
         gift.attributes.add(backdropAttr);
-        TL_stars.starGiftAttributePattern pattern =
-                new TL_stars.starGiftAttributePattern();
+        TLGen_StarGiftAttribute_starGiftAttributePattern pattern =
+                new TLGen_StarGiftAttribute_starGiftAttributePattern();
         pattern.name = craftModel != null
                 && !craftModel.optString("pattern_name", "").isEmpty()
                 ? craftModel.optString("pattern_name") : gift.title;
-        pattern.crafted = gift.crafted;
         // PNG-only artwork as the backdrop pattern tiles the full
         // stallion across the card and crops it over the model.
         // No pattern symbol exists for it, so the backdrop gradient
@@ -1907,12 +1963,12 @@ public final class FlashEconomy {
                         JSONObject row = rows.length() > 0
                                 ? rows.optJSONObject(0) : null;
                         if (row != null && !row.isNull("upgrade_stars")) {
-                            TL_stars.starGiftAttributeModel model =
-                                    new TL_stars.starGiftAttributeModel();
+                            TLGen_StarGiftAttribute_starGiftAttributeModel model =
+                                    new TLGen_StarGiftAttribute_starGiftAttributeModel();
                             model.name = row.optString("name", "");
                             model.document = giftDocument(row);
-                            TL_stars.TL_starGiftAttributeRarity rarity =
-                                    new TL_stars.TL_starGiftAttributeRarity();
+                            TLGen_StarGiftAttributeRarity_starGiftAttributeRarity rarity =
+                                    new TLGen_StarGiftAttributeRarity_starGiftAttributeRarity();
                             rarity.permille = 1000;
                             model.rarity = rarity;
                             res.sample_attributes.add(model);
@@ -1921,8 +1977,8 @@ public final class FlashEconomy {
                             TLGen_ShareThemeBackdropOption backdrop =
                                     FlashThemes.shareBackdropFor(
                                             row.optString("slug", ""));
-                            TL_stars.starGiftAttributeBackdrop backdropAttr =
-                                    new TL_stars.starGiftAttributeBackdrop();
+                            TLGen_StarGiftAttribute_starGiftAttributeBackdrop backdropAttr =
+                                    new TLGen_StarGiftAttribute_starGiftAttributeBackdrop();
                             backdropAttr.name = backdrop.name;
                             backdropAttr.backdrop_id = backdrop.backdrop_id;
                             backdropAttr.center_color = backdrop.center_color;
@@ -1931,8 +1987,8 @@ public final class FlashEconomy {
                             backdropAttr.text_color = backdrop.text_color;
                             backdropAttr.rarity = rarity;
                             res.sample_attributes.add(backdropAttr);
-                            TL_stars.starGiftAttributePattern pattern =
-                                    new TL_stars.starGiftAttributePattern();
+                            TLGen_StarGiftAttribute_starGiftAttributePattern pattern =
+                                    new TLGen_StarGiftAttribute_starGiftAttributePattern();
                             pattern.name = model.name;
                             pattern.document = model.document;
                             pattern.rarity = rarity;
@@ -1956,16 +2012,36 @@ public final class FlashEconomy {
 
     // ---------- resale market / pin / notifications ----------
 
-    private static void resaleStarGifts(TL_stars.getResaleStarGifts req,
-                                        RequestDelegate cb) {
+    // Gift Market (13.5.0): the original ResaleGiftsFragment asks
+    // payments.getResaleStarGifts (one collection) or
+    // getResaleStarGiftsMerged (all/several collections, text
+    // search, price high-to-low). Lots are our internal marketplace
+    // listings: gift_ownership rows with resale_stars set, settled
+    // by buy_resale_gift_v2 -> flash_marketplace_buy and cancelled
+    // by updateStarGiftPrice(0) -> set_gift_resale(null) ->
+    // flash_marketplace_cancel_listing on the server. Every lot is
+    // Stars-priced, so a Grams/Fragment-only source pick honestly
+    // returns no lots instead of relabelling Stars lots.
+    private static void resaleStarGifts(
+            TLMethod_payments_getResaleStarGifts req,
+            RequestDelegate cb) {
         String giftUuid = req.gift_id == 0 ? null
                 : FlashBridge.uuidForLong(req.gift_id);
-        resaleQuery(giftUuid, null, req.sort_by_price, req.sort_by_num,
+        // A picked collection that does not resolve is an empty
+        // market, never every collection.
+        if (req.gift_id != 0 && giftUuid == null) {
+            emptyResale(cb);
+            return;
+        }
+        resaleQuery(giftUuid, null, null, req.attributes,
+                req.stars_only, req.ton_only, req.fragment_only,
+                req.for_craft, req.sort_by_price, req.sort_by_num,
                 false, req.offset, req.limit, cb);
     }
 
     private static void resaleStarGiftsMerged(
-            TL_stars.getResaleStarGiftsMerged req, RequestDelegate cb) {
+            TLMethod_payments_getResaleStarGiftsMerged req,
+            RequestDelegate cb) {
         ArrayList<String> giftUuids = new ArrayList<>();
         if (req.gift_ids != null) {
             for (Long id : req.gift_ids) {
@@ -1974,21 +2050,68 @@ public final class FlashEconomy {
                 if (uuid != null) giftUuids.add(uuid);
             }
         }
-        resaleQuery(null, giftUuids, req.sort_by_price, req.sort_by_num,
+        // Collections were picked but none resolve: empty, not all.
+        if (req.gift_ids != null && !req.gift_ids.isEmpty()
+                && giftUuids.isEmpty()) {
+            emptyResale(cb);
+            return;
+        }
+        resaleQuery(null, giftUuids, req.query, req.attributes,
+                req.stars_only, req.ton_only, false,
+                false, req.sort_by_price, req.sort_by_num,
                 req.sort_desc, req.offset, req.limit, cb);
+    }
+
+    private static void emptyResale(RequestDelegate cb) {
+        TL_stars.resaleStarGifts res = new TL_stars.resaleStarGifts();
+        res.count = 0;
+        res.next_offset = "";
+        FlashBridge.ok(cb, res);
     }
 
     private static void resaleQuery(String giftUuid,
                                     ArrayList<String> giftUuids,
+                                    String query,
+                                    ArrayList<TLGen_StarGiftAttributeId> picked,
+                                    boolean starsOnly, boolean tonOnly,
+                                    boolean fragmentOnly, boolean forCraft,
                                     boolean sortByPrice, boolean sortByNum,
                                     boolean sortDesc, String offset,
                                     int limit, RequestDelegate cb) {
-        int page = limit > 0 ? Math.min(limit, 100) : 50;
+        // Explicit non-Stars source only: no such lots exist here.
+        // No source flag at all is the old catalog (Stars lots),
+        // which the profile-colour picker (offchainOnly) relies on.
+        if (!forCraft && !starsOnly && (tonOnly || fragmentOnly)) {
+            emptyResale(cb);
+            return;
+        }
+        final int page = limit > 0 ? Math.min(limit, 100) : 50;
         int from = 0;
         try {
             from = offset == null || offset.isEmpty()
                     ? 0 : Math.max(0, Integer.parseInt(offset));
         } catch (Exception ignored) {}
+        final int fromFinal = from;
+        final String q = query == null ? ""
+                : query.trim().toLowerCase(java.util.Locale.ROOT);
+        // Picked attribute values per kind; empty kind = all values.
+        final java.util.HashSet<Long> pickedModels =
+                new java.util.HashSet<>();
+        final java.util.HashSet<Long> pickedPatterns =
+                new java.util.HashSet<>();
+        final java.util.HashSet<Integer> pickedBackdrops =
+                new java.util.HashSet<>();
+        if (picked != null) {
+            for (TLGen_StarGiftAttributeId id : picked) {
+                if (id instanceof TLGen_StarGiftAttributeId_starGiftAttributeIdModel) {
+                    pickedModels.add(id.document_id);
+                } else if (id instanceof TLGen_StarGiftAttributeId_starGiftAttributeIdPattern) {
+                    pickedPatterns.add(id.document_id);
+                } else if (id instanceof TLGen_StarGiftAttributeId_starGiftAttributeIdBackdrop) {
+                    pickedBackdrops.add(id.backdrop_id);
+                }
+            }
+        }
         StringBuilder filter = new StringBuilder(
                 "status=eq.owned&resale_stars=not.is.null"
                         + "&serial_number=not.is.null");
@@ -2002,42 +2125,150 @@ public final class FlashEconomy {
             }
             filter.append(')');
         }
-        String order = sortByNum
-                ? "serial_number." + (sortDesc ? "desc" : "asc")
-                : "resale_stars." + (sortDesc ? "desc" : "asc")
-                        + ",listed_at.desc";
-        filter.append("&select=*,gifts_catalog(*),gift_craft_models(*)&order=").append(order)
-                .append("&limit=").append(page + 1)
-                .append("&offset=").append(from);
-        final int fromFinal = from;
-        final int pageFinal = page;
+        // Search, attribute filters, faceted counters and the exact
+        // listed count are computed over the whole candidate set
+        // (backdrop/model/symbol names are derived in toUniqueGift,
+        // not stored columns), then paged. The internal market is
+        // capped at 1000 lots per query, as the catalog resale
+        // aggregate already is.
+        filter.append("&select=*,gifts_catalog(*),gift_craft_models(*)")
+                .append("&order=resale_stars.asc,listed_at.desc")
+                .append("&limit=1000");
         FlashBridge.client().select("gift_ownership", filter.toString(),
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        TL_stars.resaleStarGifts res =
-                                new TL_stars.resaleStarGifts();
-                        ArrayList<String> userIds = new ArrayList<>();
-                        int take = Math.min(rows.length(), pageFinal);
-                        for (int i = 0; i < take; i++) {
+                        // Candidate lots as original unique gifts.
+                        ArrayList<TL_stars.TL_starGiftUnique> lots =
+                                new ArrayList<>();
+                        ArrayList<JSONObject> lotRows = new ArrayList<>();
+                        for (int i = 0; i < rows.length(); i++) {
                             JSONObject row = rows.optJSONObject(i);
                             JSONObject catalog = row == null ? null
                                     : row.optJSONObject("gifts_catalog");
                             if (row == null || catalog == null) continue;
-                            res.gifts.add(toUniqueGift(row, catalog));
-                            String owner = row.optString("owner_id", "");
+                            lots.add(toUniqueGift(row, catalog));
+                            lotRows.add(row);
+                        }
+                        // Text search over collection + attribute
+                        // names (and the serial, as "#12" / "12").
+                        ArrayList<TL_stars.TL_starGiftUnique> searched =
+                                new ArrayList<>();
+                        ArrayList<JSONObject> searchedRows =
+                                new ArrayList<>();
+                        for (int i = 0; i < lots.size(); i++) {
+                            if (q.isEmpty()
+                                    || resaleMatches(lots.get(i), q)) {
+                                searched.add(lots.get(i));
+                                searchedRows.add(lotRows.get(i));
+                            }
+                        }
+                        // Attributes + counters for the filter sheets:
+                        // faceted over the searched set, before the
+                        // attribute picks narrow the lots themselves.
+                        TL_stars.resaleStarGifts res =
+                                new TL_stars.resaleStarGifts();
+                        fillResaleAttributes(res, searched);
+                        // Attribute picks (Model/Backdrop/Symbol).
+                        ArrayList<TL_stars.TL_starGiftUnique> filtered =
+                                new ArrayList<>();
+                        ArrayList<JSONObject> filteredRows =
+                                new ArrayList<>();
+                        for (int i = 0; i < searched.size(); i++) {
+                            TL_stars.TL_starGiftUnique lot =
+                                    searched.get(i);
+                            if (!pickedModels.isEmpty()
+                                    && !pickedModels.contains(
+                                            attributeDocId(lot, true))) {
+                                continue;
+                            }
+                            if (!pickedPatterns.isEmpty()
+                                    && !pickedPatterns.contains(
+                                            attributeDocId(lot, false))) {
+                                continue;
+                            }
+                            if (!pickedBackdrops.isEmpty()
+                                    && !pickedBackdrops.contains(
+                                            attributeBackdropId(lot))) {
+                                continue;
+                            }
+                            filtered.add(lot);
+                            filteredRows.add(searchedRows.get(i));
+                        }
+                        // Price / number / date order (the original
+                        // sort chip; price desc only via merged).
+                        java.util.Collections.sort(filtered,
+                                (a, b) -> {
+                                    int c;
+                                    if (sortByNum) {
+                                        c = Integer.compare(a.num, b.num);
+                                    } else if (sortByPrice) {
+                                        c = Long.compare(
+                                                resalePrice(a),
+                                                resalePrice(b));
+                                        if (c == 0) {
+                                            c = Integer.compare(
+                                                    a.num, b.num);
+                                        }
+                                    } else {
+                                        // Date: newest listing first,
+                                        // handled by row order below.
+                                        c = 0;
+                                    }
+                                    return sortDesc ? -c : c;
+                                });
+                        if (!sortByPrice && !sortByNum) {
+                            // listed_at desc from the query order is
+                            // price-first; re-sort by listed_at.
+                            ArrayList<Integer> order =
+                                    new ArrayList<>();
+                            for (int i = 0; i < filtered.size(); i++) {
+                                order.add(i);
+                            }
+                            final ArrayList<JSONObject> dateRows =
+                                    filteredRows;
+                            java.util.Collections.sort(order, (x, y) ->
+                                    Long.compare(
+                                            FlashBridge.epochSeconds(
+                                                    dateRows.get(y)
+                                                            .optString(
+                                                                    "listed_at",
+                                                                    null)),
+                                            FlashBridge.epochSeconds(
+                                                    dateRows.get(x)
+                                                            .optString(
+                                                                    "listed_at",
+                                                                    null))));
+                            ArrayList<TL_stars.TL_starGiftUnique> byDate =
+                                    new ArrayList<>();
+                            ArrayList<JSONObject> byDateRows =
+                                    new ArrayList<>();
+                            for (int i : order) {
+                                byDate.add(filtered.get(i));
+                                byDateRows.add(filteredRows.get(i));
+                            }
+                            filtered = byDate;
+                            filteredRows = byDateRows;
+                        }
+                        res.count = filtered.size();
+                        ArrayList<String> userIds = new ArrayList<>();
+                        JSONArray pageRows = new JSONArray();
+                        int end = Math.min(filtered.size(),
+                                fromFinal + page);
+                        for (int i = fromFinal; i < end; i++) {
+                            res.gifts.add(filtered.get(i));
+                            pageRows.put(filteredRows.get(i));
+                            String owner = filteredRows.get(i)
+                                    .optString("owner_id", "");
                             if (!owner.isEmpty()
                                     && !"null".equals(owner)
                                     && !userIds.contains(owner)) {
                                 userIds.add(owner);
                             }
                         }
-                        prefetchGiftArtwork(null, rows);
-                        res.count = res.gifts.size()
-                                + (rows.length() > pageFinal ? 1 : 0);
-                        if (rows.length() > pageFinal) {
-                            res.flags |= 1;
-                            res.next_offset =
-                                    String.valueOf(fromFinal + pageFinal);
+                        prefetchGiftArtwork(null, pageRows);
+                        if (end < filtered.size()) {
+                            res.flags |= 1; // next_offset present
+                            res.next_offset = String.valueOf(end);
                         } else {
                             res.next_offset = "";
                         }
@@ -2053,16 +2284,166 @@ public final class FlashEconomy {
                     @Override public void onError(int code, String msg) {
                         // Pre-v40 server has no resale columns: honest
                         // empty market instead of a stuck tab.
-                        TL_stars.resaleStarGifts res =
-                                new TL_stars.resaleStarGifts();
-                        res.count = 0;
-                        res.next_offset = "";
-                        FlashBridge.ok(cb, res);
+                        emptyResale(cb);
                     }
                 });
     }
 
-    private static void updateGiftPrice(TL_stars.updateStarGiftPrice req,
+    private static long resalePrice(TL_stars.TL_starGiftUnique lot) {
+        return lot.resell_amount == null || lot.resell_amount.isEmpty()
+                ? Long.MAX_VALUE : lot.resell_amount.get(0).amount;
+    }
+
+    private static boolean resaleMatches(
+            TL_stars.TL_starGiftUnique lot, String q) {
+        if (lot.title != null
+                && lot.title.toLowerCase(java.util.Locale.ROOT)
+                        .contains(q)) {
+            return true;
+        }
+        if (lot.slug != null
+                && lot.slug.toLowerCase(java.util.Locale.ROOT)
+                        .contains(q)) {
+            return true;
+        }
+        String num = q.startsWith("#") ? q.substring(1) : q;
+        if (num.matches("[0-9]+")
+                && lot.num == Integer.parseInt(num)) {
+            return true;
+        }
+        if (lot.attributes != null) {
+            for (TLGen_StarGiftAttribute attr : lot.attributes) {
+                if (attr.name != null
+                        && attr.name.toLowerCase(java.util.Locale.ROOT)
+                                .contains(q)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static long attributeDocId(
+            TL_stars.TL_starGiftUnique lot, boolean model) {
+        if (lot.attributes == null) return 0;
+        for (TLGen_StarGiftAttribute attr : lot.attributes) {
+            if (model && attr instanceof TLGen_StarGiftAttribute_starGiftAttributeModel) {
+                TLRPC.Document doc =
+                        ((TLGen_StarGiftAttribute_starGiftAttributeModel)
+                                attr).document;
+                return doc == null ? 0 : doc.id;
+            }
+            if (!model && attr instanceof TLGen_StarGiftAttribute_starGiftAttributePattern) {
+                TLRPC.Document doc =
+                        ((TLGen_StarGiftAttribute_starGiftAttributePattern)
+                                attr).document;
+                return doc == null ? 0 : doc.id;
+            }
+        }
+        return 0;
+    }
+
+    private static int attributeBackdropId(
+            TL_stars.TL_starGiftUnique lot) {
+        if (lot.attributes == null) return 0;
+        for (TLGen_StarGiftAttribute attr : lot.attributes) {
+            if (attr instanceof TLGen_StarGiftAttribute_starGiftAttributeBackdrop) {
+                return ((TLGen_StarGiftAttribute_starGiftAttributeBackdrop)
+                        attr).backdrop_id;
+            }
+        }
+        return 0;
+    }
+
+    /** Distinct Model/Backdrop/Symbol values of the searched lots,
+     *  with per-value counts, for the original filter sheets. */
+    private static void fillResaleAttributes(
+            TL_stars.resaleStarGifts res,
+            ArrayList<TL_stars.TL_starGiftUnique> lots) {
+        java.util.LinkedHashMap<Long, TLGen_StarGiftAttribute> models =
+                new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<Long, TLGen_StarGiftAttribute> patterns =
+                new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<Integer, TLGen_StarGiftAttribute>
+                backdrops = new java.util.LinkedHashMap<>();
+        java.util.HashMap<String, Integer> counts =
+                new java.util.HashMap<>();
+        for (TL_stars.TL_starGiftUnique lot : lots) {
+            if (lot.attributes == null) continue;
+            for (TLGen_StarGiftAttribute attr : lot.attributes) {
+                if (attr instanceof TLGen_StarGiftAttribute_starGiftAttributeModel) {
+                    TLRPC.Document doc =
+                            ((TLGen_StarGiftAttribute_starGiftAttributeModel)
+                                    attr).document;
+                    if (doc == null || doc.id == 0) continue;
+                    models.putIfAbsent(doc.id, attr);
+                    counts.merge("m" + doc.id, 1, Integer::sum);
+                } else if (attr instanceof TLGen_StarGiftAttribute_starGiftAttributePattern) {
+                    TLRPC.Document doc =
+                            ((TLGen_StarGiftAttribute_starGiftAttributePattern)
+                                    attr).document;
+                    if (doc == null || doc.id == 0) continue;
+                    patterns.putIfAbsent(doc.id, attr);
+                    counts.merge("p" + doc.id, 1, Integer::sum);
+                } else if (attr instanceof TLGen_StarGiftAttribute_starGiftAttributeBackdrop) {
+                    int id = ((TLGen_StarGiftAttribute_starGiftAttributeBackdrop)
+                            attr).backdrop_id;
+                    backdrops.putIfAbsent(id, attr);
+                    counts.merge("b" + id, 1, Integer::sum);
+                }
+            }
+        }
+        long hash = 0;
+        for (java.util.Map.Entry<Long, TLGen_StarGiftAttribute> e
+                : models.entrySet()) {
+            res.attributes.add(e.getValue());
+            TLGen_StarGiftAttributeId_starGiftAttributeIdModel id =
+                    new TLGen_StarGiftAttributeId_starGiftAttributeIdModel();
+            id.document_id = e.getKey();
+            res.counters.add(resaleCounter(id,
+                    counts.getOrDefault("m" + e.getKey(), 0)));
+            hash = hash * 31 + e.getKey();
+        }
+        for (java.util.Map.Entry<Integer, TLGen_StarGiftAttribute> e
+                : backdrops.entrySet()) {
+            res.attributes.add(e.getValue());
+            TLGen_StarGiftAttributeId_starGiftAttributeIdBackdrop id =
+                    new TLGen_StarGiftAttributeId_starGiftAttributeIdBackdrop();
+            id.backdrop_id = e.getKey();
+            res.counters.add(resaleCounter(id,
+                    counts.getOrDefault("b" + e.getKey(), 0)));
+            hash = hash * 31 + e.getKey();
+        }
+        for (java.util.Map.Entry<Long, TLGen_StarGiftAttribute> e
+                : patterns.entrySet()) {
+            res.attributes.add(e.getValue());
+            TLGen_StarGiftAttributeId_starGiftAttributeIdPattern id =
+                    new TLGen_StarGiftAttributeId_starGiftAttributeIdPattern();
+            id.document_id = e.getKey();
+            res.counters.add(resaleCounter(id,
+                    counts.getOrDefault("p" + e.getKey(), 0)));
+            hash = hash * 31 + e.getKey();
+        }
+        if (!res.attributes.isEmpty()) {
+            res.flags |= 2; // attributes + attributes_hash present
+            res.attributes_hash = hash == 0 ? 1 : hash;
+        }
+        if (!res.counters.isEmpty()) {
+            res.flags |= 4; // counters present
+        }
+    }
+
+    private static TLGen_StarGiftAttributeCounter resaleCounter(
+            TLGen_StarGiftAttributeId id, int count) {
+        TLGen_StarGiftAttributeCounter counter =
+                new TLGen_StarGiftAttributeCounter();
+        counter.attribute = id;
+        counter.count = count;
+        return counter;
+    }
+
+    private static void updateGiftPrice(
+            TLMethod_payments_updateStarGiftPrice req,
                                         RequestDelegate cb) {
         // Price in TON screen: our market is internal (no external
         // TON/blockchain). The entered TON amount is the internal
@@ -2293,10 +2674,10 @@ public final class FlashEconomy {
     }
 
     /** Ownership UUID behind a saved_id input, or null (slug needs a query). */
-    private static String ownershipUuid(TL_stars.InputSavedStarGift input) {
-        if (input instanceof TL_stars.TL_inputSavedStarGiftChat) {
+    private static String ownershipUuid(TLGen_InputSavedStarGift input) {
+        if (input instanceof TLGen_InputSavedStarGift_inputSavedStarGiftChat) {
             return FlashBridge.uuidForLong(
-                    ((TL_stars.TL_inputSavedStarGiftChat) input).saved_id);
+                    ((TLGen_InputSavedStarGift_inputSavedStarGiftChat) input).saved_id);
         }
         return null;
     }
@@ -2323,19 +2704,19 @@ public final class FlashEconomy {
      * gift_ownership + catalog slug/serial; TL_inputSavedStarGiftUser
      * (msg_id) resolves through the gift service message media.
      */
-    private static void resolveOwnership(TL_stars.InputSavedStarGift input,
+    private static void resolveOwnership(TLGen_InputSavedStarGift input,
                                          UuidCallback callback) {
         String sync = ownershipUuid(input);
         if (sync != null) {
             callback.run(sync);
             return;
         }
-        if (input instanceof TL_stars.TL_inputSavedStarGiftUser) {
+        if (input instanceof TLGen_InputSavedStarGift_inputSavedStarGiftUser) {
             // Gift opened from its chat service message: msg_id is our
             // deterministic int id; the message media carries the
             // ownership uuid (v40).
             String messageUuid = FlashBridge.uuidForInt(
-                    ((TL_stars.TL_inputSavedStarGiftUser) input).msg_id);
+                    ((TLGen_InputSavedStarGift_inputSavedStarGiftUser) input).msg_id);
             if (messageUuid != null) {
                 // Profile-grid origin: msg_id carries the ownership
                 // uuid itself (see toSavedGift). Chat origin: msg_id
@@ -2361,9 +2742,9 @@ public final class FlashEconomy {
                 return;
             }
         }
-        if (input instanceof TL_stars.TL_inputSavedStarGiftSlug) {
+        if (input instanceof TLGen_InputSavedStarGift_inputSavedStarGiftSlug) {
             String[] parts = parseUniqueSlug(
-                    ((TL_stars.TL_inputSavedStarGiftSlug) input).slug);
+                    ((TLGen_InputSavedStarGift_inputSavedStarGiftSlug) input).slug);
             if (parts != null) {
                 FlashBridge.client().select("gift_ownership",
                         "serial_number=eq." + parts[1] + "&status=eq.owned"
@@ -2410,7 +2791,7 @@ public final class FlashEconomy {
     }
 
     private static void resolveOwnerships(
-            ArrayList<TL_stars.InputSavedStarGift> inputs, int index,
+            ArrayList<TLGen_InputSavedStarGift> inputs, int index,
             ArrayList<String> out, Runnable done) {
         if (inputs == null || index >= inputs.size()) {
             done.run();
@@ -2989,7 +3370,7 @@ public final class FlashEconomy {
 
     private static void giftAction(TLObject request, RequestDelegate cb) {
         try {
-            final TL_stars.InputSavedStarGift input;
+            final TLGen_InputSavedStarGift input;
             final String fn;
             final boolean boolResult;
             if (request instanceof TL_stars.saveStarGift) {
@@ -3158,7 +3539,7 @@ public final class FlashEconomy {
     /** Upgrade/transfer forms (Stars-settled, price from catalog). */
     private static void giftActionPaymentForm(
             TLGen_InputInvoice invoice, RequestDelegate cb) {
-        final TL_stars.InputSavedStarGift input;
+        final TLGen_InputSavedStarGift input;
         final boolean upgrade;
         if (invoice instanceof TLGen_InputInvoice_inputInvoiceStarGiftUpgrade) {
             input = ((TLGen_InputInvoice_inputInvoiceStarGiftUpgrade) invoice)
@@ -3228,7 +3609,7 @@ public final class FlashEconomy {
         });
     }
 
-    private static void sendStarsForm(TL_stars.TL_payments_sendStarsForm req,
+    private static void sendStarsForm(TLMethod_payments_sendStarsForm req,
                                       RequestDelegate cb) {
         try {
             // One payment form = one settlement, however often the

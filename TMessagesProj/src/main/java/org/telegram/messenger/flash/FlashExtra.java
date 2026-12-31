@@ -1807,8 +1807,10 @@ public final class FlashExtra {
      */
 
     /**
-     * Internal GRAM profile card. wallet_peer is the privacy gate;
-     * top/worn unique gifts become original card stickers/backdrop.
+     * Internal GRAM profile card. wallet_peer is the privacy gate for
+     * the Balance chip/card; the owner's chosen card gifts (wallet
+     * editor, up to 3) become the original card stickers/backdrop in
+     * chosen order, otherwise the top displayed unique gifts do.
      * Any failure leaves wallet_card null and never blocks profile.
      */
     private static void applyWalletCard(TLGen_UserFull_userFull full,
@@ -1820,97 +1822,146 @@ public final class FlashExtra {
         };
         try {
             FlashSupabaseClient client = FlashBridge.clientFor(account);
-            java.util.concurrent.atomic.AtomicInteger pending =
-                    new java.util.concurrent.atomic.AtomicInteger(2);
-            JSONObject[] peerBox = new JSONObject[1];
-            JSONArray[] giftBox = new JSONArray[1];
-            Runnable assemble = () -> {
-                if (pending.decrementAndGet() > 0) return;
-                try {
-                    JSONObject peer = peerBox[0];
-                    if (peer != null && peer.optBoolean("visible", false)
-                            && !peer.isNull("balance")) {
-                        String address = FlashBridge.cleanText(
-                                peer.optString("address", null));
-                        if (address == null || address.isEmpty()) {
-                            address = "flash:" + userId;
-                        }
-                        TL_wallet.card card = new TL_wallet.card();
-                        card.address = address;
-                        card.balance = peer.optLong("balance", 0);
-                        JSONArray gifts = giftBox[0];
-                        float[][] coords = {{35f,29f,-8f},{50f,25f,0f},{65f,29f,8f}};
-                        if (gifts != null) {
-                            for (int i = 0; i < gifts.length() && i < 3; i++) {
-                                JSONObject row = gifts.optJSONObject(i);
-                                JSONObject catalog = row == null ? null
-                                        : row.optJSONObject("gifts_catalog");
-                                if (row == null || catalog == null) continue;
-                                TL_wallet.nftItem item = new TL_wallet.nftItem();
-                                String ownId = row.optString("id", "");
-                                item.address = "flash:gift:" + ownId;
-                                item.owner_address = "flash:" + userId;
-                                int serial = row.optInt("serial_number", 0);
-                                item.index = String.valueOf(serial);
-                                String name = catalog.optString("name", "Gift");
-                                item.name = serial > 0 ? name + " #" + serial : name;
-                                item.gift = FlashEconomy.toUniqueGift(row, catalog);
-                                TL_wallet.cardSticker sticker =
-                                        new TL_wallet.cardSticker();
-                                TL_stories.TL_mediaAreaCoordinates c =
-                                        new TL_stories.TL_mediaAreaCoordinates();
-                                c.x = coords[i][0]; c.y = coords[i][1];
-                                c.w = 16f; c.h = 16f; c.rotation = coords[i][2];
-                                sticker.coordinates = c;
-                                sticker.nft = item;
-                                card.stickers.add(sticker);
-                                if (card.bg_nft_item == null) card.bg_nft_item = item;
+            client.rpc("wallet_peer",
+                    new JSONObject().put("p_user", userId),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            try {
+                                JSONObject peer = FlashBridge.rpcObject(rows);
+                                if (peer == null
+                                        || !peer.optBoolean("visible", false)
+                                        || peer.isNull("balance")) {
+                                    finish.run();
+                                    return;
+                                }
+                                if (self) {
+                                    FlashWallet.noteCardState(account, peer);
+                                }
+                                java.util.ArrayList<String> chosen =
+                                        new java.util.ArrayList<>();
+                                JSONArray chosenJson =
+                                        peer.optJSONArray("card_gift_ids");
+                                if (chosenJson != null) {
+                                    for (int i = 0; i < chosenJson.length()
+                                            && chosen.size() < 3; i++) {
+                                        String id = chosenJson.optString(i, null);
+                                        if (id != null && id.matches(
+                                                "[0-9a-fA-F-]{36}")
+                                                && !chosen.contains(id)) {
+                                            chosen.add(id);
+                                        }
+                                    }
+                                }
+                                String filter;
+                                if (!chosen.isEmpty()) {
+                                    filter = "id=in.("
+                                            + String.join(",", chosen) + ")"
+                                            + "&owner_id=eq." + userId
+                                            + "&status=eq.owned"
+                                            + "&serial_number=not.is.null"
+                                            + "&select=*,gifts_catalog(*),gift_craft_models(*)";
+                                } else {
+                                    filter = "owner_id=eq." + userId
+                                            + "&status=eq.owned&serial_number=not.is.null"
+                                            + (self ? "" : "&is_displayed=eq.true")
+                                            + "&select=*,gifts_catalog(*),gift_craft_models(*)"
+                                            + "&order=pinned_to_top.desc,pinned_order.asc.nullslast,created_at.desc&limit=3";
+                                }
+                                client.select("gift_ownership", filter,
+                                        new FlashSupabaseClient.Callback<JSONArray>() {
+                                            @Override public void onSuccess(JSONArray gifts) {
+                                                assembleWalletCard(full, userId,
+                                                        account, peer, chosen,
+                                                        gifts);
+                                                finish.run();
+                                            }
+                                            @Override public void onError(int code, String msg) {
+                                                assembleWalletCard(full, userId,
+                                                        account, peer, chosen,
+                                                        null);
+                                                finish.run();
+                                            }
+                                        });
+                            } catch (Throwable ignored) {
+                                finish.run();
                             }
                         }
-                        full.wallet_card = card;
-                        full.flags2 |= 1 << 19;
-                        FlashWallet.noteConfig(account, peer.optJSONObject("config"));
-                    }
-                } catch (Throwable ignored) {
-                } finally {
-                    finish.run();
-                }
-            };
-            try {
-                client.rpc("wallet_peer",
-                        new JSONObject().put("p_user", userId),
-                        new FlashSupabaseClient.Callback<JSONArray>() {
-                            @Override public void onSuccess(JSONArray rows) {
-                                peerBox[0] = FlashBridge.rpcObject(rows);
-                                assemble.run();
-                            }
-                            @Override public void onError(int code, String msg) {
-                                assemble.run();
-                            }
-                        });
-            } catch (Throwable ignored) { assemble.run(); }
-            try {
-                String filter = "owner_id=eq." + userId
-                        + "&status=eq.owned&serial_number=not.is.null"
-                        + (self ? "" : "&is_displayed=eq.true")
-                        + "&select=*,gifts_catalog(*),gift_craft_models(*)"
-                        + "&order=pinned_to_top.desc,pinned_order.asc.nullslast,created_at.desc&limit=3";
-                client.select("gift_ownership", filter,
-                        new FlashSupabaseClient.Callback<JSONArray>() {
-                            @Override public void onSuccess(JSONArray rows) {
-                                giftBox[0] = rows;
-                                assemble.run();
-                            }
-                            @Override public void onError(int code, String msg) {
-                                assemble.run();
-                            }
-                        });
-            } catch (Throwable ignored) { assemble.run(); }
+                        @Override public void onError(int code, String msg) {
+                            finish.run();
+                        }
+                    });
         } catch (Throwable ignored) {
             finish.run();
         }
     }
 
+    private static void assembleWalletCard(TLGen_UserFull_userFull full,
+            String userId, int account, JSONObject peer,
+            java.util.ArrayList<String> chosen, JSONArray gifts) {
+        try {
+            String address = FlashBridge.cleanText(
+                    peer.optString("address", null));
+            if (address == null || address.isEmpty()) {
+                address = "flash:" + userId;
+            }
+            TL_wallet.card card = new TL_wallet.card();
+            card.address = address;
+            card.balance = peer.optLong("balance", 0);
+            // Chosen gifts keep the owner's order (first = backdrop).
+            java.util.ArrayList<JSONObject> ordered =
+                    new java.util.ArrayList<>();
+            if (gifts != null) {
+                if (!chosen.isEmpty()) {
+                    for (String id : chosen) {
+                        for (int i = 0; i < gifts.length(); i++) {
+                            JSONObject row = gifts.optJSONObject(i);
+                            if (row != null && id.equals(
+                                    row.optString("id", ""))) {
+                                ordered.add(row);
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    for (int i = 0; i < gifts.length(); i++) {
+                        JSONObject row = gifts.optJSONObject(i);
+                        if (row != null) ordered.add(row);
+                    }
+                }
+            }
+            float[][] coords = {{35f,29f,-8f},{50f,25f,0f},{65f,29f,8f}};
+            int placed = 0;
+            for (JSONObject row : ordered) {
+                if (placed >= 3) break;
+                JSONObject catalog = row.optJSONObject("gifts_catalog");
+                if (catalog == null) continue;
+                TL_wallet.nftItem item = new TL_wallet.nftItem();
+                String ownId = row.optString("id", "");
+                item.address = "flash:gift:" + ownId;
+                item.owner_address = "flash:" + userId;
+                int serial = row.optInt("serial_number", 0);
+                item.index = String.valueOf(serial);
+                String name = catalog.optString("name", "Gift");
+                item.name = serial > 0 ? name + " #" + serial : name;
+                item.gift = FlashEconomy.toUniqueGift(row, catalog);
+                TL_wallet.cardSticker sticker =
+                        new TL_wallet.cardSticker();
+                TL_stories.TL_mediaAreaCoordinates c =
+                        new TL_stories.TL_mediaAreaCoordinates();
+                c.x = coords[placed][0]; c.y = coords[placed][1];
+                c.w = 16f; c.h = 16f; c.rotation = coords[placed][2];
+                sticker.coordinates = c;
+                sticker.nft = item;
+                card.stickers.add(sticker);
+                if (card.bg_nft_item == null) card.bg_nft_item = item;
+                placed++;
+            }
+            full.wallet_card = card;
+            full.flags2 |= 1 << 19;
+            FlashWallet.noteConfig(account, peer.optJSONObject("config"));
+        } catch (Throwable ignored) {
+        }
+    }
 
     private static void applyPinnedStories(TLGen_UserFull_userFull full,
             String userId, int account, Runnable done) {
@@ -4213,6 +4264,27 @@ public final class FlashExtra {
         addJson(res, "inapp_update_check_delay", 3600);
         addJsonBool(res, "stars_gifts_enabled", true);
         addJsonBool(res, "enable_gifts_in_profile", true);
+        // Gift Market (13.5.0): the original Settings entry (after
+        // Business, before Send a Gift, NEW badge) is hidden while
+        // stargifts_merged_resale_enabled is absent. Our internal
+        // marketplace serves it (gift_ownership resale lots,
+        // buy_resale_gift_v2 -> flash_marketplace_buy,
+        // set_gift_resale -> flash_marketplace_cancel_listing), so
+        // turn it on. Sources: Stars lots are the real listings;
+        // "For Grams" stays shown (original Stars-only pill needs a
+        // second source) and the resale handler honestly returns
+        // no lots for a Grams-only pick instead of relabelling
+        // Stars lots. Fragment lots do not exist here: key absent.
+        addJsonBool(res, "stargifts_merged_resale_enabled", true);
+        addJsonString(res, "stargifts_stars_resale", "default");
+        addJsonString(res, "stargifts_ton_resale", "visible");
+        // Internal rate is 1 GRAM = 1 Star (server nano_per_star,
+        // updateStarGiftPrice). The market's collection floor and
+        // the sell sheet convert Stars<->Grams through ton_usd_rate
+        // vs stars_usd_sell_rate_x1000 (default 2000 = $0.02/Star),
+        // so pin the Gram side to the same $0.02 or floors show a
+        // fraction of the real Stars price.
+        addJson(res, "ton_usd_rate", 0.02);
         addJson(res, "chat_read_mark_size_threshold", 100);
         addJson(res, "chat_read_mark_expire_period", 604800);
         addJson(res, "online_cloud_timeout_ms", 300000);

@@ -8385,7 +8385,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         private int emojiButton;
         private int linksButton;
         private int richButton;
-        private int beforeAfterButton;
         private int buttonsCount;
 
         public ButtonsAdapter(Context context) {
@@ -8421,7 +8420,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             if (position == linksButton) return getString(R.string.ChatLink);
             if (position == emojiButton) return getString(R.string.ChatEmoji);
             if (position == richButton) return getString(R.string.AttachArticle);
-            if (position == beforeAfterButton) return getString(R.string.BeforeAfterAttach);
             return "";
         }
 
@@ -8533,10 +8531,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                     } else if (position == emojiButton) {
                         attachButton.setTextAndIcon(LAYOUT_TYPE_EMOJI, getString(R.string.ChatEmoji), GlassTabView.TabAnimation.EMOJI);
                         attachButton.setTag(LAYOUT_TYPE_EMOJI);
-                    } else if (position == beforeAfterButton) {
-                        attachButton.setTextAndIcon(LAYOUT_TYPE_BEFORE_AFTER, getString(R.string.BeforeAfterTab), GlassTabView.TabAnimation.GALLERY);
-                        attachButton.setTag(LAYOUT_TYPE_BEFORE_AFTER);
-                        err = !checkPhotoAndCameraPermission(mContext);
                     } else if (position == richButton) {
                         attachButton.setTextAndIcon(LAYOUT_TYPE_RICH, getString(R.string.AttachArticle), GlassTabView.TabAnimation.ARTICLE);
                         attachButton.setTag(LAYOUT_TYPE_RICH);
@@ -8607,7 +8601,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             stickerButton = -1;
             linksButton = -1;
             richButton = -1;
-            beforeAfterButton = -1;
             emojiButton = -1;
             attachBotsStartRow = -1;
             attachBotsEndRow = -1;
@@ -8660,12 +8653,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                 TLGen_Chat chat = baseFragment instanceof ChatActivity ? ((ChatActivity) baseFragment).getCurrentChat() : null;
                 final boolean paidUser = user != null && ((ChatActivity) baseFragment).getMessagesController().getSendPaidMessagesStars(user.id) > 0;
                 galleryButton = buttonsCount++;
-                if (photosEnabled
-                        && org.telegram.messenger.flash.FlashBridge.beforeAfterActive()
-                        && !((ChatActivity) baseFragment).isSecretChat()
-                        && ((ChatActivity) baseFragment).getChatMode() != ChatActivity.MODE_QUICK_REPLIES) {
-                    beforeAfterButton = buttonsCount++;
-                }
+                // No Before/After tab: the feature lives inside
+                // Gallery (select two photos -> Send as Before /
+                // After in the selected-photos menu).
                 documentButton = buttonsCount++;
                 if (MessagesController.getInstance(currentAccount).config.walletAvailable.get() && ((ChatActivity) baseFragment).getChatMode() == ChatActivity.MODE_DEFAULT && isMoneyTabRecipient(user)) {
                     moneyButton = buttonsCount++;

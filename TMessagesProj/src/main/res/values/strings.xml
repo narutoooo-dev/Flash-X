@@ -2489,7 +2489,7 @@
     <string name="LanguageUnsupportedError">There is no such language.</string>
     <string name="LanguageSame">You are already using this language pack (**%1$s**). You can change your language at any time in Settings.</string>
     <string name="LanguageUnknownCustomAlert">Unfortunately, this custom language pack (**%1$s**) doesn\'t contain data for Flash X Android.</string>
-    <string name="AskAQuestionInfo">Please note that Flash X Support is done by volunteers. We try to respond as quickly as possible, but it may take a while.\n\nPlease take a look at the <![CDATA[<a href=\"https://telegram.org/faq#general-questions\">Flash X FAQ</a>]]>: it has answers to most questions and important tips for <![CDATA[<a href=\"https://telegram.org/faq#troubleshooting\">troubleshooting</a>]]>.</string>
+    <string name="AskAQuestionInfo">Please note that Flash X Support is done by volunteers. We try to respond as quickly as possible, but it may take a while.\n\nPlease take a look at the <![CDATA[<a href=\"https://flash.deltadev.me/flashx/faq/?lang=en\">Flash X FAQ</a>]]>: it has answers to most questions and important tips for <![CDATA[<a href=\"https://flash.deltadev.me/flashx/faq/?lang=en\">troubleshooting</a>]]>.</string>
     <string name="AskButton">Ask a volunteer</string>
     <string name="TelegramFAQ">Flash X FAQ</string>
     <string name="TelegramFaq">Flash X FAQ</string>
@@ -11724,6 +11724,16 @@
     <string name="WalletProfileOwnsGramsStaked">%1$s owns %2$s, including %3$s staked.</string>
     <string name="WalletProfileOwnsNoGrams">%1$s doesn\'t own any Grams yet.</string>
     <string name="WalletPublicBalanceNote">Your balance is shown according to\nthe visibility you choose.</string>
+    <string name="WalletEditCard">Edit Card</string>
+    <string name="WalletCardGifts">Gifts on Card</string>
+    <string name="WalletCardGiftsInfo">Choose up to 3 of your unique gifts to put on your profile card. The first one becomes the card background.</string>
+    <string name="WalletCardNoGifts">You don\'t have any unique gifts yet. Upgrade a gift to put it on your card.</string>
+    <string name="WalletBalanceVisibility">Who Can See My Balance</string>
+    <string name="WalletVisibilityEveryone">Everyone</string>
+    <string name="WalletVisibilityContacts">My Contacts</string>
+    <string name="WalletVisibilityNobody">Nobody</string>
+    <string name="WalletCardSaved">Profile card updated</string>
+    <string name="WalletCardSaveFailed">Couldn\'t update your profile card. Try again.</string>
     <string name="WalletCurrencyUSD">US Dollar</string>
     <string name="WalletBackupDisabled">Backup Disabled</string>
     <string name="WalletBackupDisabledInfo">Your recovery phrase is now the only way to restore your wallet</string>

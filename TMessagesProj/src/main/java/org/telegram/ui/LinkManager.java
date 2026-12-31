@@ -1280,9 +1280,12 @@ public class LinkManager {
             return true;
         }
         if ("features".equalsIgnoreCase(first)) {
-            // Same destination as the Settings row: our @flashteam
-            // channel, opened in-app (preview + Join if not a member).
-            MessagesController.getInstance(currentAccount).openByUserName("flashteam", getLastFragment(), 1);
+            // Same destination/surface as the Settings row: our
+            // Flash X site page in the original in-app browser.
+            final String featuresUrl = LocaleController.getString(R.string.TelegramFeaturesUrl);
+            if (!Browser.openInTelegramBrowser(activity, featuresUrl, progress)) {
+                Browser.openUrl(activity, featuresUrl);
+            }
             return true;
         }
         if ("privacy-policy".equalsIgnoreCase(first)) {

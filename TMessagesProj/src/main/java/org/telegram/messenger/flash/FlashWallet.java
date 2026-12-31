@@ -66,6 +66,12 @@ public final class FlashWallet {
     // storm / stack growth on synchronous callbacks).
     private static final boolean[] stateRefreshing = new boolean[4];
     private static final boolean[] historyFetching = new boolean[4];
+    // Editable profile card state (owner-chosen gifts + who may see
+    // the Balance chip/card), from wallet_me / own wallet_peer.
+    private static final String[] cardVisibility = new String[4];
+    @SuppressWarnings("unchecked")
+    private static final java.util.ArrayList<String>[] cardGiftIds =
+            new java.util.ArrayList[4];
 
     private static SharedPreferences cachePrefs() {
         Context ctx = ApplicationLoader.applicationContext;
@@ -116,6 +122,8 @@ public final class FlashWallet {
         pendingKey[s] = null;
         freshState[s] = null;
         freshTxJson[s] = null;
+        cardVisibility[s] = null;
+        cardGiftIds[s] = null;
         stateRefreshing[s] = false;
         historyFetching[s] = false;
         try {
@@ -222,6 +230,95 @@ public final class FlashWallet {
         }
         lastRefreshAt[s] = System.currentTimeMillis();
         persistCache(s, me.optString("address", null), null);
+        noteCardState(s, me);
+    }
+
+    /** Card editor state from wallet_me or the owner's wallet_peer. */
+    public static void noteCardState(int account, JSONObject row) {
+        if (row == null) return;
+        int s = slot(account);
+        String visibility = row.optString("visibility", null);
+        if ("everyone".equals(visibility) || "contacts".equals(visibility)
+                || "nobody".equals(visibility)) {
+            cardVisibility[s] = visibility;
+        }
+        JSONArray ids = row.optJSONArray("card_gift_ids");
+        if (ids != null) {
+            java.util.ArrayList<String> list = new java.util.ArrayList<>();
+            for (int i = 0; i < ids.length() && list.size() < 3; i++) {
+                String id = ids.optString(i, null);
+                if (id != null && !id.isEmpty() && !list.contains(id)) {
+                    list.add(id);
+                }
+            }
+            cardGiftIds[s] = list;
+        }
+    }
+
+    /** everyone / contacts / nobody, or null while unknown. */
+    public static String cardVisibility(int account) {
+        return cardVisibility[slot(account)];
+    }
+
+    /** Owner-chosen card gift ownership ids, in card order. */
+    public static java.util.ArrayList<String> cardGiftIds(int account) {
+        java.util.ArrayList<String> ids = cardGiftIds[slot(account)];
+        return ids == null ? new java.util.ArrayList<>()
+                : new java.util.ArrayList<>(ids);
+    }
+
+    public interface CardCallback {
+        void onResult(boolean ok);
+    }
+
+    /**
+     * wallet_card_set: null argument leaves that part unchanged.
+     * Server validates ownership/unique/status and the 3-gift cap.
+     * Callback runs on the UI thread.
+     */
+    public static void saveProfileCard(int account,
+            java.util.List<String> giftIds, String visibility,
+            CardCallback callback) {
+        final int s = slot(account);
+        try {
+            JSONObject args = new JSONObject();
+            if (giftIds == null) {
+                args.put("p_gift_ids", JSONObject.NULL);
+            } else {
+                JSONArray ids = new JSONArray();
+                for (String id : giftIds) ids.put(id);
+                args.put("p_gift_ids", ids);
+            }
+            args.put("p_visibility", visibility == null
+                    ? JSONObject.NULL : visibility);
+            FlashSupabaseClient.withAccount(s, () ->
+                    FlashBridge.clientFor(s).rpc("wallet_card_set", args,
+                            new FlashSupabaseClient.Callback<JSONArray>() {
+                                @Override public void onSuccess(JSONArray rows) {
+                                    JSONObject me = FlashBridge.rpcObject(rows);
+                                    rememberMe(s, me);
+                                    if (callback != null) {
+                                        AndroidUtilities.runOnUIThread(
+                                                () -> callback.onResult(true));
+                                    }
+                                }
+                                @Override public void onError(int code, String msg) {
+                                    FileLog.e("FlashWallet wallet_card_set"
+                                            + " failed account=" + s
+                                            + " http=" + code);
+                                    if (callback != null) {
+                                        AndroidUtilities.runOnUIThread(
+                                                () -> callback.onResult(false));
+                                    }
+                                }
+                            }));
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError) {
+                throw (VirtualMachineError) e;
+            }
+            FileLog.e(e);
+            if (callback != null) callback.onResult(false);
+        }
     }
 
     public interface FeeCallback {

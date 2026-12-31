@@ -2709,7 +2709,13 @@ public final class FlashBridge {
                                                     toMessage(row, peer);
                                             holder.messages.add(message);
                                             attachPolls(list, holder, peer,
-                                                    () -> {
+                                                    applied -> {
+                                                // Never overwrite
+                                                // good results with
+                                                // an unattached
+                                                // snapshot (0% /
+                                                // no chosen).
+                                                if (!applied) return;
                                                 if (!(message.media instanceof
                                                         TLRPC.TL_messageMediaPoll)) {
                                                     return;
@@ -9358,6 +9364,18 @@ public final class FlashBridge {
         return result;
     }
 
+    /** Original poll option bytes are '0'+index in the create UI
+     *  (and in any locally-built/optimistic poll), while Flash
+     *  history answers carry the plain index. A vote cast from
+     *  the local bubble therefore sent 48+index, the server
+     *  rejected it as out of range, and the quiz sat at 0% with
+     *  no chosen/correct/explanation. Normalize both encodings
+     *  to the stored option_index everywhere. */
+    static int normalizePollOption(int option) {
+        return option >= 48 && option < 48 + 32
+                ? option - 48 : option;
+    }
+
     static TLRPC.TL_messageMediaPoll pollMedia(JSONObject msg, JSONObject media) {
         TLRPC.TL_messageMediaPoll result = new TLRPC.TL_messageMediaPoll();
         TLGen_Poll_poll poll = new TLGen_Poll_poll();
@@ -9369,7 +9387,28 @@ public final class FlashBridge {
         poll.multiple_choice = media.optBoolean("allows_multiple", false);
         poll.quiz = media.optBoolean("is_quiz", false);
         boolean closed = media.optBoolean("is_closed", false);
+        // Timer truth from every stored shape: polls.closes_at
+        // (closes_at_epoch, set by applyPollVotes), the media
+        // snapshot's absolute close_date, or its close_period
+        // duration anchored at the message date. Reading only
+        // closes_at_epoch left the original countdown absent on
+        // every snapshot path (send ack, realtime insert, dialog
+        // top, search, pinned) and close_period was never set at
+        // all, which the original bot-quiz timer requires.
         long closesAt = media.optLong("closes_at_epoch", 0);
+        if (closesAt <= 0) closesAt = media.optLong("close_date", 0);
+        int closePeriod = media.optInt("close_period", 0);
+        String createdAt = cleanText(msg.optString("created_at", null));
+        long createdEpoch = createdAt == null ? 0
+                : epochSeconds(createdAt);
+        if (closesAt <= 0 && closePeriod > 0 && createdEpoch > 0) {
+            closesAt = createdEpoch + closePeriod;
+        }
+        if (closePeriod <= 0 && closesAt > 0 && createdEpoch > 0
+                && closesAt > createdEpoch) {
+            closePeriod = (int) Math.min(Integer.MAX_VALUE,
+                    closesAt - createdEpoch);
+        }
         if (!closed && closesAt > 0
                 && closesAt <= System.currentTimeMillis() / 1000) {
             closed = true;
@@ -9384,6 +9423,10 @@ public final class FlashBridge {
         String sender = cleanText(msg.optString("sender_id", null));
         poll.creator = sender != null
                 && sender.equals(client().getUserId());
+        if (closePeriod > 0) {
+            poll.close_period = closePeriod;
+            poll.flags |= 1 << 4;
+        }
         if (closesAt > 0) {
             poll.close_date = (int) closesAt;
             poll.flags |= 1 << 5;
@@ -9429,7 +9472,13 @@ public final class FlashBridge {
                 results.results.add(voters);
             }
         }
-        results.total_voters = total;
+        // Original total_voters counts distinct voters, not the
+        // sum of option counts (multiple-choice percentages use
+        // it as denominator). applyPollVotes supplies the
+        // distinct count; the sum is only the snapshot fallback.
+        int distinctTotal = media.optInt("total_voters", 0);
+        results.total_voters = distinctTotal > 0
+                ? distinctTotal : total;
         String solution = media.optString("explanation", "");
         results.solution = solution == null || "null".equals(solution)
                 ? "" : solution;
@@ -11660,6 +11709,14 @@ public final class FlashBridge {
                                          TLGen_Peer peer, int limit,
                                          int offsetId,
                                          RequestDelegate cb) {
+        // Whole chat at once: the original loader asks for 50,
+        // which painted the last slice and trickled the rest in
+        // page by page while scrolling. One bulk request carries
+        // up to 200 (the server cap) with reactions/polls/
+        // attachments embedded; the loader merges by message id
+        // exactly as with a 50 page, and the older-page chain
+        // below keeps warming the rest into cache.
+        limit = Math.max(limit, 200);
         try {
             // p_before_seq must be present (JSON null on the first
             // page): omitting it made PostgREST 404 every first page
@@ -12302,15 +12359,15 @@ public final class FlashBridge {
         }
         historyPrefetchAt[currentAccount()].put(chatUuid, System.currentTimeMillis());
         // Same single-flight key as an open-chat first page
-        // (h|chat|0|50): opening the chat while its prefetch is
+        // (h|chat|0|200): opening the chat while its prefetch is
         // in flight now JOINS that RPC instead of firing a
         // duplicate history request competing with it on the
         // 4-thread priority lane (the waiter timeout in
         // singleRequestHistory used to do exactly that).
         try {
-            historyRpc("h|" + chatUuid + "|0|50",
+            historyRpc("h|" + chatUuid + "|0|200",
                     "flash_chat_history", new JSONObject()
-                    .put("p_chat", chatUuid).put("p_limit", 50)
+                    .put("p_chat", chatUuid).put("p_limit", 200)
                     .put("p_before_seq", JSONObject.NULL),
                     result -> {
                 boolean usable = result != null
@@ -12453,12 +12510,12 @@ public final class FlashBridge {
 
     /** History-instant one-page-ahead chain: after any bulk page
      *  lands (open, scroll page, dialogs prefetch), warm the next
-     *  older page into cache 1.2 s later, up to 4 pages (200
-     *  messages) past the first page, then stop -- light on the
-     *  server, and scrolling up never waits on a round trip.
+     *  older page into cache 0.4 s later, up to 6 bulk pages
+     *  past the first page (the whole chat for ordinary chats),
+     *  then stop -- scrolling up never waits on a round trip.
      *  Identical in-flight pages coalesce through historyRpc
      *  single-flight with the scroll request itself (same key:
-     *  chat + cursor + 50), so a fast scroller and the chain can
+     *  chat + cursor + 200), so a fast scroller and the chain can
      *  never double-fetch. has_more=false or an empty page ends
      *  the chain; a real scroll page resets depth to 0. */
     private static void scheduleOlderHistoryPrefetch(String chainKey,
@@ -12466,7 +12523,7 @@ public final class FlashBridge {
                                                      int depth,
                                                      OlderPageFetcher fetcher) {
         try {
-            if (chainKey == null || result == null || depth >= 4) {
+            if (chainKey == null || result == null || depth >= 6) {
                 return;
             }
             if (result.has("has_more")
@@ -12487,7 +12544,7 @@ public final class FlashBridge {
             }
             final int account = currentAccount();
             FlashGuard.delayed("history-older-" + chainKey + "-"
-                            + oldest, 1_200, () -> {
+                            + oldest, 400, () -> {
                 if (account != currentAccount()
                         || !client().isLoggedIn()) {
                     return;
@@ -12506,10 +12563,10 @@ public final class FlashBridge {
                                               TLGen_Peer peer,
                                               int oldest, int depth) {
         try {
-            historyRpc("h|" + chatUuid + "|" + oldest + "|50",
+            historyRpc("h|" + chatUuid + "|" + oldest + "|200",
                     "flash_chat_history", new JSONObject()
                     .put("p_chat", chatUuid)
-                    .put("p_limit", 50)
+                    .put("p_limit", 200)
                     .put("p_before_seq", oldest), result -> {
                 JSONArray msgs = result == null ? null
                         : result.optJSONArray("messages");
@@ -14163,12 +14220,12 @@ public final class FlashBridge {
                                 ArrayList<JSONObject> sorted =
                                         new ArrayList<>();
                                 sorted.add(row);
-                                attachPolls(sorted, holder, peer, () -> {
+                                attachPolls(sorted, holder, peer, applied -> {
                                     TLGen_Updates_updates updates =
                                             new TLGen_Updates_updates();
                                     TLRPC.Message message =
                                             holder.messages.get(0);
-                                    if (message.media instanceof
+                                    if (applied && message.media instanceof
                                             TLRPC.TL_messageMediaPoll) {
                                         TLRPC.TL_messageMediaPoll media =
                                                 (TLRPC.TL_messageMediaPoll)
@@ -14180,6 +14237,8 @@ public final class FlashBridge {
                                         update.results = media.results;
                                         update.peer = peer;
                                         update.msg_id = msgId;
+                                        update.flags |= 1;
+                                        update.flags |= 1 << 1;
                                         updates.updates.add(update);
                                     }
                                     ok(cb, updates);
@@ -18894,6 +18953,48 @@ public final class FlashBridge {
         attachPolls(rows, holder, peer, () -> ok(cb, updates));
     }
 
+    /** Original vote answer shape: updateMessagePoll carrying the
+     *  fresh poll + results. Answering with an edit-message update
+     *  rebuilt the whole bubble (losing quiz explanation/animation
+     *  state) and raced the realtime echo, which the original
+     *  suppresses for 600 ms after an own vote -- the percentages
+     *  could settle back at 0%. Falls back to the edit answer only
+     *  when the poll row/votes could not be attached. */
+    private static void pollVoteUpdates(JSONObject row,
+                                        TLGen_Peer peer,
+                                        RequestDelegate cb) {
+        if (row == null) { err(cb, 400, "POLL_INVALID"); return; }
+        ArrayList<JSONObject> rows = new ArrayList<>();
+        rows.add(row);
+        TLGen_messages_Messages holder = new TLGen_messages_Messages();
+        TLRPC.Message message = toMessage(row, peer);
+        holder.messages.add(message);
+        attachPolls(rows, holder, peer, applied -> {
+            if (!applied
+                    || !(message.media
+                            instanceof TLRPC.TL_messageMediaPoll)) {
+                editUpdates(row, peer, cb);
+                return;
+            }
+            TLRPC.TL_messageMediaPoll media =
+                    (TLRPC.TL_messageMediaPoll) message.media;
+            TL_update.TL_updateMessagePoll update =
+                    new TL_update.TL_updateMessagePoll();
+            update.poll_id = media.poll.id;
+            update.poll = media.poll;
+            update.results = media.results;
+            update.peer = peer;
+            update.msg_id = message.id;
+            update.flags |= 1;
+            update.flags |= 1 << 1;
+            TLGen_Updates_updates updates =
+                    new TLGen_Updates_updates();
+            updates.updates.add(update);
+            updates.date = message.date;
+            ok(cb, updates);
+        });
+    }
+
     private static void sendVote(TLMethod_messages_sendVote req,
                                  RequestDelegate cb) {
         String messageUuid = uuidForInt(req.msg_id);
@@ -18908,7 +19009,7 @@ public final class FlashBridge {
         if (req.options != null) {
             for (byte[] option : req.options) {
                 if (option != null && option.length > 0) {
-                    options.add(option[0] & 0xff);
+                    options.add(normalizePollOption(option[0] & 0xff));
                 }
             }
         }
@@ -18923,7 +19024,7 @@ public final class FlashBridge {
                             new FlashSupabaseClient.Callback<JSONArray>() {
                                 @Override public void onSuccess(JSONArray rows) {
                                     loadMessageRow(messageUuid,
-                                            row -> editUpdates(row, peer, cb));
+                                            row -> pollVoteUpdates(row, peer, cb));
                                 }
                                 @Override public void onError(int code, String msg) {
                                     if (rpcMissing(code, msg)) {
@@ -19019,7 +19120,8 @@ public final class FlashBridge {
                                     int index, String messageUuid,
                                     TLGen_Peer peer, RequestDelegate cb) {
         if (index >= options.size()) {
-            loadMessageRow(messageUuid, row -> editUpdates(row, peer, cb));
+            loadMessageRow(messageUuid,
+                    row -> pollVoteUpdates(row, peer, cb));
             return;
         }
         try {
@@ -19311,7 +19413,7 @@ public final class FlashBridge {
             TLMethod_messages_deletePollAnswer req, RequestDelegate cb) {
         String messageUuid = uuidForInt(req.msg_id);
         int option = req.option != null && req.option.length > 0
-                ? req.option[0] & 0xff : -1;
+                ? normalizePollOption(req.option[0] & 0xff) : -1;
         if (messageUuid == null || option < 0) {
             err(cb, 400, "POLL_OPTION_INVALID");
             return;
@@ -19353,9 +19455,9 @@ public final class FlashBridge {
                             new TLGen_messages_Messages();
                     TLRPC.Message message = toMessage(row, peer);
                     holder.messages.add(message);
-                    attachPolls(rows, holder, peer, () -> {
+                    attachPolls(rows, holder, peer, applied -> {
                         TLGen_Updates_updates updates = new TLGen_Updates_updates();
-                        if (message.media
+                        if (applied && message.media
                                 instanceof TLRPC.TL_messageMediaPoll) {
                             TLRPC.TL_messageMediaPoll media =
                                     (TLRPC.TL_messageMediaPoll) message.media;
@@ -19386,7 +19488,7 @@ public final class FlashBridge {
                 new TLGen_messages_VotesList();
         if (messageUuid == null) { ok(cb, result); return; }
         int option = req.option != null && req.option.length > 0
-                ? req.option[0] & 0xff : -1;
+                ? normalizePollOption(req.option[0] & 0xff) : -1;
         client().select("polls", "message_id=eq." + messageUuid + "&select=*",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
@@ -19851,11 +19953,29 @@ public final class FlashBridge {
                     .put("is_quiz", media.optBoolean("is_quiz", false))
                     .put("is_closed",
                             media.optBoolean("is_closed", false));
+            for (String flag : new String[]{"open_answers",
+                    "revoting_disabled", "shuffle_answers",
+                    "hide_results_until_close", "subscribers_only"}) {
+                patch.put(flag, media.optBoolean(flag, false));
+            }
             if (media.has("correct_option")) {
                 patch.put("correct_option", media.optInt("correct_option"));
             }
+            if (media.optJSONArray("correct_options") != null) {
+                patch.put("correct_options",
+                        media.optJSONArray("correct_options"));
+            }
             if (!media.optString("explanation", "").isEmpty()) {
                 patch.put("explanation", media.optString("explanation"));
+            }
+            long closesAt = media.optLong("close_date", 0);
+            if (closesAt <= 0 && media.optInt("close_period", 0) > 0) {
+                closesAt = System.currentTimeMillis() / 1000
+                        + media.optInt("close_period");
+            }
+            if (closesAt > 0) {
+                patch.put("closes_at",
+                        Instant.ofEpochSecond(closesAt).toString());
             }
             client().update("polls",
                     "message_id=eq." + row.optString("id"), patch,
@@ -19895,9 +20015,25 @@ public final class FlashBridge {
                                 ? new JSONArray() : media.optJSONArray("options"))
                         .put("is_anonymous", media.optBoolean("is_anonymous", true))
                         .put("allows_multiple", media.optBoolean("allows_multiple", false))
-                        .put("is_quiz", media.optBoolean("is_quiz", false));
+                        .put("is_quiz", media.optBoolean("is_quiz", false))
+                        .put("is_closed", media.optBoolean("is_closed", false))
+                        .put("open_answers",
+                                media.optBoolean("open_answers", false))
+                        .put("revoting_disabled",
+                                media.optBoolean("revoting_disabled", false))
+                        .put("shuffle_answers",
+                                media.optBoolean("shuffle_answers", false))
+                        .put("hide_results_until_close",
+                                media.optBoolean(
+                                        "hide_results_until_close", false))
+                        .put("subscribers_only",
+                                media.optBoolean("subscribers_only", false));
                 if (media.has("correct_option")) {
                     row.put("correct_option", media.optInt("correct_option"));
+                }
+                if (media.optJSONArray("correct_options") != null) {
+                    row.put("correct_options",
+                            media.optJSONArray("correct_options"));
                 }
                 if (!media.optString("explanation", "").isEmpty()) {
                     row.put("explanation", media.optString("explanation"));
@@ -19935,14 +20071,48 @@ public final class FlashBridge {
                             @Override public void onError(int code, String m) {
                                 // Send retry: polls row already exists
                                 // (unique message_id). Reuse it instead
-                                // of leaving the poll unvotable.
+                                // of leaving the poll unvotable. No
+                                // row: the full insert was rejected
+                                // (pre-v43 schema without the flag
+                                // columns) -- retry the minimal row
+                                // so the poll is still votable and
+                                // its timer/explanation survive in
+                                // the media snapshot.
                                 client().select("polls",
                                         "message_id=eq." + messageId
                                                 + "&select=id",
                                         new FlashSupabaseClient
                                                 .Callback<JSONArray>() {
                                             @Override public void onSuccess(JSONArray rows) {
-                                                done.run();
+                                                if (rows.length() > 0) {
+                                                    done.run();
+                                                    return;
+                                                }
+                                                try {
+                                                    JSONObject minimal =
+                                                            new JSONObject(
+                                                                    row.toString());
+                                                    for (String key :
+                                                            new String[]{
+                                                            "open_answers",
+                                                            "revoting_disabled",
+                                                            "shuffle_answers",
+                                                            "hide_results_until_close",
+                                                            "subscribers_only",
+                                                            "correct_options",
+                                                            "is_closed"}) {
+                                                        minimal.remove(key);
+                                                    }
+                                                    client().insert(
+                                                            "polls",
+                                                            minimal,
+                                                            new FlashSupabaseClient.Callback<JSONArray>() {
+                                                                @Override public void onSuccess(JSONArray r) { done.run(); }
+                                                                @Override public void onError(int c, String mm) { done.run(); }
+                                                            });
+                                                } catch (Exception e) {
+                                                    done.run();
+                                                }
                                             }
                                             @Override public void onError(int c, String mm) {
                                                 done.run();
@@ -19974,6 +20144,14 @@ public final class FlashBridge {
     static void attachPolls(ArrayList<JSONObject> rows,
                             TLGen_messages_Messages res,
                             TLGen_Peer peer, Runnable done) {
+        attachPolls(rows, res, peer,
+                applied -> done.run());
+    }
+
+    static void attachPolls(ArrayList<JSONObject> rows,
+                            TLGen_messages_Messages res,
+                            TLGen_Peer peer,
+                            java.util.function.Consumer<Boolean> done) {
         ArrayList<String> messageIds = new ArrayList<>();
         Map<Integer, JSONObject> byIntId = new HashMap<>();
         for (JSONObject row : rows) {
@@ -19988,7 +20166,7 @@ public final class FlashBridge {
                 byIntId.put(messageIdOf(row), row);
             }
         }
-        if (messageIds.isEmpty()) { done.run(); return; }
+        if (messageIds.isEmpty()) { done.accept(false); return; }
         client().select("polls",
                 "message_id=in.(" + String.join(",", messageIds) + ")&select=*",
                 new FlashSupabaseClient.Callback<JSONArray>() {
@@ -20002,20 +20180,20 @@ public final class FlashBridge {
                                 pollByMessage.put(poll.optString("message_id"), poll);
                             }
                         }
-                        if (pollIds.isEmpty()) { done.run(); return; }
+                        if (pollIds.isEmpty()) { done.accept(false); return; }
                         client().select("poll_votes",
                                 "poll_id=in.(" + String.join(",", pollIds) + ")&select=*",
                                 new FlashSupabaseClient.Callback<JSONArray>() {
                                     @Override public void onSuccess(JSONArray votes) {
                                         applyPollVotes(res, byIntId, pollByMessage, votes);
-                                        done.run();
+                                        done.accept(true);
                                     }
                                     @Override public void onError(int code, String msg) {
-                                        done.run();
+                                        done.accept(false);
                                     }
                                 });
                     }
-                    @Override public void onError(int code, String msg) { done.run(); }
+                    @Override public void onError(int code, String msg) { done.accept(false); }
                 });
     }
 
@@ -20024,6 +20202,20 @@ public final class FlashBridge {
                                        Map<String, JSONObject> pollByMessage,
                                        JSONArray votes) {
         String me = client().getUserId();
+        // Group votes by poll once: a whole-chat page can carry
+        // many polls, and scanning every vote per poll made the
+        // bulk page quadratic on the UI-adjacent build path.
+        Map<String, ArrayList<JSONObject>> votesByPoll =
+                new HashMap<>();
+        if (votes != null) {
+            for (int i = 0; i < votes.length(); i++) {
+                JSONObject vote = votes.optJSONObject(i);
+                if (vote == null) continue;
+                votesByPoll.computeIfAbsent(
+                        vote.optString("poll_id"),
+                        k -> new ArrayList<>()).add(vote);
+            }
+        }
         for (TLRPC.Message message : res.messages) {
             JSONObject row = byIntId.get(message.id);
             if (row == null) continue;
@@ -20040,6 +20232,18 @@ public final class FlashBridge {
                      .put("allows_multiple", poll.optBoolean("allows_multiple", false))
                      .put("is_quiz", poll.optBoolean("is_quiz", false))
                      .put("is_closed", poll.optBoolean("is_closed", false));
+                // v43 polls-row flags are authoritative when the
+                // row carries them; the snapshot only fills gaps
+                // (pre-v43 rows). Without this an edited/stopped
+                // poll kept stale revoting/shuffle/hide state.
+                for (String flag : new String[]{"open_answers",
+                        "revoting_disabled", "shuffle_answers",
+                        "hide_results_until_close",
+                        "subscribers_only"}) {
+                    if (poll.has(flag) && !poll.isNull(flag)) {
+                        media.put(flag, poll.optBoolean(flag, false));
+                    }
+                }
                 if (!poll.optString("question", "").isEmpty()) {
                     media.put("question", poll.optString("question", ""));
                 }
@@ -20050,32 +20254,62 @@ public final class FlashBridge {
                 if (!poll.isNull("correct_option")) {
                     media.put("correct_option", poll.optInt("correct_option", -1));
                 }
-                if (!poll.optString("explanation", "").isEmpty()) {
-                    media.put("explanation",
-                            poll.optString("explanation", ""));
+                JSONArray correctOptions =
+                        poll.optJSONArray("correct_options");
+                if (correctOptions != null
+                        && correctOptions.length() > 0) {
+                    media.put("correct_options", correctOptions);
+                }
+                String pollExplanation =
+                        poll.optString("explanation", "");
+                if (!pollExplanation.isEmpty()
+                        && !pollExplanation.equals(
+                                media.optString("explanation", ""))) {
+                    // Row explanation wins; snapshot entities were
+                    // offsets into the old text, drop them rather
+                    // than bold/link the wrong span.
+                    media.put("explanation", pollExplanation);
+                    media.remove("explanation_entities");
                 }
                 String closesAt = cleanText(
                         poll.optString("closes_at", null));
                 if (closesAt != null) {
                     media.put("closes_at_epoch", epochSeconds(closesAt));
                 }
+                if (poll.optInt("close_period", 0) > 0) {
+                    media.put("close_period",
+                            poll.optInt("close_period"));
+                }
                 JSONArray counts = new JSONArray();
                 JSONArray chosen = new JSONArray();
                 int optionCount = media.optJSONArray("options") == null
                         ? 0 : media.optJSONArray("options").length();
                 int[] countArray = new int[Math.max(1, optionCount)];
-                for (int i = 0; i < votes.length(); i++) {
-                    JSONObject vote = votes.optJSONObject(i);
-                    if (vote == null || !poll.optString("id")
-                            .equals(vote.optString("poll_id"))) continue;
-                    int option = vote.optInt("option_index", -1);
-                    if (option >= 0 && option < countArray.length) countArray[option]++;
-                    if (me != null && me.equals(vote.optString("user_id"))) {
+                java.util.Set<String> distinctVoters =
+                        new HashSet<>();
+                ArrayList<JSONObject> pollVotes = votesByPoll.get(
+                        poll.optString("id"));
+                if (pollVotes == null) pollVotes = new ArrayList<>();
+                for (int i = 0; i < pollVotes.size(); i++) {
+                    JSONObject vote = pollVotes.get(i);
+                    // Heal votes stored with the original
+                    // '0'+index encoding before normalization.
+                    int option = normalizePollOption(
+                            vote.optInt("option_index", -1));
+                    if (option < 0 || option >= countArray.length) {
+                        continue;
+                    }
+                    countArray[option]++;
+                    String voter = cleanText(
+                            vote.optString("user_id", null));
+                    if (voter != null) distinctVoters.add(voter);
+                    if (me != null && me.equals(voter)) {
                         chosen.put(option);
                     }
                 }
                 for (int count : countArray) counts.put(count);
-                media.put("votes", counts).put("chosen", chosen);
+                media.put("votes", counts).put("chosen", chosen)
+                     .put("total_voters", distinctVoters.size());
                 message.media = pollMedia(row, media);
             } catch (Exception ignored) {}
         }

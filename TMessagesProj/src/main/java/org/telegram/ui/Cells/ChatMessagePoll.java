@@ -1522,7 +1522,12 @@ class ChatMessagePoll {
                             closeExplanationDrawable.setColorFilter(new PorterDuffColorFilter(closeExplanationDrawableColor, PorterDuff.Mode.SRC_IN));
                         }
 
-                        cell.closeExplanationX = (int) AndroidUtilities.rectTmp.right - dp(16.33f);
+                        final boolean explanationRtl = LocaleController.isRTL
+                            || (explanationTitleLayout.getLineCount() > 0
+                                && explanationTitleLayout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT);
+                        cell.closeExplanationX = explanationRtl
+                            ? (int) AndroidUtilities.rectTmp.left + dp(16.33f)
+                            : (int) AndroidUtilities.rectTmp.right - dp(16.33f);
                         cell.closeExplanationY = (int) AndroidUtilities.rectTmp.top + dp(16.33f);
                         canvas.save();
                         canvas.scale(0.85f, 0.85f, cell.closeExplanationX, cell.closeExplanationY);
@@ -1596,7 +1601,10 @@ class ChatMessagePoll {
                     } else {
                         drawable.setAlpha(255);
                     }
-                    cell.pollHintX = (int) (x + bwidth - dp(23) - drawable.getIntrinsicWidth() - dp(8));
+                    final boolean subtitleRtl = LocaleController.isRTL || cell.docTitleOffsetX > 0;
+                    cell.pollHintX = subtitleRtl
+                        ? (int) (x - dp(2))
+                        : (int) (x + bwidth - dp(23) - drawable.getIntrinsicWidth() - dp(8));
                     cell.pollHintY = y - dp(6);
                     int cx = cell.pollHintX + drawable.getIntrinsicWidth() / 2;
                     int cy = cell.pollHintY + drawable.getIntrinsicHeight() / 2;
@@ -1650,7 +1658,10 @@ class ChatMessagePoll {
                 }
                 cell.delegate.needReloadPolls();
             }
-            int tx = cell.currentBackgroundDrawable.getBounds().right - closeTimeWidth - dp(cell.currentMessageObject.isOutOwner() ? 40 : 34);
+            final boolean timerRtl = LocaleController.isRTL || cell.docTitleOffsetX > 0;
+            int tx = timerRtl
+                ? cell.currentBackgroundDrawable.getBounds().left + dp(cell.currentMessageObject.isOutOwner() ? 34 : 40)
+                : cell.currentBackgroundDrawable.getBounds().right - closeTimeWidth - dp(cell.currentMessageObject.isOutOwner() ? 40 : 34);
             if (time <= 5000) {
                 Theme.chat_timePaint.setColor(cell.getThemedColor(cell.currentMessageObject.isOutOwner() ? Theme.key_chat_outPollWrongAnswer : Theme.key_chat_inPollWrongAnswer));
             }
@@ -1659,7 +1670,7 @@ class ChatMessagePoll {
             }
             canvas.drawText(closeTimeText, tx, y + dp(11), Theme.chat_timePaint);
             Theme.chat_pollTimerPaint.setColor(Theme.chat_timePaint.getColor());
-            tx += closeTimeWidth + dp(13);
+            tx += timerRtl ? -dp(13) : closeTimeWidth + dp(13);
             int rad = dp(5.1f);
             int ty = y + dp(6);
             if (time <= 60000) {

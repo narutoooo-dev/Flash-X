@@ -445,6 +445,18 @@ public class Browser {
         final int currentAccount = UserConfig.selectedAccount;
         boolean[] forceBrowser = new boolean[]{false};
         boolean internalUri = isInternalUri(uri, forceBrowser);
+        // Our own web pages (Flash X FAQ/Privacy/help on
+        // flash.deltadev.me) open in the original in-app browser,
+        // never Custom Tabs / an external browser / a username
+        // resolve. Explicit system-browser opens opt out via
+        // allowInAppBrowser=false and fall through below.
+        if (allowInAppBrowser && isFlashLinkHost(uri.getHost())
+                && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                && isFlashWebPath(uri.getPath())) {
+            if (openInTelegramBrowser(context, uri.toString(), inCaseLoading)) {
+                return;
+            }
+        }
         String browserPackage = getBrowserPackageName(browser);
         if (browserPackage != null) {
             tryTelegraph = false;

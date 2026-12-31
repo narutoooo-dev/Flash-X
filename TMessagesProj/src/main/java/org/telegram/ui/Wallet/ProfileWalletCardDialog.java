@@ -40,7 +40,10 @@ import org.telegram.tgnet.tl.TL_wallet;
 import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.messenger.flash.FlashWallet;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ColoredImageSpan;
+import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ProfileBalanceView;
@@ -59,7 +62,7 @@ import org.telegram.ui.Stories.recorder.HintView2;
 
 import java.math.BigDecimal;
 
-/** A read-only view of the card published on a user's profile. */
+/** The card published on a user's profile; the owner can edit it. */
 public class ProfileWalletCardDialog extends Dialog {
     private final BaseFragment fragment;
     private final ProfileBalanceView anchor;
@@ -73,6 +76,8 @@ public class ProfileWalletCardDialog extends Dialog {
     private final WalletCardComponent card;
     private final WalletGiftStickers stickers;
     private final ProfileActivity.Button2 sendPill;
+    private final ProfileActivity.Button2 editPill;
+    private final Runnable onCardEdited;
     private final TextView publicNote;
     private final Paint blurPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF blurBounds = new RectF();
@@ -94,10 +99,17 @@ public class ProfileWalletCardDialog extends Dialog {
 
     public ProfileWalletCardDialog(BaseFragment fragment, ProfileBalanceView anchor,
                                   TLGen_User user, TL_wallet.card profileCard) {
+        this(fragment, anchor, user, profileCard, null);
+    }
+
+    public ProfileWalletCardDialog(BaseFragment fragment, ProfileBalanceView anchor,
+                                  TLGen_User user, TL_wallet.card profileCard,
+                                  Runnable onCardEdited) {
         super(fragment.getParentActivity(), R.style.TransparentDialog);
         this.fragment = fragment;
         this.anchor = anchor;
         this.profileCard = profileCard;
+        this.onCardEdited = onCardEdited;
         isSelf = user != null && user.id == UserConfig.getInstance(fragment.getCurrentAccount()).getClientUserId();
         showSendMoney = user != null && !isSelf && MessagesController.getInstance(fragment.getCurrentAccount()).config.walletAvailable.get();
         showHowItWorks = user != null && !isSelf && !showSendMoney;
@@ -112,6 +124,8 @@ public class ProfileWalletCardDialog extends Dialog {
                 setMeasuredDimension(width, height);
                 final int safeWidth = Math.max(1, width - insets.left - insets.right);
                 sendPill.measure(MeasureSpec.makeMeasureSpec(Math.max(1, safeWidth - dp(24)), MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(dp(60), MeasureSpec.EXACTLY));
+                editPill.measure(MeasureSpec.makeMeasureSpec(Math.max(1, safeWidth - dp(24)), MeasureSpec.AT_MOST),
                         MeasureSpec.makeMeasureSpec(dp(60), MeasureSpec.EXACTLY));
                 publicNote.measure(MeasureSpec.makeMeasureSpec(Math.max(1, safeWidth - dp(48)), MeasureSpec.AT_MOST),
                         MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
@@ -139,8 +153,18 @@ public class ProfileWalletCardDialog extends Dialog {
                 getLocationOnScreen(rootLocation);
                 final int centerX = insets.left + (getWidth() - insets.left - insets.right) / 2;
                 final int buttonTop = getHeight() - insets.bottom - dp(16) - (showButton() ? sendPill.getMeasuredHeight() : 0);
-                sendPill.layout(centerX - sendPill.getMeasuredWidth() / 2, buttonTop,
-                        centerX + (sendPill.getMeasuredWidth() + 1) / 2, buttonTop + sendPill.getMeasuredHeight());
+                if (isSelf) {
+                    final int totalWidth = editPill.getMeasuredWidth() + dp(8) + sendPill.getMeasuredWidth();
+                    final int left = centerX - totalWidth / 2;
+                    editPill.layout(left, buttonTop,
+                            left + editPill.getMeasuredWidth(), buttonTop + editPill.getMeasuredHeight());
+                    final int sendLeft = left + editPill.getMeasuredWidth() + dp(8);
+                    sendPill.layout(sendLeft, buttonTop,
+                            sendLeft + sendPill.getMeasuredWidth(), buttonTop + sendPill.getMeasuredHeight());
+                } else {
+                    sendPill.layout(centerX - sendPill.getMeasuredWidth() / 2, buttonTop,
+                            centerX + (sendPill.getMeasuredWidth() + 1) / 2, buttonTop + sendPill.getMeasuredHeight());
+                }
                 final int noteTop = safeTop() + dp(36);
                 publicNote.layout(centerX - publicNote.getMeasuredWidth() / 2, noteTop,
                         centerX + (publicNote.getMeasuredWidth() + 1) / 2, noteTop + publicNote.getMeasuredHeight());
@@ -272,6 +296,28 @@ public class ProfileWalletCardDialog extends Dialog {
         sendPill.setVisibility(showButton() ? View.VISIBLE : View.GONE);
         root.addView(sendPill, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 60, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
+        editPill = new ProfileActivity.Button2(getContext());
+        BlurredBackgroundDrawable editBackground = buttonBlurFactory.create(editPill,
+                new BlurredBackgroundColorProviderThemed(fragment.getResourceProvider(), Theme.key_windowBackgroundWhite));
+        editBackground.setPadding(dp(8));
+        editBackground.setRadius(dp(22));
+        editPill.setBackground(editBackground);
+        ScaleStateListAnimator.apply(editPill, .02f, 1.2f);
+        ButtonWithCounterView edit = new ButtonWithCounterView(getContext(), fragment.getResourceProvider());
+        edit.setUseWrapContent(true);
+        edit.setPadding(dp(16), 0, dp(16), 0);
+        edit.setRoundRadius(19);
+        edit.setText(getString(R.string.WalletEditCard), false);
+        edit.setStateListAnimator(null);
+        editPill.addView(edit, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
+        editPill.setContentDescription(getString(R.string.WalletEditCard));
+        editPill.setOnClickListener(v -> {
+            if (!dismissing) showEditOptions();
+        });
+        editPill.setAlpha(0);
+        editPill.setVisibility(isSelf ? View.VISIBLE : View.GONE);
+        root.addView(editPill, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 60, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+
         publicNote = new TextView(getContext());
         publicNote.setTextSize(14);
         publicNote.setTypeface(AndroidUtilities.bold());
@@ -320,6 +366,52 @@ public class ProfileWalletCardDialog extends Dialog {
     /** Extra top space taken by the public balance note above the card. */
     private int noteHeight() {
         return publicNote.getVisibility() == View.VISIBLE ? dp(12) + publicNote.getMeasuredHeight() : 0;
+    }
+
+    /** Owner-only card editor: gifts on the card + balance visibility. */
+    private void showEditOptions() {
+        final int account = fragment.getCurrentAccount();
+        // Refresh editor state first so checks reflect the server.
+        FlashWallet.refresh(account, () -> AndroidUtilities.runOnUIThread(() -> {
+            if (closed || dismissing || fragment.getParentActivity() == null) return;
+            final String visibility = FlashWallet.cardVisibility(account);
+            ItemOptions.makeOptions(fragment, editPill)
+                    .add(R.drawable.menu_gift, getString(R.string.WalletCardGifts), () -> {
+                        new WalletCardEditSheet(fragment, () -> {
+                            if (onCardEdited != null) onCardEdited.run();
+                            dismiss();
+                        }).show();
+                    })
+                    .addGap()
+                    .addChecked("everyone".equals(visibility),
+                            getString(R.string.WalletBalanceVisibility) + ": "
+                                    + getString(R.string.WalletVisibilityEveryone),
+                            () -> saveVisibility("everyone"))
+                    .addChecked("contacts".equals(visibility),
+                            getString(R.string.WalletBalanceVisibility) + ": "
+                                    + getString(R.string.WalletVisibilityContacts),
+                            () -> saveVisibility("contacts"))
+                    .addChecked("nobody".equals(visibility),
+                            getString(R.string.WalletBalanceVisibility) + ": "
+                                    + getString(R.string.WalletVisibilityNobody),
+                            () -> saveVisibility("nobody"))
+                    .setMinWidth(240)
+                    .show();
+        }));
+    }
+
+    private void saveVisibility(String visibility) {
+        FlashWallet.saveProfileCard(fragment.getCurrentAccount(), null,
+                visibility, ok -> {
+                    if (ok) dismiss();
+                    BulletinFactory.of(fragment)
+                            .createSimpleBulletin(
+                                    ok ? R.raw.contact_check : R.raw.error,
+                                    getString(ok ? R.string.WalletCardSaved
+                                            : R.string.WalletCardSaveFailed))
+                            .show();
+                    if (ok && onCardEdited != null) onCardEdited.run();
+                });
     }
 
     private boolean showButton() {
@@ -379,6 +471,10 @@ public class ProfileWalletCardDialog extends Dialog {
         sendPill.setTranslationY(dp(16) * (1 - settle));
         sendPill.setScaleX(AndroidUtilities.lerp(.8f, 1f, settle));
         sendPill.setScaleY(AndroidUtilities.lerp(.8f, 1f, settle));
+        editPill.setAlpha(settle);
+        editPill.setTranslationY(dp(16) * (1 - settle));
+        editPill.setScaleX(AndroidUtilities.lerp(.8f, 1f, settle));
+        editPill.setScaleY(AndroidUtilities.lerp(.8f, 1f, settle));
         root.invalidate();
     }
 
@@ -487,6 +583,7 @@ public class ProfileWalletCardDialog extends Dialog {
         // Freeze the ramp; the closing animation fades the current tilt out with settle.
         if (gyroscopeAnimator != null) gyroscopeAnimator.cancel();
         sendPill.setEnabled(false);
+        editPill.setEnabled(false);
         if (!root.isAttachedToWindow() || progress == 0) finishDismiss();
         else animateTo(0);
     }

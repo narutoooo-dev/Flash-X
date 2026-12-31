@@ -433,7 +433,7 @@
     <string name="LanguageUnsupportedError">تعذر العثور على اللغة.</string>
     <string name="LanguageSame">أنت تستخدم حزمة اللغة (**%1$s**) بالفعل، يمكنك تغيير لغتك في أي وقت عبر الإعدادات.</string>
     <string name="LanguageUnknownCustomAlert">للأسف، لا تحتوي حزمة اللغة المخصصةُ هذه (**%1$s **) على بيانات إلى Flash X للأندرويد.</string>
-    <string name="AskAQuestionInfo">الدعم الفني في Flash X يقوم به متطوعون يحاولون الرد سريعًا قدر الإمكان، لكن ذلك قد يستغرق بعض الوقت.\n\nيرجى الاطلاع على<![CDATA[<a href=\"https://telegram.org/faq/ar#a\"> الأسئلة الشائعة عن Flash X</a>]]> فهي تحوي إجابات لمعظم الأسئلة  <![CDATA[<a href=\"https://telegram.org/faq/ar#j\">وحلولًا للعديد من المشاكل.</a>]]></string>
+    <string name="AskAQuestionInfo">الدعم الفني في Flash X يقوم به متطوعون يحاولون الرد سريعًا قدر الإمكان، لكن ذلك قد يستغرق بعض الوقت.\n\nيرجى الاطلاع على<![CDATA[<a href=\"https://flash.deltadev.me/flashx/faq/?lang=ar\"> الأسئلة الشائعة عن Flash X</a>]]> فهي تحوي إجابات لمعظم الأسئلة  <![CDATA[<a href=\"https://flash.deltadev.me/flashx/faq/?lang=ar\">وحلولًا للعديد من المشاكل.</a>]]></string>
     <string name="AskButton">اسأل متطوعًا</string>
     <string name="TelegramFAQ">الأسئلة الشائعة</string>
     <string name="TelegramFaq">الأسئلة الشائعة</string>
@@ -441,7 +441,7 @@
     <string name="TelegramFeaturesUrl">https://flash.deltadev.me/flashteam</string>
     <string name="AddAccount">إضافة حساب</string>
     <string name="SelectAccount">اختيار حساب</string>
-    <string name="TelegramFaqUrl">https://telegram.org/faq/ar</string>
+    <string name="TelegramFaqUrl">https://flash.deltadev.me/flashx/faq/?lang=ar</string>
     <string name="PrivacyPolicy">سياسة الخصوصية</string>
     <string name="TermsOfService">شروط الخدمة</string>
     <string name="TermsOfServiceLogin">تسجيلك يعني موافقتك\nعلى *شروط الخدمة*.</string>
@@ -1338,6 +1338,16 @@
     <string name="WalletOpenMyMoney">فتح أموالي</string>
     <string name="WalletProfileOwnsGrams">يمتلك %1$s مبلغ %2$s في محفظة Flash X الداخلية.</string>
     <string name="WalletPublicBalanceNote">يظهر رصيدك وفق إعدادات الرؤية التي تختارها.</string>
+    <string name="WalletEditCard">تعديل البطاقة</string>
+    <string name="WalletCardGifts">الهدايا على البطاقة</string>
+    <string name="WalletCardGiftsInfo">اختر حتى 3 من هداياك الفريدة لوضعها على بطاقة ملفك الشخصي. تصبح الهدية الأولى خلفية البطاقة.</string>
+    <string name="WalletCardNoGifts">ليس لديك هدايا فريدة بعد. رقِّ إحدى الهدايا لوضعها على بطاقتك.</string>
+    <string name="WalletBalanceVisibility">من يمكنه رؤية رصيدي</string>
+    <string name="WalletVisibilityEveryone">الجميع</string>
+    <string name="WalletVisibilityContacts">جهات اتصالي</string>
+    <string name="WalletVisibilityNobody">لا أحد</string>
+    <string name="WalletCardSaved">تم تحديث بطاقة الملف الشخصي</string>
+    <string name="WalletCardSaveFailed">تعذّر تحديث بطاقة ملفك الشخصي. حاول مرة أخرى.</string>
     <string name="WalletHowItWorks">كيف يعمل</string>
     <string name="WalletHowItWorksInfo">يُحفظ رصيد GRAM الداخلي في سجل خادم Flash X.</string>
     <string name="WalletNoFees">الرسوم</string>
