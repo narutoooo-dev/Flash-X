@@ -652,70 +652,49 @@ public final class FlashBridge {
         }
     }
 
-    private static void checkUsername(String raw, RequestDelegate cb) {
+    static void checkUsername(String raw, RequestDelegate cb) {
         String name = raw == null ? ""
                 : raw.trim().toLowerCase().replace("@", "");
-        // 3-4 character names are collectible-only on our server:
-        // they still get a real answer (purchase-available / occupied)
-        // instead of a blanket invalid, exactly like the original
-        // Username screen's USERNAME_PURCHASE_AVAILABLE state.
-        if (!name.matches("[a-z][a-z0-9_]{2,31}")) {
-            err(cb, 400, "USERNAME_INVALID"); return;
-        }
+        // Single server verdict keyed by auth.uid() (2026-12-31):
+        // the old client chain (resolve + collectible + direct
+        // premium select) showed every name as taken on the
+        // original Username screen, including the user's own.
+        // The RPC exempts my own primary/additional usernames and
+        // answers available / occupied / purchase_available /
+        // invalid exactly like the original screen states.
         try {
-            client().rpc("resolve_username",
+            client().rpc("check_username_available",
                     new JSONObject().put("p_username", name),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            Object v = rows.length() > 0 ? rows.opt(0)
-                                    : null;
-                            boolean taken = v != null
-                                    && v != JSONObject.NULL
-                                    && !"null".equals(String.valueOf(v));
-                            fetchCollectibleUsernameInfo(name, info -> {
-                                boolean purchasable = info != null
-                                        && (info.optBoolean("purchasable",
-                                                false)
-                                            || !info.isNull("auction"));
-                                if (purchasable && !taken) {
+                            String status = "";
+                            Object v = rows.length() > 0
+                                    ? rows.opt(0) : null;
+                            if (v instanceof JSONObject) {
+                                JSONObject o = (JSONObject) v;
+                                status = o.optString(
+                                        "check_username_available", "");
+                            } else if (v != null
+                                    && v != JSONObject.NULL) {
+                                status = String.valueOf(v)
+                                        .replace("\"", "").trim();
+                            }
+                            switch (status) {
+                                case "available":
+                                    ok(cb, new TLEnumObject<>(
+                                            TLGen_Bool.boolTrue));
+                                    break;
+                                case "purchase_available":
                                     err(cb, 400,
                                             "USERNAME_PURCHASE_AVAILABLE");
-                                } else if (taken || info != null) {
-                                    err(cb, 400, "USERNAME_OCCUPIED");
-                                } else if (name.length() < 5) {
+                                    break;
+                                case "invalid":
                                     err(cb, 400, "USERNAME_INVALID");
-                                } else {
-                                    // Reserved/available premium rows
-                                    // also block a free claim; resolve
-                                    // only covers owned, collectible
-                                    // info covers the rest. A row the
-                                    // info call cannot see (ordinary
-                                    // primary of a chat/bot) is still
-                                    // blocked by the direct select.
-                                    client().select("premium_usernames",
-                                            "username=eq." + name
-                                                    + "&select=username",
-                                            new FlashSupabaseClient
-                                                    .Callback<JSONArray>() {
-                                                @Override public void
-                                                        onSuccess(
-                                                        JSONArray r) {
-                                                    if (r.length() > 0) {
-                                                        err(cb, 400,
-                                                                "USERNAME_OCCUPIED");
-                                                    } else {
-                                                        ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-                                                    }
-                                                }
-                                                @Override public void
-                                                        onError(int c,
-                                                                String m) {
-                                                    err(cb, 500,
-                                                            "FLASH_ERROR");
-                                                }
-                                            });
-                                }
-                            });
+                                    break;
+                                default:
+                                    err(cb, 400, "USERNAME_OCCUPIED");
+                                    break;
+                            }
                         }
                         @Override public void onError(int c, String m) {
                             err(cb, 500, "FLASH_ERROR");

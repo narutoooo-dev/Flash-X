@@ -2485,85 +2485,9 @@ public final class FlashExtra {
     }
 
     private static void checkUsername(String username, RequestDelegate cb) {
-        String name = username == null ? "" : username.trim().toLowerCase();
-        if (!name.matches("[a-z][a-z0-9_]{4,31}")) {
-            FlashBridge.err(cb, 400, "USERNAME_INVALID");
-            return;
-        }
-        String me = FlashBridge.client().getUserId();
-        if (FlashBridge.selfProfile() != null
-                && name.equals(FlashBridge.selfProfile().optString("username", ""))) {
-            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-            return;
-        }
-        // Additional usernames owned by me are mine, not "taken":
-        // the Username screen checks each owned name and showed
-        // "already taken" + a generic error for @naruto/@flash.
-        if (FlashBridge.selfProfile() != null) {
-            org.json.JSONArray owned = FlashBridge.selfProfile()
-                    .optJSONArray("premium_usernames");
-            if (owned != null) {
-                for (int i = 0; i < owned.length(); i++) {
-                    org.json.JSONObject row = owned.optJSONObject(i);
-                    if (row != null && name.equals(
-                            row.optString("username", ""))) {
-                        FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-                        return;
-                    }
-                }
-            }
-        }
-        FlashBridge.client().select("profiles",
-                "username=eq." + encode(name) + "&select=id",
-                new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray rows) {
-                        if (rows.length() > 0) {
-                            FlashBridge.err(cb, 400, "USERNAME_OCCUPIED");
-                            return;
-                        }
-                        FlashBridge.client().select("chats",
-                                "username=eq." + encode(name) + "&select=id",
-                                new FlashSupabaseClient.Callback<JSONArray>() {
-                                    @Override public void onSuccess(JSONArray chats) {
-                                        if (chats.length() > 0) {
-                                            FlashBridge.err(cb, 400, "USERNAME_OCCUPIED");
-                                            return;
-                                        }
-                                        // Bots were not checked: @botfather
-                                        // (and any bot name) looked free in
-                                        // the original username screen.
-                                        FlashBridge.client().select("bots",
-                                                "username=eq." + encode(name)
-                                                        + "&select=id",
-                                                new FlashSupabaseClient.Callback<JSONArray>() {
-                                                    @Override public void onSuccess(JSONArray bots) {
-                                                        if (bots.length() > 0) {
-                                                            FlashBridge.err(cb, 400, "USERNAME_OCCUPIED");
-                                                        } else if (("botfather".equals(name)
-                                                                || "stickers".equals(name))
-                                                                && !FlashBridge.viewerIsOwner()) {
-                                                            // Reserved forever for
-                                                            // the system bot, even
-                                                            // after an owner rename.
-                                                            FlashBridge.err(cb, 400, "USERNAME_OCCUPIED");
-                                                        } else {
-                                                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-                                                        }
-                                                    }
-                                                    @Override public void onError(int c, String m) {
-                                                        FlashBridge.err(cb, 500, "FLASH_ERROR");
-                                                    }
-                                                });
-                                    }
-                                    @Override public void onError(int code, String msg) {
-                                        FlashBridge.err(cb, 500, "FLASH_ERROR");
-                                    }
-                                });
-                    }
-                    @Override public void onError(int code, String msg) {
-                        FlashBridge.err(cb, 500, "FLASH_ERROR");
-                    }
-                });
+        // Same single server verdict as FlashBridge: own names are
+        // mine, free names are available (2026-12-31 always-taken fix).
+        FlashBridge.checkUsername(username, cb);
     }
 
     private static void updateUsername(String username, RequestDelegate cb) {
@@ -2775,11 +2699,13 @@ public final class FlashExtra {
             RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
         try {
-            JSONObject patch = new JSONObject()
-                    .put("avatar_video_url", videoPath)
-                    .put("avatar_video_start_ts", startTs);
-            if (framePath != null) patch.put("avatar_url", framePath);
-            FlashBridge.client().update("profiles", "id=eq." + me, patch,
+            JSONObject args = new JSONObject()
+                    .put("p_path", framePath == null
+                            ? JSONObject.NULL : framePath)
+                    .put("p_fallback", false)
+                    .put("p_video_path", videoPath)
+                    .put("p_video_start_ts", startTs);
+            FlashBridge.client().rpc("set_my_profile_photo", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             TLGen_photos_Photo res =
@@ -2856,19 +2782,31 @@ public final class FlashExtra {
 
     private static void setAvatar(String path, long size,
                                   RequestDelegate cb, boolean fallback) {
+        setAvatarAttempt(path, size, cb, fallback, 0);
+    }
+
+    private static void setAvatarAttempt(String path, long size,
+            RequestDelegate cb, boolean fallback, int attempt) {
         String me = FlashBridge.client().getUserId();
         try {
-            FlashBridge.client().update("profiles", "id=eq." + me,
-                    new JSONObject().put(fallback
-                            ? "fallback_avatar_url" : "avatar_url", path),
+            // Server RPC keyed by auth.uid() (2026-12-31): the direct
+            // profiles PATCH could silently update zero rows when the
+            // client user id and the session account diverged, so the
+            // uploaded photo never linked and upload looked failed.
+            JSONObject args = new JSONObject()
+                    .put("p_path", path == null
+                            ? JSONObject.NULL : path)
+                    .put("p_fallback", fallback);
+            FlashBridge.client().rpc("set_my_profile_photo", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             JSONObject profile = rows.length() > 0
                                     ? rows.optJSONObject(0) : null;
-                            // Bottom nav/Settings read currentUser:
-                            // apply now, not on next dialogs reload.
-                            // No returned row must not skip the
-                            // repaint: publish the known change.
+                            if (profile != null
+                                    && profile.has("set_my_profile_photo")) {
+                                profile = profile.optJSONObject(
+                                        "set_my_profile_photo");
+                            }
                             if (profile != null) {
                                 FlashBridge.applySelfUser(profile);
                             } else if (!fallback) {
@@ -2877,18 +2815,31 @@ public final class FlashExtra {
                                             new JSONObject()
                                                     .put("id", me)
                                                     .put("avatar_url",
-                                                            path));
+                                                            path == null
+                                                                    ? ""
+                                                                    : path));
                                 } catch (Exception ignored) {}
                             }
                             TLGen_photos_Photo res = new TLGen_photos_Photo();
-                            res.photo = FlashFiles.photo(FlashFiles.mediaJson(
-                                    "avatars", path, "image/jpeg", 640, 640, 0,
-                                    size, "avatar.jpg", "photo"));
+                            res.photo = path == null
+                                    ? new TLRPC.TL_photoEmpty()
+                                    : FlashFiles.photo(FlashFiles.mediaJson(
+                                            "avatars", path, "image/jpeg",
+                                            640, 640, 0, size, "avatar.jpg",
+                                            "photo"));
                             FlashBridge.ok(cb, res);
                             FlashBridge.loadDialogs(null);
                         }
                         @Override public void onError(int code, String msg) {
-                            FlashBridge.err(cb, 500, "FLASH_ERROR");
+                            // Idempotent link: one retry heals a
+                            // transport blip instead of failing the
+                            // original photo screen.
+                            if (attempt < 1) {
+                                setAvatarAttempt(path, size, cb,
+                                        fallback, attempt + 1);
+                            } else {
+                                FlashBridge.err(cb, 500, "FLASH_ERROR");
+                            }
                         }
                     });
         } catch (Exception e) {
@@ -2935,48 +2886,7 @@ public final class FlashExtra {
 
     private static void clearAvatar(boolean fallback,
                                     RequestDelegate cb) {
-        String me = FlashBridge.client().getUserId();
-        try {
-            JSONObject clearPatch = new JSONObject().put(fallback
-                    ? "fallback_avatar_url" : "avatar_url",
-                    JSONObject.NULL);
-            if (!fallback) {
-                try {
-                    clearPatch.put("avatar_video_url", JSONObject.NULL);
-                } catch (Exception ignored) {}
-            }
-            FlashBridge.client().update("profiles", "id=eq." + me,
-                    clearPatch,
-                    new FlashSupabaseClient.Callback<JSONArray>() {
-                        @Override public void onSuccess(JSONArray rows) {
-                            JSONObject profile = rows.length() > 0
-                                    ? rows.optJSONObject(0) : null;
-                            if (profile != null) {
-                                FlashBridge.applySelfUser(profile);
-                            } else if (!fallback) {
-                                // Answered removal: publish empty
-                                // so no surface keeps the old photo.
-                                try {
-                                    FlashBridge.applySelfUser(
-                                            new JSONObject()
-                                                    .put("id", me)
-                                                    .put("avatar_url",
-                                                            ""));
-                                } catch (Exception ignored) {}
-                            }
-                            TLGen_photos_Photo res =
-                                    new TLGen_photos_Photo();
-                            res.photo = new TLRPC.TL_photoEmpty();
-                            FlashBridge.ok(cb, res);
-                            FlashBridge.loadDialogs(null);
-                        }
-                        @Override public void onError(int code, String msg) {
-                            FlashBridge.err(cb, 500, "FLASH_ERROR");
-                        }
-                    });
-        } catch (Exception e) {
-            FlashBridge.err(cb, 500, "FLASH_ERROR");
-        }
+        setAvatar(null, 0, cb, fallback);
     }
 
     private static void deletePhotos(TLMethod_photos_deletePhotos req,
