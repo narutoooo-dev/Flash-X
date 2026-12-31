@@ -7813,25 +7813,52 @@ final class FlashChats {
 
     private static void deleteContacts(ArrayList<TLGen_InputUser> users,
                                        RequestDelegate cb) {
+        // contacts.deleteContacts returns Updates in the original TL
+        // schema; answering Bool crashed ContactsController's cast
+        // before it could remove the contact locally, so the delete
+        // never appeared to happen.
         String me = FlashBridge.client().getUserId();
         if (users == null || users.isEmpty()) {
-            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+            FlashBridge.ok(cb, new TLGen_Updates_updates());
             return;
         }
-        final int[] remaining = {users.size()};
+        if (me == null) {
+            FlashBridge.err(cb, 401, "AUTH_REQUIRED");
+            return;
+        }
+        // Callbacks run on a concurrent pool, so the countdown must
+        // be atomic or a multi-contact delete can lose its answer.
+        final java.util.concurrent.atomic.AtomicInteger remaining =
+                new java.util.concurrent.atomic.AtomicInteger(users.size());
+        final java.util.concurrent.atomic.AtomicBoolean failed =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
         for (TLGen_InputUser user : users) {
-            String userId = FlashBridge.uuidForLong(user.user_id);
+            String userId = user == null ? null
+                    : FlashBridge.uuidForLong(user.user_id);
+            if (userId == null) {
+                failed.set(true);
+                if (remaining.decrementAndGet() == 0) {
+                    FlashBridge.err(cb, 500, "FLASH_ERROR");
+                }
+                continue;
+            }
             FlashBridge.client().delete("contacts",
                     "owner_id=eq." + me + "&contact_id=eq." + userId,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            if (--remaining[0] == 0) {
-                                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                            if (remaining.decrementAndGet() == 0) {
+                                if (failed.get()) {
+                                    FlashBridge.err(cb, 500, "FLASH_ERROR");
+                                } else {
+                                    FlashBridge.ok(cb,
+                                            new TLGen_Updates_updates());
+                                }
                             }
                         }
                         @Override public void onError(int code, String msg) {
-                            if (--remaining[0] == 0) {
-                                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                            failed.set(true);
+                            if (remaining.decrementAndGet() == 0) {
+                                FlashBridge.err(cb, 500, "FLASH_ERROR");
                             }
                         }
                     });

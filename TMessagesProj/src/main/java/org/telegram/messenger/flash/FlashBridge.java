@@ -395,24 +395,9 @@ public final class FlashBridge {
 
     private static void getCollectibleInfo(
             TLMethod_fragment_getCollectibleInfo req, RequestDelegate cb) {
-        if (req.collectible
-                instanceof TLGen_InputCollectible_inputCollectiblePhone) {
-            // Anonymous (+888) collectible numbers on our own
-            // server, Fragment-style; the original profile phone
-            // row opens the original collectible phone sheet.
-            String phone = ((TLGen_InputCollectible_inputCollectiblePhone)
-                    req.collectible).phone;
-            FlashNumbers.fetchInfo(phone, info -> {
-                if (info == null) {
-                    errSilent(cb, "COLLECTIBLE_NOT_FOUND");
-                    return;
-                }
-                ok(cb, FlashNumbers.collectibleObject(info, phone));
-            });
-            return;
-        }
         if (!(req.collectible
                 instanceof TLGen_InputCollectible_inputCollectibleUsername)) {
+            // Collectible phone numbers are not part of our server.
             errSilent(cb, "COLLECTIBLE_NOT_FOUND");
             return;
         }
@@ -448,14 +433,6 @@ public final class FlashBridge {
                 + (info == null ? fallbackName
                         : info.optString("username", fallbackName));
         return res;
-    }
-
-    /** After a number buy/sell/assign: refresh self profile (the
-     *  displayed +888 number) and dialogs, like a username buy. */
-    public static void afterNumberChange() {
-        lastSelfProfileFetchAt[currentAccount()] = 0;
-        ensureSelfProfile(null);
-        loadDialogs(null);
     }
 
     /** Buy an available collectible username with Stars (server
@@ -5154,6 +5131,13 @@ public final class FlashBridge {
                         (TLMethod_auth_checkPassword) object;
                 FlashTwoStep.checkLoginPassword(req.password,
                         () -> exchangePhoneSession(cb), cb);
+            } else if (object instanceof TLMethod_auth_checkRecoveryPassword) {
+                // Original login recovery screen pre-checks the
+                // emailed code before the new-password stage; this
+                // was unhandled and dead-ended that screen.
+                FlashTwoStep.checkRecoveryPassword(
+                        ((TLMethod_auth_checkRecoveryPassword) object).code,
+                        cb);
             } else if (object instanceof TLMethod_auth_requestPasswordRecovery) {
                 // Forgot password on the original login screen: code
                 // to the verified recovery email (no session yet).
@@ -5862,11 +5846,29 @@ public final class FlashBridge {
                             }
                         }
                         @Override public void onError(int code, String msg) {
-                            err(cb, 500, "FLASH_ERROR");
+                            // Transient RPC failure while the bot
+                            // verification lands: keep polling like
+                            // the pending branch instead of failing
+                            // the original code screen with a raw
+                            // FLASH_ERROR on the first blip.
+                            if (attempt < 60) {
+                                FlashGuard.delayed("claim-phone-error",
+                                        3000, () ->
+                                        claimPhoneVerification(
+                                                typedCode, cb,
+                                                attempt + 1));
+                            } else {
+                                err(cb, 500,
+                                        "تعذّر إتمام تسجيل الدخول الآن. "
+                                        + "تحقّق من الاتصال ثم حاول "
+                                        + "مرة أخرى.");
+                            }
                         }
                     });
         } catch (Exception e) {
-            err(cb, 500, "FLASH_ERROR");
+            err(cb, 500,
+                    "تعذّر إتمام تسجيل الدخول الآن. تحقّق من "
+                    + "الاتصال ثم حاول مرة أخرى.");
         }
     }
 
@@ -5892,7 +5894,23 @@ public final class FlashBridge {
                                             afterSession(cb, 0);
                                         }
                                         @Override public void onError(int c, String m) {
-                                            retryExchange(cb, attempt);
+                                            // acceptSession saves the
+                                            // minted session BEFORE
+                                            // its profile ensure step.
+                                            // If that read blips, the
+                                            // login (incl. the 2SV
+                                            // proof) already succeeded
+                                            // server-side: completing
+                                            // here instead of
+                                            // re-exchanging into a raw
+                                            // FLASH_ERROR dead-end on
+                                            // the password screen.
+                                            if (client().getUserId()
+                                                    != null) {
+                                                afterSession(cb, 0);
+                                            } else {
+                                                retryExchange(cb, attempt);
+                                            }
                                         }
                                     });
                         }
@@ -5908,6 +5926,25 @@ public final class FlashBridge {
                                 err(cb, 401, "SESSION_PASSWORD_NEEDED");
                                 return;
                             }
+                            if (msg != null && (msg.contains(
+                                    "not_verified")
+                                    || msg.contains("bad_request"))) {
+                                // Definitive: the bot-verified
+                                // session expired (it lives 10
+                                // minutes; typing the 2SV password
+                                // can outlast it). Retrying the
+                                // same exchange can never succeed
+                                // and used to end in raw FLASH_ERROR;
+                                // say so specifically so the user
+                                // restarts login from the phone
+                                // screen. The migration extending
+                                // the session on getPassword/check
+                                // makes this path rare.
+                                err(cb, 401,
+                                        "انتهت جلسة تسجيل الدخول. "
+                                        + "ابدأ تسجيل الدخول من جديد.");
+                                return;
+                            }
                             retryExchange(cb, attempt);
                         }
                     });
@@ -5918,7 +5955,11 @@ public final class FlashBridge {
 
     private static void retryExchange(RequestDelegate cb, int attempt) {
         if (attempt >= 4) {
-            err(cb, 500, "FLASH_ERROR");
+            // Never a raw code on the original login/password
+            // screens: they show error.text verbatim.
+            err(cb, 500,
+                    "تعذّر إتمام تسجيل الدخول الآن. تحقّق من "
+                    + "الاتصال ثم حاول مرة أخرى.");
             return;
         }
         FlashGuard.delayed("retry-exchange", 1500L * (attempt + 1),
@@ -5989,7 +6030,54 @@ public final class FlashBridge {
                     }
                     @Override public void onError(int code, String msg) {
                         if (attempt >= 4) {
-                            err(cb, 500, "FLASH_ERROR");
+                            // The session is already minted and
+                            // saved (for a 2SV account the SRP
+                            // proof already passed server-side);
+                            // only this profile read failed.
+                            // Dead-ending the original password
+                            // screen with raw FLASH_ERROR here
+                            // stranded a successful login.
+                            // Complete with the cached/minimal
+                            // self user; bootstrap reloads the
+                            // full profile right after auth.
+                            String uidNow = client().getUserId();
+                            if (uidNow == null) {
+                                err(cb, 500,
+                                        "تعذّر إتمام تسجيل الدخول "
+                                        + "الآن. تحقّق من الاتصال "
+                                        + "ثم حاول مرة أخرى.");
+                                return;
+                            }
+                            for (int a = 0;
+                                    a < UserConfig.MAX_ACCOUNT_COUNT;
+                                    a++) {
+                                if (a == currentAccount()) continue;
+                                FlashSupabaseClient other =
+                                        clientFor(a);
+                                if (uidNow.equals(other.getUserId())
+                                        && (other.isLoggedIn()
+                                                || other
+                                                .hasSessionTokens())) {
+                                    client().clearSession();
+                                    clearAccountState(
+                                            currentAccount());
+                                    err(cb, 400,
+                                            "ACCOUNT_ALREADY_LOGGED_IN");
+                                    return;
+                                }
+                            }
+                            bootstrapLoaded[currentAccount()] = false;
+                            bootstrapCaches[currentAccount()] = null;
+                            clearForeignCachesIfNeeded();
+                            try { FlashPush.registerCurrent(); }
+                            catch (Exception e) { FileLog.e(e); }
+                            try { startRealtime(); }
+                            catch (Exception e) { FileLog.e(e); }
+                            loadAppConfig(null);
+                            TLGen_auth_Authorization_authorization res =
+                                    new TLGen_auth_Authorization_authorization();
+                            res.user = toUser(selfProfile(), true);
+                            ok(cb, res);
                         } else {
                             FlashGuard.delayed("retry-after-session",
                                     1500L * (attempt + 1),
@@ -6005,7 +6093,7 @@ public final class FlashBridge {
             + "is_scam,is_fake,is_frozen,last_seen_at,birthday,color_index,profile_color_index,"
             + "emoji_status_document_id,background_emoji_id,"
             + "profile_background_emoji_id,personal_channel_id,"
-            + "business,collectible_style,emoji_status_until,anonymous_number,created_at,updated_at,"
+            + "business,collectible_style,emoji_status_until,created_at,updated_at,"
             + "premium_usernames!premium_usernames_owner_id_fkey"
             + "(username,is_active,is_editable,display_order,status)";
 
@@ -6506,14 +6594,6 @@ public final class FlashBridge {
                 && (self || user.contact || !hasName)) {
             user.phone = phone;
         }
-        // Assigned anonymous (+888) collectible number: the public
-        // displayed number, shown in the original profile phone row
-        // for everyone (tapping it opens the collectible sheet).
-        String anonNumber = profile.optString("anonymous_number", null);
-        if (anonNumber != null && FlashNumbers.isAnonymousNumber(
-                anonNumber)) {
-            user.phone = FlashNumbers.normalize(anonNumber);
-        }
         user.color = peerColor(profile, "color_index", "background_emoji_id",
                 "name");
         user.profile_color = peerColor(profile, "profile_color_index",
@@ -6609,7 +6689,6 @@ public final class FlashBridge {
         // a name for a non-contact: the number must not replace it
         // in the original chat title (see phone gate above).
         if (!self && !user.contact && user.phone != null
-                && !FlashNumbers.isAnonymousNumber(user.phone)
                 && ((user.first_name != null
                         && !user.first_name.isEmpty())
                     || (user.username != null

@@ -2631,11 +2631,64 @@ public class ContactsController extends BaseController {
             req.id.add(inputUser);
         }
         String userName = users.get(0).first_name;
+        // Original instant behavior: the contact disappears from the
+        // list (and the bulletin shows) right away, like the undoable
+        // delete in ContactsActivity, instead of waiting for the
+        // server round-trip. Posted before the request is sent so
+        // this UI runnable always runs before the success/error UI
+        // runnables below; the snapshot lets an error restore exactly
+        // what this call removed (the undoable path already removed
+        // its contacts, so its snapshot stays empty).
+        final HashMap<Long, TLGen_Contact> removedContacts = new HashMap<>();
+        final boolean[] bulletinShown = {false};
+        AndroidUtilities.runOnUIThread(() -> {
+            boolean remove = false;
+            for (TLGen_User user : users) {
+                if (!uids.contains(user.id)) {
+                    continue;
+                }
+                TLGen_Contact contact = contactsDict.get(user.id);
+                if (contact != null) {
+                    remove = true;
+                    removedContacts.put(user.id, contact);
+                    contacts.remove(contact);
+                    contactsDict.remove(user.id);
+                }
+            }
+            if (remove) {
+                buildContactsSectionsArrays(false);
+            }
+            getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
+            getNotificationCenter().postNotificationName(NotificationCenter.contactsDidLoad);
+            if (showBulletin && !uids.isEmpty()) {
+                bulletinShown[0] = true;
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, LocaleController.formatString("DeletedFromYourContacts", R.string.DeletedFromYourContacts, userName));
+            }
+        });
         getConnectionsManager().sendRequest(req, (response, error) -> {
             if (error != null) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    boolean restore = false;
+                    for (TLGen_User user : users) {
+                        TLGen_Contact contact = removedContacts.get(user.id);
+                        if (contact != null && contactsDict.get(user.id) == null) {
+                            restore = true;
+                            user.contact = true;
+                            contacts.add(contact);
+                            contactsDict.put(user.id, contact);
+                        }
+                    }
+                    if (restore) {
+                        buildContactsSectionsArrays(true);
+                        getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
+                        getNotificationCenter().postNotificationName(NotificationCenter.contactsDidLoad);
+                    }
+                });
                 return;
             }
-            getMessagesController().processUpdates((TLGen_Updates) response, false);
+            if (response instanceof TLGen_Updates) {
+                getMessagesController().processUpdates((TLGen_Updates) response, false);
+            }
             getMessagesStorage().deleteContacts(uids);
             Utilities.phoneBookQueue.postRunnable(() -> {
                 for (TLGen_User user : users) {
@@ -2673,7 +2726,7 @@ public class ContactsController extends BaseController {
                 }
                 getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
                 getNotificationCenter().postNotificationName(NotificationCenter.contactsDidLoad);
-                if (showBulletin) {
+                if (showBulletin && !bulletinShown[0]) {
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, LocaleController.formatString("DeletedFromYourContacts", R.string.DeletedFromYourContacts, userName));
                 }
             });

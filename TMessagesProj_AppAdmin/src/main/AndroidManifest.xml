@@ -18,6 +18,28 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Admin also inherits TMessagesProj's launcher-icon aliases:
+             every one is MAIN/LAUNCHER targeting LaunchActivity, and
+             DefaultIcon is enabled, so the merged Admin APK had TWO
+             indistinguishable launcher entries (the alias inherits
+             this app's "Flash X Admin" label and icon) — one opening
+             Admin above, the other opening the main app UI. Remove
+             all inherited icon aliases in this package only, leaving
+             org.flash.messenger.admin.MainActivity as the sole
+             LAUNCHER entry. Removal (not android:enabled="false")
+             also drops any component-enabled state a previous Admin
+             install persisted while the main UI was reachable. -->
+        <activity-alias android:name="org.telegram.messenger.DefaultIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.VintageIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.AquaIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.PremiumIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.TurboIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.NoxIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.PlatinumIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.EmeraldIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.NeonIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.RoyalGoldIcon" tools:node="remove" />
+        <activity-alias android:name="org.telegram.messenger.CrownIcon" tools:node="remove" />
         <!-- Admin inherits TMessagesProj, whose LaunchActivity claims
              flash.deltadev.me / t.me / flashx:// / tg:// links: without
              this, tapping a profile/invite link offers Flash X Admin

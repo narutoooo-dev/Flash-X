@@ -9,6 +9,17 @@ import org.telegram.messenger.R;
 
 public class LauncherIconController {
     public static void tryFixLauncherIconIfNeeded() {
+        // Flash X Admin shares this Application class but removes the
+        // inherited launcher-icon aliases from its manifest (they
+        // targeted LaunchActivity, so Admin opened like the main
+        // app); its only launcher entry is the Admin activity.
+        // Querying a removed component throws, so skip Admin here —
+        // same package check as FlashStartupHeal.
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx != null && ctx.getPackageName() != null
+                && ctx.getPackageName().endsWith(".admin")) {
+            return;
+        }
         for (LauncherIcon icon : LauncherIcon.values()) {
             if (isEnabled(icon)) {
                 return;

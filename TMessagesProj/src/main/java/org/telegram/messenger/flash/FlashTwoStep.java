@@ -156,6 +156,14 @@ final class FlashTwoStep {
         res.email_unconfirmed_pattern =
                 row.optString("email_unconfirmed_pattern", "");
         res.login_email_pattern = row.optString("login_email_pattern", "");
+        // The generated serializer writes the flags field as-is and
+        // the original login password page receives this object via
+        // a serialize/deserialize round-trip, so every boolean must
+        // also set its flag bit or it vanishes on that page
+        // (has_recovery bit 0 / has_secure_values bit 1 were lost,
+        // hiding the recovery path at login).
+        if (res.has_recovery) res.flags |= 1;
+        if (res.has_secure_values) res.flags |= 2;
         if (res.has_password) {
             res.current_algo = algo(row.optJSONObject("current_algo"));
             res.srp_B = hex(row.optString("srp_b", ""));
@@ -526,6 +534,42 @@ final class FlashTwoStep {
         });
     }
 
+    // The original login recovery flow first sends
+    // auth.checkRecoveryPassword(code) and only later
+    // auth.recoverPassword(code, new_settings). The emailed code is
+    // single-use server-side (recovery_verify consumes it and stamps
+    // two_step_recovery_at), so the checked code is remembered here
+    // for the immediately following recoverPassword instead of
+    // verifying the same code twice and failing the second time.
+    // In-memory only, bound to the pending phone session.
+    private static volatile String checkedRecoverySession = "";
+    private static volatile String checkedRecoveryCode = "";
+
+    /** auth.checkRecoveryPassword: pre-check of the emailed code on
+     *  the original login recovery screen. Previously unhandled, so
+     *  it fell through to the silent FLASH_UNSUPPORTED dead-end. */
+    static void checkRecoveryPassword(String emailCode,
+                                      RequestDelegate cb) {
+        String session = FlashBridge.pendingPhoneSessionId();
+        String code = FlashBridge.pendingPhoneCode();
+        if (session.isEmpty() || code.isEmpty()
+                || emailCode == null || emailCode.isEmpty()) {
+            FlashBridge.err(cb, 401, ERR_SESSION);
+            return;
+        }
+        recoveryFunction("recovery_verify", emailCode, (ok, pattern) -> {
+            if (!ok) {
+                // Original screen maps CODE_INVALID to its own
+                // localized wrong-code field error.
+                FlashBridge.err(cb, 400, "CODE_INVALID");
+                return;
+            }
+            checkedRecoverySession = session;
+            checkedRecoveryCode = emailCode;
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+        });
+    }
+
     /** auth.recoverPassword: verify the emailed code, replace (or
      *  reset) the verifier server-side, then exchange the phone
      *  session exactly like a successful checkPassword. */
@@ -538,11 +582,29 @@ final class FlashTwoStep {
             FlashBridge.err(cb, 401, ERR_SESSION);
             return;
         }
+        if (session.equals(checkedRecoverySession)
+                && req.code.equals(checkedRecoveryCode)) {
+            // Already verified by checkRecoveryPassword above: the
+            // code row is consumed and two_step_recovery_at is
+            // stamped, which is all flash_2sv_recover_password
+            // requires. Go straight to the verifier replacement.
+            checkedRecoverySession = "";
+            checkedRecoveryCode = "";
+            finishRecoverPassword(req, session, code, onOk, cb);
+            return;
+        }
         recoveryFunction("recovery_verify", req.code, (ok, pattern) -> {
             if (!ok) {
                 FlashBridge.err(cb, 400, ERR_EMAIL_CODE);
                 return;
             }
+            finishRecoverPassword(req, session, code, onOk, cb);
+        });
+    }
+
+    private static void finishRecoverPassword(
+            TLMethod_auth_recoverPassword req, String session,
+            String code, Runnable onOk, RequestDelegate cb) {
             try {
                 JSONObject args = new JSONObject()
                         .put("p_session", session)
@@ -594,7 +656,6 @@ final class FlashTwoStep {
                 FileLog.e(e);
                 FlashBridge.err(cb, 500, ERR_GENERIC);
             }
-        });
     }
 
     private interface RecoveryCallback {
