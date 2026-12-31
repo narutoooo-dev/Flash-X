@@ -15,7 +15,7 @@ import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
@@ -41,7 +41,7 @@ public class ReactionsUtils {
      * bundled standard emoji drawable instead of a blank box.
      * Flash custom reactions keep their real animation.
      */
-    public static boolean hasAnimation(TLRPC.TL_availableReaction reaction) {
+    public static boolean hasAnimation(TLGen_AvailableReaction reaction) {
         return reaction != null
                 && reaction.activate_animation != null
                 && !(reaction.activate_animation
@@ -109,7 +109,7 @@ public class ReactionsUtils {
         return "";
     }
 
-    public static void applyForStoryViews(TLRPC.Reaction oldReaction, TLRPC.Reaction newReaction, TL_stories.StoryViews views) {
+    public static void applyForStoryViews(TLRPC.Reaction oldReaction, TLRPC.Reaction newReaction, TLGen_StoryViews views) {
         boolean found = false;
         if (views == null) {
             return;
@@ -141,7 +141,7 @@ public class ReactionsUtils {
         }
     }
 
-    public static void showLimitReachedDialogForReactions(long dialogId, int lvl, TL_stories.TL_premium_boostsStatus boostsStatus) {
+    public static void showLimitReachedDialogForReactions(long dialogId, int lvl, TLGen_premium_BoostsStatus boostsStatus) {
         BaseFragment fragment = LaunchActivity.getLastFragment();
         if (fragment == null || boostsStatus == null) {
             return;
@@ -151,7 +151,7 @@ public class ReactionsUtils {
         limitReachedBottomSheet.setBoostsStats(boostsStatus, true);
         limitReachedBottomSheet.setDialogId(dialogId);
         limitReachedBottomSheet.showStatisticButtonInLink(() -> {
-            TLRPC.Chat chat = fragment.getMessagesController().getChat(-dialogId);
+            TLGen_Chat chat = fragment.getMessagesController().getChat(-dialogId);
             fragment.presentFragment(StatisticActivity.create(chat));
         });
         limitReachedBottomSheet.show();
@@ -174,7 +174,7 @@ public class ReactionsUtils {
         return span;
     }
 
-    public static void addReactionToEditText(TLRPC.TL_availableReaction availableReaction, HashMap<Long, AnimatedEmojiSpan> selectedEmojis, List<Long> selectedEmojisIds, Editable editText, SelectAnimatedEmojiDialog selectAnimatedEmojiDialog, Paint.FontMetricsInt fontMetricsInt) {
+    public static void addReactionToEditText(TLGen_AvailableReaction availableReaction, HashMap<Long, AnimatedEmojiSpan> selectedEmojis, List<Long> selectedEmojisIds, Editable editText, SelectAnimatedEmojiDialog selectAnimatedEmojiDialog, Paint.FontMetricsInt fontMetricsInt) {
         if (availableReaction == null || availableReaction.activate_animation == null) {
             return;
         }
@@ -208,18 +208,18 @@ public class ReactionsUtils {
         }
     }
 
-    public static List<AnimatedEmojiDrawable> startPreloadReactions(TLRPC.Chat currentChat, TLRPC.ChatFull chatFull) {
+    public static List<AnimatedEmojiDrawable> startPreloadReactions(TLGen_Chat currentChat, TLGen_ChatFull chatFull) {
         List<AnimatedEmojiDrawable> result = new ArrayList<>();
         if (chatFull == null || !ChatObject.isChannelAndNotMegaGroup(currentChat)) {
             return result;
         }
-        if (chatFull.available_reactions instanceof TLRPC.TL_chatReactionsSome) {
-            TLRPC.TL_chatReactionsSome reactionsSome = (TLRPC.TL_chatReactionsSome) chatFull.available_reactions;
+        if (chatFull.available_reactions instanceof TLGen_ChatReactions_chatReactionsSome) {
+            TLGen_ChatReactions_chatReactionsSome reactionsSome = (TLGen_ChatReactions_chatReactionsSome) chatFull.available_reactions;
             for (TLRPC.Reaction reaction : reactionsSome.reactions) {
                 AnimatedEmojiDrawable animatedEmojiDrawable = null;
                 if (reaction instanceof TLRPC.TL_reactionEmoji) {
                     TLRPC.TL_reactionEmoji reactionEmoji = ((TLRPC.TL_reactionEmoji) reaction);
-                    TLRPC.TL_availableReaction availableReaction = MediaDataController.getInstance(UserConfig.selectedAccount).getReactionsMap().get(reactionEmoji.emoticon);
+                    TLGen_AvailableReaction availableReaction = MediaDataController.getInstance(UserConfig.selectedAccount).getReactionsMap().get(reactionEmoji.emoticon);
                     if (availableReaction == null) {
                         continue;
                     }
@@ -237,8 +237,8 @@ public class ReactionsUtils {
                     animatedEmojiDrawable.addView((AnimatedEmojiSpan.InvalidateHolder) null);
                 }
             }
-        } else if (chatFull.available_reactions instanceof TLRPC.TL_chatReactionsAll) {
-            for (TLRPC.TL_availableReaction availableReaction : MediaDataController.getInstance(UserConfig.selectedAccount).getEnabledReactionsList()) {
+        } else if (chatFull.available_reactions instanceof TLGen_ChatReactions_chatReactionsAll) {
+            for (TLGen_AvailableReaction availableReaction : MediaDataController.getInstance(UserConfig.selectedAccount).getEnabledReactionsList()) {
                 if (availableReaction == null) {
                     continue;
                 }

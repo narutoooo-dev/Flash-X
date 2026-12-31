@@ -18,7 +18,7 @@ import org.telegram.messenger.Emoji;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.SvgHelper;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.RLottieDrawable;
@@ -63,7 +63,7 @@ public class ReactionImageHolder {
             filter += "_firstframe";
         }
         if (currentReaction.emojicon != null) {
-            TLRPC.TL_availableReaction defaultReaction = MediaDataController.getInstance(currentAccount).getReactionsMap().get(currentReaction.emojicon);
+            TLGen_AvailableReaction defaultReaction = MediaDataController.getInstance(currentAccount).getReactionsMap().get(currentReaction.emojicon);
             if (defaultReaction != null && !ReactionsUtils.hasAnimation(defaultReaction)) {
                 imageReceiver.setImageBitmap(Emoji.getEmojiDrawable(currentReaction.emojicon));
             } else if (defaultReaction != null) {
@@ -88,7 +88,7 @@ public class ReactionImageHolder {
     public static void preload(int currentAccount, ReactionsLayoutInBubble.VisibleReaction reaction) {
         if (reaction == null) return;
         if (reaction.emojicon != null) {
-            TLRPC.TL_availableReaction defaultReaction = MediaDataController.getInstance(currentAccount).getReactionsMap().get(reaction.emojicon);
+            TLGen_AvailableReaction defaultReaction = MediaDataController.getInstance(currentAccount).getReactionsMap().get(reaction.emojicon);
             if (defaultReaction != null && ReactionsUtils.hasAnimation(defaultReaction)) {
                 FileLoader.getInstance(currentAccount).loadFile(defaultReaction.select_animation, reaction, FileLoader.PRIORITY_LOW, 0);
             }
