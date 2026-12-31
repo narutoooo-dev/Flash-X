@@ -15,7 +15,7 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -30,7 +30,14 @@ public final class FlashFiles {
             downloadWaiters = new ConcurrentHashMap<>();
     // Upload parts are per account+file: the same file_id in two
     // accounts must never assemble into each other's upload.
-    private static final Map<String, TreeMap<Integer, byte[]>> PARTS = new ConcurrentHashMap<>();
+    // ConcurrentSkipListMap, not TreeMap: part acks, assemble and
+    // the resume probe run on different threads (stage queue, pool,
+    // UI retry), and unsynchronised TreeMap mutation lost/corrupted
+    // entries on many-part videos -- assemble then produced a
+    // different (truncated) size on every retry or failed outright
+    // and the bubble went red.
+    private static final Map<String, ConcurrentSkipListMap<Integer, byte[]>>
+            PARTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> TOTALS = new ConcurrentHashMap<>();
 
     // Healed real dimensions for old photos stored with width/height
@@ -153,14 +160,24 @@ public final class FlashFiles {
     public static boolean handle(Object object, RequestDelegate cb) {
         if (object instanceof TLMethod_upload_saveFilePart) {
             TLMethod_upload_saveFilePart req = (TLMethod_upload_saveFilePart) object;
-            savePart(req.file_id, req.file_part, -1, req.bytes);
-            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+            if (savePart(req.file_id, req.file_part, -1, req.bytes)) {
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+            } else {
+                // Never ack a part we did not store: the original
+                // counts acked parts as uploaded, so a silent drop
+                // here surfaced only at sendMedia as a missing part
+                // (MEDIA_INVALID, red bubble) with no way to heal.
+                FlashBridge.err(cb, 500, "FILE_PART_INVALID");
+            }
             return true;
         }
         if (object instanceof TLMethod_upload_saveBigFilePart) {
             TLMethod_upload_saveBigFilePart req = (TLMethod_upload_saveBigFilePart) object;
-            savePart(req.file_id, req.file_part, req.file_total_parts, req.bytes);
-            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+            if (savePart(req.file_id, req.file_part, req.file_total_parts, req.bytes)) {
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+            } else {
+                FlashBridge.err(cb, 500, "FILE_PART_INVALID");
+            }
             return true;
         }
         if (object instanceof TLMethod_upload_getFile) {
@@ -174,36 +191,122 @@ public final class FlashFiles {
         return false;
     }
 
-    private static void savePart(long fileId, int part, int total, NativeByteBuffer buffer) {
+    private static boolean savePart(long fileId, int part, int total,
+            NativeByteBuffer buffer) {
         try {
+            if (buffer == null || part < 0
+                    || (total > 0 && part >= total)
+                    || buffer.limit() <= 0) {
+                FileLog.e("FlashFiles savePart invalid part=" + part
+                        + " total=" + total);
+                return false;
+            }
             byte[] bytes = new byte[buffer.limit()];
             java.nio.ByteBuffer duplicate = buffer.buffer.duplicate();
             duplicate.position(0);
             duplicate.limit(buffer.limit());
             duplicate.get(bytes);
-            PARTS.computeIfAbsent(partKey(fileId), k -> new TreeMap<>()).put(part, bytes);
+            // Dedupe by part index: a re-sent part (resume, network
+            // flap, retry) overwrites its own slot, never appends,
+            // so the assembled size cannot grow between attempts.
+            PARTS.computeIfAbsent(partKey(fileId),
+                    k -> new ConcurrentSkipListMap<>()).put(part, bytes);
             if (total > 0) TOTALS.put(partKey(fileId), total);
+            return true;
         } catch (Exception e) {
             FileLog.e(e);
+            return false;
         }
+    }
+
+    /** True only when parts [0, partCount) are all actually held
+     *  for this account+file. FileUploadOperation's resume offset
+     *  lives in SharedPreferences and survives process death; the
+     *  parts themselves are RAM-only. Resuming past parts we no
+     *  longer hold skipped them forever: every pending-video retry
+     *  assembled a partial set, failed MEDIA_INVALID and went red,
+     *  although the local file was intact (self-heal: caller
+     *  restarts the part upload from 0 under the same file_id). */
+    public static boolean hasContiguousParts(int account, long fileId,
+            int partCount) {
+        if (partCount <= 0) return true;
+        ConcurrentSkipListMap<Integer, byte[]> parts =
+                PARTS.get(account + ":" + fileId);
+        if (parts == null || parts.size() < partCount) return false;
+        for (int i = 0; i < partCount; i++) {
+            byte[] part = parts.get(i);
+            if (part == null || part.length == 0) return false;
+        }
+        return true;
     }
 
     public static byte[] assemble(TLGen_InputFile file) {
         if (file == null) return null;
-        TreeMap<Integer, byte[]> parts = PARTS.get(partKey(file.id));
+        String key = partKey(file.id);
+        ConcurrentSkipListMap<Integer, byte[]> parts = PARTS.get(key);
         if (parts == null || parts.isEmpty()) return null;
-        // Big-file uploads declare their part count; assembling a
-        // partial set stored a truncated photo/video that then failed
-        // to open everywhere. Fail the send instead (parts are kept,
-        // so the original retry can complete the upload).
-        Integer total = TOTALS.get(partKey(file.id));
-        if (total != null && total > 0 && parts.size() < total) return null;
-        try {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            for (Map.Entry<Integer, byte[]> entry : parts.entrySet()) {
-                out.write(entry.getValue());
+        // Expected part count: the InputFile the original finished
+        // with is authoritative; the declared big-file total is
+        // the fallback. Assembling whatever happened to be in the
+        // map stored truncated/mixed-chunking videos whose size
+        // changed on every retry.
+        Integer declared = TOTALS.get(key);
+        int expected = file.parts > 0 ? file.parts
+                : declared != null && declared > 0 ? declared
+                : parts.size();
+        long totalBytes = 0;
+        int chunk = -1;
+        for (int i = 0; i < expected; i++) {
+            byte[] part = parts.get(i);
+            if (part == null || part.length == 0) {
+                // Incomplete set (lost part / stale resume): drop
+                // it so the original retry re-uploads cleanly
+                // instead of re-assembling the same hole forever.
+                FileLog.e("FlashFiles assemble missing part " + i
+                        + "/" + expected + " held=" + parts.size());
+                PARTS.remove(key);
+                TOTALS.remove(key);
+                return null;
             }
-            return out.toByteArray();
+            // Chunk geometry: every part except the last (and the
+            // optionally-short first part of a converting video)
+            // must be the same size. Mixed sizes mean two attempts
+            // with different chunk sizes interleaved under one
+            // file_id; the concatenation is corrupt even when the
+            // count matches, so heal by discarding and letting the
+            // retry upload one consistent set.
+            if (i > 0 && i < expected - 1) {
+                if (chunk < 0) chunk = part.length;
+                else if (part.length != chunk) {
+                    FileLog.e("FlashFiles assemble mixed chunk sizes"
+                            + " part=" + i + " len=" + part.length
+                            + " chunk=" + chunk);
+                    PARTS.remove(key);
+                    TOTALS.remove(key);
+                    return null;
+                }
+            }
+            if (i == expected - 1 && chunk > 0
+                    && part.length > chunk) {
+                FileLog.e("FlashFiles assemble oversized last part"
+                        + " len=" + part.length + " chunk=" + chunk);
+                PARTS.remove(key);
+                TOTALS.remove(key);
+                return null;
+            }
+            totalBytes += part.length;
+        }
+        if (totalBytes <= 0 || totalBytes > Integer.MAX_VALUE - 8) {
+            return null;
+        }
+        try {
+            ByteArrayOutputStream out =
+                    new ByteArrayOutputStream((int) totalBytes);
+            for (int i = 0; i < expected; i++) {
+                out.write(parts.get(i));
+            }
+            byte[] assembled = out.toByteArray();
+            return assembled.length == totalBytes ? assembled : null;
         } catch (Exception e) {
             FileLog.e(e);
             return null;
@@ -274,41 +377,159 @@ public final class FlashFiles {
         }
     }
 
+    // ---- Storage upload: chunked, resumable, deduped ----
+    //
+    // The old path POSTed the whole assembled file in one request
+    // and, on any transient failure, re-POSTed it from byte 0 after
+    // backoff, forever. A video on a slow/flaky uplink therefore
+    // looped (progress/size restarting), held a pool thread for the
+    // whole transfer with no write timeout, buffered another full
+    // copy inside HttpURLConnection, and finally red-failed on a
+    // deterministic refusal. Large objects now use Supabase
+    // Storage's resumable (TUS) endpoint: 6 MB chunks (the chunk
+    // size Supabase requires), server-acknowledged offsets, HEAD
+    // resync after any failure so a retry continues where the
+    // server actually is instead of restarting, and the upload
+    // session URL persisted so even process death resumes the same
+    // object. Small objects keep the single POST (photos/voice
+    // already work there; TUS would add two round trips).
+    private static final int TUS_CHUNK_BYTES = 6 * 1024 * 1024;
+    private static final long TUS_SESSION_TTL_MS = 24 * 60 * 60 * 1000L;
+
+    /** One in-flight upload per bucket/path/size: a duplicate
+     *  upload() for the same object (double sendMedia, album +
+     *  retry overlap) joins the running upload instead of racing a
+     *  second whole-file transfer to the same path. Paths are
+     *  UUIDs, so same path+size is the same object. */
+    private static final class UploadFlight {
+        final java.util.List<Runnable> doneWaiters =
+                new java.util.ArrayList<>();
+        final java.util.List<Runnable> errorWaiters =
+                new java.util.ArrayList<>();
+    }
+    private static final Map<String, UploadFlight> UPLOAD_FLIGHTS =
+            new ConcurrentHashMap<>();
+    /** Recently completed uploads (path -> size|sha256|time): a
+     *  re-invoked upload() for an object already stored (send ack
+     *  lost, caller retried the whole media step) completes
+     *  without re-sending bytes. Same path + same content only. */
+    private static final Map<String, String> UPLOAD_DONE =
+            new ConcurrentHashMap<>();
+
     public static void upload(String bucket, String path, byte[] bytes, String mime,
                               Runnable done, Runnable error) {
-        uploadAttempt(bucket, path, bytes, mime, done, error, 0);
+        if (bytes == null) {
+            if (error != null) error.run();
+            return;
+        }
+        String flightKey = bucket + "/" + path + "|" + bytes.length;
+        UploadFlight flight = new UploadFlight();
+        UploadFlight existing = UPLOAD_FLIGHTS.putIfAbsent(flightKey, flight);
+        if (existing != null) {
+            synchronized (existing) {
+                if (done != null) existing.doneWaiters.add(done);
+                if (error != null) existing.errorWaiters.add(error);
+            }
+            return;
+        }
+        synchronized (flight) {
+            if (done != null) flight.doneWaiters.add(done);
+            if (error != null) flight.errorWaiters.add(error);
+        }
+        uploadAttempt(bucket, path, bytes, mime, flightKey, flight, 0);
+    }
+
+    private static void finishFlight(String flightKey, UploadFlight flight,
+            boolean success) {
+        UPLOAD_FLIGHTS.remove(flightKey, flight);
+        java.util.List<Runnable> waiters;
+        synchronized (flight) {
+            waiters = new java.util.ArrayList<>(
+                    success ? flight.doneWaiters : flight.errorWaiters);
+            flight.doneWaiters.clear();
+            flight.errorWaiters.clear();
+        }
+        for (Runnable waiter : waiters) {
+            try {
+                waiter.run();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        }
+    }
+
+    /** Deterministic storage refusals only. Everything else
+     *  (408/409/425/429, 5xx, transport, 401 while the session
+     *  refreshes) is parked and retried: the caller turns an error
+     *  into MEDIA_INVALID and the original red-fails the bubble
+     *  permanently (its unsent queue excludes SEND_ERROR), so a
+     *  transient failure must never reach the error callback. */
+    private static boolean isPermanentUploadError(int code) {
+        return code == 400 || code == 403 || code == 404
+                || code == 413 || code == 415 || code == 422;
     }
 
     private static void uploadAttempt(String bucket, String path,
-            byte[] bytes, String mime, Runnable done, Runnable error,
-            int attempt) {
+            byte[] bytes, String mime, String flightKey,
+            UploadFlight flight, int attempt) {
         executeBound(() -> {
-            // Parked upload: same path + x-upsert makes every retry
-            // idempotent, so a transient storage/network/session
-            // failure retries with capped backoff until it lands
-            // instead of erroring after 3 attempts -- the caller
-            // turned that error into MEDIA_INVALID and the original
-            // red-failed the media bubble permanently (its unsent
-            // queue excludes SEND_ERROR). Only a deterministic
-            // storage refusal (400/403/404/413/422) errors. Retries
-            // re-queue through FlashGuard.delayed instead of
-            // sleeping on a pool thread, so parked uploads never
-            // starve downloads/avatars of the 8-thread pool.
+            String contentType = mime == null
+                    ? "application/octet-stream" : mime;
             try {
-                FlashBridge.client().rawBytes("POST",
-                        FlashServerConfig.STORAGE_URL + "/object/" + bucket + "/" + path,
-                        bytes, mime == null ? "application/octet-stream" : mime, true, null);
-                if (done != null) done.run();
+                String doneKey = bucket + "/" + path;
+                String fingerprint = bytes.length + "|"
+                        + sha256Hex(bytes);
+                String completed = UPLOAD_DONE.get(doneKey);
+                if (completed != null
+                        && completed.startsWith(fingerprint + "|")) {
+                    // Bounded trust: the object could have been
+                    // purged server-side since (message delete);
+                    // after an hour re-upload instead of pointing
+                    // a new message at a missing object.
+                    long doneAt = 0;
+                    try {
+                        doneAt = Long.parseLong(completed.substring(
+                                fingerprint.length() + 1));
+                    } catch (Exception ignored) {}
+                    if (System.currentTimeMillis() - doneAt
+                            < 60 * 60 * 1000L) {
+                        finishFlight(flightKey, flight, true);
+                        return;
+                    }
+                    UPLOAD_DONE.remove(doneKey, completed);
+                }
+                if (bytes.length > TUS_CHUNK_BYTES) {
+                    tusUpload(bucket, path, bytes, contentType);
+                } else {
+                    FlashBridge.client().rawBytes("POST",
+                            FlashServerConfig.STORAGE_URL + "/object/"
+                                    + bucket + "/" + path,
+                            bytes, contentType, true, null);
+                }
+                if (UPLOAD_DONE.size() > 512) UPLOAD_DONE.clear();
+                UPLOAD_DONE.put(doneKey, fingerprint + "|"
+                        + System.currentTimeMillis());
+                clearTusSession(bucket, path, bytes.length);
+                finishFlight(flightKey, flight, true);
             } catch (Exception e) {
                 int code = e instanceof FlashSupabaseClient.HttpError
                         ? ((FlashSupabaseClient.HttpError) e).code : -1;
-                boolean permanent = code == 400 || code == 403
-                        || code == 404 || code == 413 || code == 422;
+                boolean permanent = isPermanentUploadError(code);
                 FileLog.e("FlashFiles upload attempt=" + attempt
+                        + " bytes=" + bytes.length
                         + " http=" + code + " permanent=" + permanent);
                 if (permanent) {
-                    if (error != null) error.run();
+                    clearTusSession(bucket, path, bytes.length);
+                    finishFlight(flightKey, flight, false);
                     return;
+                }
+                if (code == 401) {
+                    // Session refresh runs in parallel; the parked
+                    // retry re-reads the token, so an expired access
+                    // token heals instead of erroring the send.
+                    try {
+                        FlashBridge.client().ensureFreshSession();
+                    } catch (Exception ignored) {}
                 }
                 long delay = attempt <= 0 ? 800
                         : attempt == 1 ? 1600
@@ -316,11 +537,298 @@ public final class FlashFiles {
                         : attempt == 3 ? 6400
                         : attempt == 4 ? 12800
                         : attempt == 5 ? 25600 : 30000;
+                // Re-queue instead of sleeping on a pool thread, so
+                // parked uploads never starve downloads/avatars.
+                // The TUS session (persisted URL + server offset)
+                // makes the next attempt resume, not restart.
                 FlashGuard.delayed("upload-retry", delay,
                         () -> uploadAttempt(bucket, path, bytes, mime,
-                                done, error, attempt + 1));
+                                flightKey, flight, attempt + 1));
             }
         });
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            byte[] digest = java.security.MessageDigest
+                    .getInstance("SHA-256").digest(bytes);
+            StringBuilder out = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                out.append(Character.forDigit((b >> 4) & 0xf, 16));
+                out.append(Character.forDigit(b & 0xf, 16));
+            }
+            return out.toString();
+        } catch (Exception e) {
+            return "len" + bytes.length;
+        }
+    }
+
+    // -- TUS session persistence (resume across process death) --
+
+    private static android.content.SharedPreferences tusPrefs() {
+        try {
+            return org.telegram.messenger.ApplicationLoader
+                    .applicationContext.getSharedPreferences(
+                            "flash_tus_uploads",
+                            android.content.Context.MODE_PRIVATE);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String tusKey(String bucket, String path, long size) {
+        return sha256Hex((bucket + "/" + path + "|" + size)
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String loadTusSession(String bucket, String path,
+            long size) {
+        try {
+            android.content.SharedPreferences prefs = tusPrefs();
+            if (prefs == null) return null;
+            String value = prefs.getString(
+                    tusKey(bucket, path, size), null);
+            if (value == null) return null;
+            int sep = value.lastIndexOf('|');
+            if (sep <= 0) return null;
+            long savedAt = Long.parseLong(value.substring(sep + 1));
+            if (System.currentTimeMillis() - savedAt
+                    > TUS_SESSION_TTL_MS) {
+                clearTusSession(bucket, path, size);
+                return null;
+            }
+            return value.substring(0, sep);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void saveTusSession(String bucket, String path,
+            long size, String uploadUrl) {
+        try {
+            android.content.SharedPreferences prefs = tusPrefs();
+            if (prefs != null) {
+                prefs.edit().putString(tusKey(bucket, path, size),
+                        uploadUrl + "|" + System.currentTimeMillis())
+                        .apply();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static void clearTusSession(String bucket, String path,
+            long size) {
+        try {
+            android.content.SharedPreferences prefs = tusPrefs();
+            if (prefs != null) {
+                prefs.edit().remove(tusKey(bucket, path, size)).apply();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    // -- TUS protocol (Supabase Storage resumable uploads) --
+
+    private static java.net.HttpURLConnection tusConnection(String url,
+            String method) throws Exception {
+        java.net.HttpURLConnection conn =
+                (java.net.HttpURLConnection) new java.net.URL(url)
+                        .openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(10_000);
+        // Per-chunk bound: one 6 MB chunk, not the whole file.
+        conn.setReadTimeout(90_000);
+        conn.setRequestProperty("Connection", "keep-alive");
+        conn.setRequestProperty("apikey",
+                FlashServerConfig.SUPABASE_PUBLISHABLE_KEY);
+        // Fresh token per request: a long upload outlives the
+        // access token it started with.
+        String token = FlashBridge.client().getAccessToken();
+        conn.setRequestProperty("Authorization", "Bearer "
+                + (token != null ? token
+                        : FlashServerConfig.SUPABASE_PUBLISHABLE_KEY));
+        conn.setRequestProperty("Tus-Resumable", "1.0.0");
+        return conn;
+    }
+
+    private static String tusB64(String value) {
+        return android.util.Base64.encodeToString(
+                value.getBytes(StandardCharsets.UTF_8),
+                android.util.Base64.NO_WRAP);
+    }
+
+    private static void tusDrain(java.net.HttpURLConnection conn) {
+        try {
+            java.io.InputStream in = conn.getResponseCode() >= 400
+                    ? conn.getErrorStream() : conn.getInputStream();
+            if (in != null) {
+                byte[] buf = new byte[8192];
+                while (in.read(buf) > 0) { /* drain for keep-alive */ }
+                in.close();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static String tusCreate(String bucket, String path,
+            byte[] bytes, String contentType) throws Exception {
+        java.net.HttpURLConnection conn = tusConnection(
+                FlashServerConfig.STORAGE_URL + "/upload/resumable",
+                "POST");
+        conn.setRequestProperty("x-upsert", "true");
+        conn.setRequestProperty("Upload-Length",
+                String.valueOf(bytes.length));
+        conn.setRequestProperty("Upload-Metadata",
+                "bucketName " + tusB64(bucket)
+                        + ",objectName " + tusB64(path)
+                        + ",contentType " + tusB64(contentType)
+                        + ",cacheControl " + tusB64("3600"));
+        // Explicit empty body: TUS creation is headers-only, and
+        // some storage versions reject a POST with no
+        // Content-Length at all.
+        conn.setDoOutput(true);
+        conn.setFixedLengthStreamingMode(0);
+        try (java.io.OutputStream out = conn.getOutputStream()) {
+            out.flush();
+        }
+        int code = conn.getResponseCode();
+        String location = conn.getHeaderField("Location");
+        tusDrain(conn);
+        if ((code == 200 || code == 201) && location != null
+                && !location.isEmpty()) {
+            if (location.startsWith("/")) {
+                // Relative Location: resolve against the storage
+                // origin (scheme + host of the Supabase URL).
+                java.net.URL base =
+                        new java.net.URL(FlashServerConfig.SUPABASE_URL);
+                location = base.getProtocol() + "://" + base.getHost()
+                        + location;
+            }
+            saveTusSession(bucket, path, bytes.length, location);
+            return location;
+        }
+        throw new FlashSupabaseClient.HttpError(code,
+                "tus create failed");
+    }
+
+    /** Server-acknowledged offset, or -1 when the session is gone
+     *  (expired/completed elsewhere) and must be recreated. */
+    private static long tusHeadOffset(String uploadUrl) throws Exception {
+        java.net.HttpURLConnection conn =
+                tusConnection(uploadUrl, "HEAD");
+        int code = conn.getResponseCode();
+        String offset = conn.getHeaderField("Upload-Offset");
+        tusDrain(conn);
+        if (code == 404 || code == 410) return -1;
+        if (code < 200 || code >= 300) {
+            throw new FlashSupabaseClient.HttpError(code,
+                    "tus head failed");
+        }
+        try {
+            return offset == null ? 0 : Long.parseLong(offset.trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static void tusUpload(String bucket, String path,
+            byte[] bytes, String contentType) throws Exception {
+        String uploadUrl = loadTusSession(bucket, path, bytes.length);
+        long offset = 0;
+        if (uploadUrl != null) {
+            offset = tusHeadOffset(uploadUrl);
+            if (offset < 0 || offset > bytes.length) {
+                // Session expired or inconsistent: recreate against
+                // the same path (x-upsert), never a new object.
+                clearTusSession(bucket, path, bytes.length);
+                uploadUrl = null;
+                offset = 0;
+            }
+        }
+        if (uploadUrl == null) {
+            try {
+                uploadUrl = tusCreate(bucket, path, bytes, contentType);
+            } catch (FlashSupabaseClient.HttpError e) {
+                // Resumable endpoint unavailable/refused in a way
+                // the plain object POST may still satisfy (older
+                // storage version, metadata rejection): fall back
+                // once to the legacy single POST instead of
+                // red-failing a send that used to work. 403/413
+                // (RLS / size limit) are real refusals and surface.
+                if (e.code == 400 || e.code == 404 || e.code == 405
+                        || e.code == 501) {
+                    FileLog.e("FlashFiles tus unavailable http="
+                            + e.code + ", single-POST fallback");
+                    FlashBridge.client().rawBytes("POST",
+                            FlashServerConfig.STORAGE_URL + "/object/"
+                                    + bucket + "/" + path,
+                            bytes, contentType, true, null);
+                    return;
+                }
+                throw e;
+            }
+            offset = 0;
+        }
+        while (offset < bytes.length) {
+            int chunk = (int) Math.min(TUS_CHUNK_BYTES,
+                    bytes.length - offset);
+            java.net.HttpURLConnection conn =
+                    tusConnection(uploadUrl, "PATCH");
+            conn.setRequestProperty("Upload-Offset",
+                    String.valueOf(offset));
+            conn.setRequestProperty("Content-Type",
+                    "application/offset+octet-stream");
+            conn.setDoOutput(true);
+            // Fixed-length streaming: no whole-chunk copy buffered
+            // inside HttpURLConnection on a low-memory phone.
+            conn.setFixedLengthStreamingMode(chunk);
+            try (java.io.OutputStream out = conn.getOutputStream()) {
+                int written = 0;
+                while (written < chunk) {
+                    int slice = Math.min(64 * 1024, chunk - written);
+                    out.write(bytes, (int) offset + written, slice);
+                    written += slice;
+                }
+                out.flush();
+            }
+            int code = conn.getResponseCode();
+            String acked = conn.getHeaderField("Upload-Offset");
+            tusDrain(conn);
+            if (code == 404 || code == 410) {
+                // Session died mid-upload: drop it; the parked
+                // retry recreates and resumes from the server
+                // offset of the new session (same path, x-upsert).
+                clearTusSession(bucket, path, bytes.length);
+                throw new FlashSupabaseClient.HttpError(409,
+                        "tus session gone");
+            }
+            if (code == 409) {
+                // Offset conflict: our view is stale; the parked
+                // retry HEAD-resyncs to the server offset.
+                throw new FlashSupabaseClient.HttpError(409,
+                        "tus offset conflict");
+            }
+            if (code < 200 || code >= 300) {
+                throw new FlashSupabaseClient.HttpError(code,
+                        "tus patch failed");
+            }
+            long next = offset + chunk;
+            try {
+                if (acked != null) {
+                    next = Long.parseLong(acked.trim());
+                }
+            } catch (Exception ignored) {}
+            if (next <= offset) {
+                // No progress acknowledged: resync via HEAD on the
+                // parked retry rather than spinning on this chunk.
+                throw new FlashSupabaseClient.HttpError(409,
+                        "tus no progress");
+            }
+            // Monotonic: offset only ever moves to the server's
+            // acknowledged position.
+            offset = Math.min(next, bytes.length);
+        }
+        // Final ack: server offset == length (the loop only exits
+        // then). The caller now sends send_message with its stable
+        // client_msg_id, so a lost final ack dedups server-side
+        // instead of duplicating the message.
     }
 
     /** Best-effort storage delete (own-folder objects only, per RLS). */

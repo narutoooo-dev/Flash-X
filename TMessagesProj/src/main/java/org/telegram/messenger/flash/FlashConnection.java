@@ -96,6 +96,24 @@ public final class FlashConnection {
         publish();
     }
 
+    /**
+     * A postgres_changes/broadcast frame actually arrived: the DB
+     * WAL + Realtime plane is delivering right now. That is
+     * stronger evidence than a failing background HTTP read
+     * (dialogs/mark-read/fetch-newer timing out while the peer's
+     * messages land live used to paint "Connecting..." over a
+     * working chat, and every failing read re-stamped the failure
+     * so the header never recovered while both sides chatted).
+     * Caller throttles; this only stamps evidence + republishes.
+     */
+    static void onRealtimeActivity(int account) {
+        int slot = FlashSupabaseClient.clampAccount(account);
+        realtimeOpen[slot] = true;
+        lastHttpReachedAt[slot] = System.currentTimeMillis();
+        lastTransportFailureAt[slot] = 0;
+        publish();
+    }
+
     /** Refresh cached capabilities from the active network. */
     private static void refreshCaps() {
         if (networkCapsKnown
@@ -221,11 +239,24 @@ public final class FlashConnection {
     private static void maybeProbe() {
         long now = System.currentTimeMillis();
         synchronized (FlashConnection.class) {
-            if (probeInFlight || now - lastProbeAt < probeBackoffMs) return;
+            // A probe thread can hang far past its connect/read
+            // timeouts in DNS resolution on a network switch.
+            // probeInFlight then latched forever: no probe ever
+            // ran again, so a failure stamp on unvalidated
+            // internet painted Connecting for the whole process
+            // even after the server recovered. A probe older
+            // than 12 s is presumed wedged and a fresh one takes
+            // over; the stale probe's result is still guarded by
+            // probeStartMs below, so it cannot override newer
+            // evidence when it finally returns.
+            if (probeInFlight && now - lastProbeAt < 12_000) return;
+            if (!probeInFlight && now - lastProbeAt < probeBackoffMs) {
+                return;
+            }
             probeInFlight = true;
             lastProbeAt = now;
         }
-        final long probeStartMs = System.currentTimeMillis();
+        final long probeStartMs = now;
         new Thread(() -> {
             boolean reached = false;
             try {
@@ -256,7 +287,12 @@ public final class FlashConnection {
             } catch (Throwable ignored) {
             }
             synchronized (FlashConnection.class) {
-                probeInFlight = false;
+                // Only the current probe clears the flag: a wedged
+                // probe returning after a takeover must not mark
+                // the takeover probe finished.
+                if (lastProbeAt == probeStartMs) {
+                    probeInFlight = false;
+                }
             }
             try {
                 for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {

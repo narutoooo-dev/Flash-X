@@ -196,6 +196,7 @@ public final class FlashBridge {
         dialogsLoadInFlight[slot] = false;
         dialogsLoadPending[slot] = false;
         dialogsDebounceArmed[slot] = false;
+        dialogsLoadFinishedAt[slot] = 0;
         lastStartupSyncAt[slot] = 0;
         lastSelfProfileFetchAt[slot] = 0;
         lastFreezeLoadAt[slot] = 0;
@@ -215,12 +216,13 @@ public final class FlashBridge {
                 memberCache, nameByUser,
                 signaturesByChat, noforwardsByChat, channelPtsById,
                 readMarksVisibleCache, presenceGateCache, presenceByUser,
-                identityHealAt, collectibleInfoCache}) {
+                identityHealAt, collectibleInfoCache,
+                markReadSentSeq, markReadSentAt, markReadPendingSeq}) {
             perAccount[slot].clear();
         }
         for (Set<?>[] perAccount : new Set<?>[][]{
                 seenMessageIds, suppressedScheduledIds, deletedMessageIds,
-                memberChatsLoaded}) {
+                memberChatsLoaded, markReadTrailingArmed}) {
             perAccount[slot].clear();
         }
         FlashSupabaseClient.withAccount(slot, () -> {
@@ -2103,10 +2105,28 @@ public final class FlashBridge {
             }
         }
         if (oldRecord == null) return false;
+        // unread_mention_count / is_unread_marked / draft_text are
+        // SIDE EFFECTS of reading and sending (mark_read_seq resets
+        // the mention count, sending clears the draft), not identity
+        // changes. Counting them as identity meant every read marker
+        // while both users chatted fell through to invalidateMembers
+        // + a full get_dialogs_full reload, and the next send ack
+        // re-fetched members -- a self-sustaining request storm
+        // behind the Connecting/clock symptom. The marker push
+        // above already paints ticks/unread locally. A draft-only
+        // change on MY row (typed on another device, no seq move)
+        // still reloads dialogs so the draft preview appears.
+        boolean seqAdvanced = seqLong > oldSeq;
+        boolean mine = userId != null
+                && userId.equals(client().getUserId());
+        if (!seqAdvanced && mine && !String.valueOf(
+                record.opt("draft_text")).equals(
+                String.valueOf(oldRecord.opt("draft_text")))) {
+            return false;
+        }
         String[] identityFields = {"role", "custom_title", "admin_rights",
                 "banned_rights", "in_news", "is_muted", "is_pinned",
-                "is_archived", "folder_id", "draft_text", "is_unread_marked",
-                "notify_settings", "unread_mention_count"};
+                "is_archived", "folder_id", "notify_settings"};
         for (String field : identityFields) {
             String now = String.valueOf(record.opt(field));
             String before = String.valueOf(oldRecord.opt(field));
@@ -9912,6 +9932,7 @@ public final class FlashBridge {
     private static final long[] lastUnsentCheckAt = new long[4];
     private static final long[] dialogsDebounceUntil = new long[4];
     private static final boolean[] dialogsDebounceArmed = new boolean[4];
+    private static final long[] dialogsLoadFinishedAt = new long[4];
 
     static void loadDialogs(TLMethod_messages_getDialogs req, RequestDelegate cb) {
         if (cb == null && bootstrapLoaded[currentAccount()]
@@ -9935,6 +9956,34 @@ public final class FlashBridge {
                 loadDialogs(null);
             });
             return;
+        }
+        if (cb == null && bootstrapLoaded[currentAccount()]) {
+            // Pacing: the 1.5 s debounce is measured from load
+            // START, so while both users chatted (every message /
+            // read marker / chats-row update asking for a resync)
+            // get_dialogs_full ran back-to-back indefinitely --
+            // ~119 KB + merge + unsent flush each time, competing
+            // with send_message on the priority lane and the
+            // server pool. Realtime already painted the change;
+            // internal resyncs now start at most every 4 s after
+            // the previous one FINISHED, trailing-coalesced.
+            // Cold start and user-driven getDialogs are exempt.
+            long sinceFinished = System.currentTimeMillis()
+                    - dialogsLoadFinishedAt[currentAccount()];
+            if (dialogsLoadFinishedAt[currentAccount()] > 0
+                    && sinceFinished < 4_000) {
+                synchronized (FlashBridge.class) {
+                    if (dialogsDebounceArmed[currentAccount()]) return;
+                    dialogsDebounceArmed[currentAccount()] = true;
+                }
+                FlashGuard.delayed("dialogs-pacing",
+                        4_000 - sinceFinished, () -> {
+                            dialogsDebounceArmed[currentAccount()]
+                                    = false;
+                            loadDialogs(null);
+                        });
+                return;
+            }
         }
         if (cb == null) {
             dialogsDebounceUntil[currentAccount()] = System.currentTimeMillis() + 1500;
@@ -10827,9 +10876,14 @@ public final class FlashBridge {
         boolean rerun;
         synchronized (FlashBridge.class) {
             dialogsLoadInFlight[currentAccount()] = false;
+            dialogsLoadFinishedAt[currentAccount()] =
+                    System.currentTimeMillis();
             rerun = dialogsLoadPending[currentAccount()];
             dialogsLoadPending[currentAccount()] = false;
         }
+        // Rerun goes through loadDialogs pacing above: a pending
+        // rerun queued during a chat burst no longer refires
+        // get_dialogs_full the instant the previous one lands.
         if (rerun) loadDialogs(null);
     }
 
@@ -14928,6 +14982,133 @@ public final class FlashBridge {
         });
     }
 
+    // mark_read_seq coalescing state, per account+chat.
+    private static final Map<String, Integer> markReadSentSeq[] =
+            perAccountMaps();
+    private static final Map<String, Long> markReadSentAt[] =
+            perAccountMaps();
+    private static final Map<String, Integer> markReadPendingSeq[] =
+            perAccountMaps();
+    private static final Set<String> markReadTrailingArmed[] =
+            perAccountSets();
+
+    /**
+     * Coalesced server read-mark. The original screen calls
+     * readHistory for EVERY incoming message in the open chat;
+     * each call used to fire its own mark_read_seq RPC (priority
+     * lane, 4 attempts), whose chat_members update then fanned
+     * realtime back to both devices. While both users chatted
+     * that was a continuous write/read storm competing with
+     * send_message for the same server pool and chat rows.
+     * The cursor is monotonic, so only the highest seq matters:
+     * send at most once per 1.5 s per chat, trailing-flush the
+     * latest, skip seqs already sent. Local marker/badge already
+     * painted by the caller; a coalesced call acks immediately.
+     */
+    private static void scheduleMarkRead(String chatUuid, int seq,
+                                         RequestDelegate cb) {
+        int account = currentAccount();
+        boolean sendNow;
+        boolean alreadySent = false;
+        long trailingDelayMs = 0;
+        synchronized (FlashBridge.class) {
+            Integer sent = markReadSentSeq[account].get(chatUuid);
+            if (sent != null && seq <= sent) {
+                alreadySent = true;
+                sendNow = false;
+            } else {
+                long now = System.currentTimeMillis();
+                Long lastAt = markReadSentAt[account].get(chatUuid);
+                if (lastAt == null || now - lastAt >= 1_500) {
+                    markReadSentSeq[account].put(chatUuid, seq);
+                    markReadSentAt[account].put(chatUuid, now);
+                    sendNow = true;
+                } else {
+                    Integer pending =
+                            markReadPendingSeq[account].get(chatUuid);
+                    markReadPendingSeq[account].put(chatUuid,
+                            pending == null ? seq
+                                    : Math.max(pending, seq));
+                    sendNow = false;
+                    if (markReadTrailingArmed[account].add(chatUuid)) {
+                        trailingDelayMs = 1_500 - (now - lastAt);
+                    }
+                }
+            }
+        }
+        if (alreadySent) {
+            ok(cb, new TLGen_messages_AffectedHistory());
+            return;
+        }
+        if (sendNow) {
+            doMarkReadRpc(chatUuid, seq, cb);
+            return;
+        }
+        ok(cb, new TLGen_messages_AffectedHistory());
+        if (trailingDelayMs > 0) {
+            FlashGuard.delayed("mark-read-trailing",
+                    trailingDelayMs, () -> {
+                        int flushSeq;
+                        synchronized (FlashBridge.class) {
+                            markReadTrailingArmed[account]
+                                    .remove(chatUuid);
+                            Integer pending = markReadPendingSeq[account]
+                                    .remove(chatUuid);
+                            Integer sent = markReadSentSeq[account]
+                                    .get(chatUuid);
+                            if (pending == null || (sent != null
+                                    && pending <= sent)) {
+                                return;
+                            }
+                            flushSeq = pending;
+                            markReadSentSeq[account].put(
+                                    chatUuid, flushSeq);
+                            markReadSentAt[account].put(chatUuid,
+                                    System.currentTimeMillis());
+                        }
+                        doMarkReadRpc(chatUuid, flushSeq, null);
+                    });
+        }
+    }
+
+    private static void doMarkReadRpc(String chatUuid, int seq,
+                                      RequestDelegate cb) {
+        // max_id IS a server seq: mark by seq so an unmapped
+        // uuid on this device can never silently skip the
+        // server mark (v54 mark_read_seq).
+        try {
+            client().rpc("mark_read_seq", new JSONObject()
+                    .put("p_chat", chatUuid)
+                    .put("p_seq", seq),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                @Override public void onSuccess(JSONArray rows) {
+                    ok(cb, new TLGen_messages_AffectedHistory());
+                }
+                @Override public void onError(int code, String msg) {
+                    // Allow the next readHistory to re-send this
+                    // seq instead of believing it landed.
+                    synchronized (FlashBridge.class) {
+                        Integer sent = markReadSentSeq[currentAccount()]
+                                .get(chatUuid);
+                        if (sent != null && sent == seq) {
+                            markReadSentSeq[currentAccount()]
+                                    .remove(chatUuid);
+                        }
+                    }
+                    String uuid = uuidForInt(seq);
+                    if (uuid != null) {
+                        markReadOnServer(chatUuid, uuid, cb);
+                    } else {
+                        FileLog.e("mark_read_seq failed: " + msg);
+                        ok(cb, new TLGen_messages_AffectedHistory());
+                    }
+                }
+            });
+        } catch (Exception e) {
+            ok(cb, new TLGen_messages_AffectedHistory());
+        }
+    }
+
     static void readHistory(TLGen_InputPeer input, int maxId, RequestDelegate cb) {
         resolveChat(input, new ChatResolver() {
             @Override public void onChat(String chatUuid, TLGen_Peer peer) {
@@ -14945,30 +15126,7 @@ public final class FlashBridge {
                 pushReadMarkers(chatUuid, peer, marker, 0);
                 try { FlashPush.clearChatNotification(chatUuid); }
                 catch (Throwable ignored) {}
-                // max_id IS a server seq: mark by seq so an unmapped
-                // uuid on this device can never silently skip the
-                // server mark (v54 mark_read_seq).
-                try {
-                    client().rpc("mark_read_seq", new JSONObject()
-                            .put("p_chat", chatUuid)
-                            .put("p_seq", maxId),
-                            new FlashSupabaseClient.Callback<JSONArray>() {
-                        @Override public void onSuccess(JSONArray rows) {
-                            ok(cb, new TLGen_messages_AffectedHistory());
-                        }
-                        @Override public void onError(int code, String msg) {
-                            String uuid = uuidForInt(maxId);
-                            if (uuid != null) {
-                                markReadOnServer(chatUuid, uuid, cb);
-                            } else {
-                                FileLog.e("mark_read_seq failed: " + msg);
-                                ok(cb, new TLGen_messages_AffectedHistory());
-                            }
-                        }
-                    });
-                } catch (Exception e) {
-                    ok(cb, new TLGen_messages_AffectedHistory());
-                }
+                scheduleMarkRead(chatUuid, maxId, cb);
             }
             @Override public void onError() {
                 ok(cb, new TLGen_messages_AffectedHistory());
@@ -18091,7 +18249,7 @@ public final class FlashBridge {
             };
             FileLog.d("FlashBridge send start account=" + sendAccount
                     + " kind=" + kind);
-            // Watchdog only LOGS. It used to answer
+            // Watchdog never answers an error. It used to answer
             // FLASH_SEND_TIMEOUT at 90 s, but reply-resolve
             // (30 s) + send ladder + legacy-shape retry could
             // legitimately exceed that, and the original marks
@@ -18102,21 +18260,52 @@ public final class FlashBridge {
             // Transient failures park inside the client RPC
             // layer until they land; only a deterministic server
             // refusal answers the callback with an error.
+            // But log-only was its own latch: if the ack callback
+            // was ever LOST (wedged pool thread, dedup entry,
+            // dropped delivery), this FIFO head blocked every
+            // later send in the chat and every unsent-queue flush
+            // coalesced onto the dead in-flight key instead of
+            // re-driving it -- clock forever, no self-heal. The
+            // watchdog now RE-DRIVES the same logical send with
+            // the same client_msg_id every 60 s until the ack
+            // lands: server dedup makes a parallel attempt safe
+            // (same row, no duplicate), and the delivered guard
+            // below drops whichever ack arrives second.
+            RequestDelegate[] wrappedHolder = new RequestDelegate[1];
+            // Cap re-drives: during a genuine outage the original
+            // parked chain is alive and retrying, and unbounded
+            // re-drives would accumulate parallel parked chains
+            // per bubble against the recovering server. Three
+            // re-drives heal a lost callback; after that the
+            // parked chains themselves are the retry.
+            java.util.concurrent.atomic.AtomicInteger redrives =
+                    new java.util.concurrent.atomic.AtomicInteger();
             Runnable[] watchdog = new Runnable[1];
             watchdog[0] = () -> {
                 if (!delivered.get()) {
+                    boolean redrive = redrives.incrementAndGet() <= 3;
                     FileLog.e("FlashBridge send still pending"
+                            + (redrive
+                                    ? ", re-driving same client_msg_id"
+                                    : " (re-drive cap reached)")
                             + " account=" + sendAccount
                             + " kind=" + kind + " afterMs="
                             + (System.currentTimeMillis()
                             - sendStartedAt));
+                    if (redrive && wrappedHolder[0] != null) {
+                        sendToChatInner(chatUuid, peer, text, kind,
+                                media, replyTo, entities, silent,
+                                scheduleDate, groupedId, randomId,
+                                effect, clientMsgId,
+                                wrappedHolder[0]);
+                    }
                     FlashGuard.delayed(
                             "send-queue-watchdog-" + chatUuid,
                             60_000, watchdog[0]);
                 }
             };
             FlashGuard.delayed("send-queue-watchdog-" + chatUuid,
-                    90_000, watchdog[0]);
+                    60_000, watchdog[0]);
             RequestDelegate wrapped = (res, error) -> {
                 if (!delivered.compareAndSet(false, true)) {
                     FileLog.e("FlashBridge send late callback dropped"
@@ -18157,6 +18346,7 @@ public final class FlashBridge {
                     release.run();
                 }
             };
+            wrappedHolder[0] = wrapped;
             sendToChatInner(chatUuid, peer, text, kind, media, replyTo,
                     entities, silent, scheduleDate, groupedId, randomId,
                     effect, clientMsgId, wrapped);

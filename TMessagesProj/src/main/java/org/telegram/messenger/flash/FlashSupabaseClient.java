@@ -228,9 +228,22 @@ public final class FlashSupabaseClient {
                     new java.util.concurrent.ArrayBlockingQueue<>(128));
     // In-flight identical GETs (same URL+auth) coalesce: several
     // original surfaces ask for the same rows at once on screen
-    // entry; one round trip now answers all of them.
+    // entry; one round trip now answers all of them. Entries carry
+    // their start time: an entry whose first request wedged (pool
+    // thread stuck in DNS, lost callback) used to absorb every
+    // later identical read forever -- each waiter deadline-errored
+    // at 30 s, retried, and coalesced onto the same dead entry,
+    // so e.g. a reply-resolve select wedged the per-chat send FIFO
+    // head on the clock permanently. Entries older than 35 s are
+    // replaced by a fresh request; the stale entry's late answer
+    // drains only its own waiters (identity-checked below).
+    private static final class DedupEntry {
+        final java.util.List<Callback<JSONArray>> waiters =
+                new java.util.ArrayList<>();
+        final long startedAtMs = System.currentTimeMillis();
+    }
     private final java.util.concurrent.ConcurrentHashMap<String,
-            java.util.List<Callback<JSONArray>>> inFlightGets =
+            DedupEntry> inFlightGets =
             new java.util.concurrent.ConcurrentHashMap<>();
     // Delayed idempotent-RPC retries (send path) run off the network
     // pool so a 1 s/3 s backoff never occupies a request thread.
@@ -249,6 +262,20 @@ public final class FlashSupabaseClient {
     // behind bulk profile/story/gift reads on the general pool.
     private final java.util.concurrent.ThreadPoolExecutor sendPool =
             new java.util.concurrent.ThreadPoolExecutor(4, 4, 0L,
+                    java.util.concurrent.TimeUnit.MILLISECONDS,
+                    new java.util.concurrent.PriorityBlockingQueue<>());
+    // Dedicated lane for the parked send class ONLY
+    // (send_message / create_direct_chat / bot_open_chat /
+    // flash_secret_send). Priority ordering cannot preempt a
+    // RUNNING task: while both users chatted, get_dialogs_full +
+    // history + mark_read_seq + fetch-newer selects (all priority
+    // 2-3, 8-25 s read timeouts against a slow server, each with
+    // retries re-entering the lane) could occupy all 4 sendPool
+    // threads back-to-back, so the actual send_message sat queued
+    // behind reads on the clock although it outranked them. Sends
+    // now have threads reads can never take.
+    private final java.util.concurrent.ThreadPoolExecutor parkedSendPool =
+            new java.util.concurrent.ThreadPoolExecutor(2, 2, 0L,
                     java.util.concurrent.TimeUnit.MILLISECONDS,
                     new java.util.concurrent.PriorityBlockingQueue<>());
     private final ExecutorService refreshPool =
@@ -451,6 +478,13 @@ public final class FlashSupabaseClient {
     // the very rate limit that is failing them). A user-initiated
     // idempotent send may still force one refresh attempt.
     private volatile long refreshBackoffUntilMs;
+    // Refreshes currently inside refreshOnce (holder + queued).
+    // A send whose access token is still valid must never park
+    // its pool thread on the refresh monitor behind a slow/wedged
+    // rotation (DNS hang, process-lock wait): it sends with the
+    // valid token and the 401 path refreshes+retries if needed.
+    private final java.util.concurrent.atomic.AtomicInteger
+            refreshActive = new java.util.concurrent.atomic.AtomicInteger();
     // Last refresh token the server definitively rejected and when.
     // The session is KEPT (see refreshOnce): already_used/invalid_grant
     // is what a rotation race or a process death between server-side
@@ -1200,23 +1234,28 @@ public final class FlashSupabaseClient {
                         + "|" + (body == null ? "" : body.toString())
                 : null;
         if (dedupKey != null) {
+            final DedupEntry dedupEntry;
             synchronized (inFlightGets) {
-                java.util.List<Callback<JSONArray>> waiters =
-                        inFlightGets.get(dedupKey);
-                if (waiters != null) {
-                    waiters.add(callback);
+                DedupEntry existing = inFlightGets.get(dedupKey);
+                if (existing != null
+                        && System.currentTimeMillis()
+                                - existing.startedAtMs < 35_000) {
+                    existing.waiters.add(callback);
                     return;
                 }
-                java.util.List<Callback<JSONArray>> first =
-                        new java.util.ArrayList<>();
-                first.add(callback);
-                inFlightGets.put(dedupKey, first);
+                // No entry, or a wedged entry past every caller
+                // deadline: start fresh instead of coalescing
+                // onto a request that will never answer.
+                dedupEntry = new DedupEntry();
+                dedupEntry.waiters.add(callback);
+                inFlightGets.put(dedupKey, dedupEntry);
             }
             final Callback<JSONArray> original = callback;
             callback = new Callback<JSONArray>() {
                 @Override public void onSuccess(JSONArray rows) {
                     for (Callback<JSONArray> waiter
-                            : drainDedup(dedupKey, original)) {
+                            : drainDedup(dedupKey, dedupEntry,
+                                    original)) {
                         // Deep copy per waiter: some callers mutate
                         // row JSON (media kind heals etc.).
                         JSONArray copy = rows;
@@ -1228,7 +1267,8 @@ public final class FlashSupabaseClient {
                 }
                 @Override public void onError(int code, String msg) {
                     for (Callback<JSONArray> waiter
-                            : drainDedup(dedupKey, original)) {
+                            : drainDedup(dedupKey, dedupEntry,
+                                    original)) {
                         safeError(waiter, code, msg);
                     }
                 }
@@ -1294,14 +1334,22 @@ public final class FlashSupabaseClient {
                             || "flash_history_page".equals(label)
                             || "flash_thread_history".equals(label)
                             || "flash_saved_history".equals(label);
-                    if (stillValid && readRpc) {
-                        // Paint first: a still-valid token serves
-                        // this read now; renewal runs in parallel
-                        // instead of serialising cold start behind
-                        // a refresh round trip (slow Connecting /
-                        // skeleton on reopen, 2026-12-24). A 401
-                        // still refreshes and retries once below.
-                        ensureFreshSession();
+                    if (stillValid && (readRpc
+                            || refreshActive.get() > 0)) {
+                        // Paint/send first: a still-valid token
+                        // serves this request now; renewal runs in
+                        // parallel instead of serialising behind a
+                        // refresh round trip (slow Connecting /
+                        // skeleton on reopen, 2026-12-24). For sends
+                        // this also means a slow/wedged rotation
+                        // already in flight can never park the
+                        // parked-send pool thread on the refresh
+                        // monitor while the bubble sits on the
+                        // clock. A 401 still refreshes and retries
+                        // once below.
+                        if (refreshActive.get() == 0) {
+                            ensureFreshSession();
+                        }
                     } else {
                     refreshOnce(accessToken, !stillValid);
                     if (accessToken == null && refreshToken == null) {
@@ -1438,7 +1486,13 @@ public final class FlashSupabaseClient {
             }
         };
         try {
-            if (label != null && priorityOf(label) <= 3) {
+            if ("send_message".equals(label)
+                    || "create_direct_chat".equals(label)
+                    || "bot_open_chat".equals(label)
+                    || "flash_secret_send".equals(label)) {
+                parkedSendPool.execute(
+                        new Prioritized(priorityOf(label), task));
+            } else if (label != null && priorityOf(label) <= 3) {
                 sendPool.execute(new Prioritized(priorityOf(label), task));
             } else {
                 pool.execute(task);
@@ -1540,13 +1594,19 @@ public final class FlashSupabaseClient {
     }
 
     private java.util.List<Callback<JSONArray>> drainDedup(
-            String key, Callback<JSONArray> fallback) {
+            String key, DedupEntry entry,
+            Callback<JSONArray> fallback) {
         java.util.List<Callback<JSONArray>> waiters;
         synchronized (inFlightGets) {
-            waiters = inFlightGets.remove(key);
+            // Identity check: a wedged entry replaced after 35 s
+            // must not remove (and steal the waiters of) its
+            // replacement when it finally answers.
+            if (inFlightGets.get(key) == entry) {
+                inFlightGets.remove(key);
+            }
+            waiters = new java.util.ArrayList<>(entry.waiters);
         }
-        if (waiters == null || waiters.isEmpty()) {
-            waiters = new java.util.ArrayList<>();
+        if (waiters.isEmpty()) {
             waiters.add(fallback);
         }
         return waiters;
@@ -1638,7 +1698,17 @@ public final class FlashSupabaseClient {
      * permission removal are the only ways a session ends. A network
      * or 5xx failure keeps the session untouched for the next attempt.
      */
-    private synchronized boolean refreshOnce(String staleAccessToken,
+    private boolean refreshOnce(String staleAccessToken,
+                                boolean force) {
+        refreshActive.incrementAndGet();
+        try {
+            return refreshOnceSync(staleAccessToken, force);
+        } finally {
+            refreshActive.decrementAndGet();
+        }
+    }
+
+    private synchronized boolean refreshOnceSync(String staleAccessToken,
                                              boolean force) {
         // Cross-process single-flight: only one process rotates the
         // refresh token at a time; the others adopt the committed
@@ -1732,6 +1802,12 @@ public final class FlashSupabaseClient {
             saveSession(json.getString("access_token"), json.getString("refresh_token"),
                     json.getJSONObject("user").getString("id"));
             refreshBackoffUntilMs = 0;
+            // Auth plane answered: connection evidence like any
+            // other HTTP success (previously a successful renewal
+            // cleared nothing, so a stale failure stamp kept
+            // painting Connecting after recovery).
+            FlashConnection.onHttpReached(account);
+            breakerSuccess();
             return true;
         } catch (HttpError e) {
             String msg = e.getMessage() == null ? "" : e.getMessage();

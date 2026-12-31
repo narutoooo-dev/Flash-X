@@ -17,6 +17,7 @@ import android.util.SparseIntArray;
 
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
+import org.telegram.messenger.flash.FlashFiles;
 import org.telegram.tgnet.TLMethod;
 import org.telegram.tlgen.*;
 
@@ -88,6 +89,51 @@ public class FileUploadOperation {
     private SparseArray<UploadCachedResult> cachedResults = new SparseArray<>();
     private boolean[] recalculatedEstimatedSize = {false, false};
     protected long lastProgressUpdateTime;
+    // Flash X: progress high-water per file path, kept across
+    // operation restarts (send retry, network flap, pending-message
+    // self-heal after process death). A fresh operation used to
+    // report from 0 again, so the bubble visibly restarted its
+    // size/progress on every retry although parts already acked
+    // were still held. Cleared on finish/cancel; a failure keeps
+    // it so the retry continues monotonically. Entries expire so
+    // re-sending the same file much later starts fresh.
+    private static final java.util.concurrent.ConcurrentHashMap<String, long[]>
+            PROGRESS_HIGH_WATER =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long PROGRESS_HIGH_WATER_TTL_MS =
+            60 * 60 * 1000L;
+
+    private void reportProgress(long size) {
+        long reportedUploaded = uploadedBytesCount;
+        long reportedTotal = size;
+        if (uploadingFilePath != null && size > 0) {
+            long now = System.currentTimeMillis();
+            long[] high = PROGRESS_HIGH_WATER.get(uploadingFilePath);
+            if (high != null && now - high[2]
+                    <= PROGRESS_HIGH_WATER_TTL_MS && high[1] > 0) {
+                // Fraction never goes backwards, even when a
+                // converting video's estimated total is revised.
+                long preserved = (long) ((double) high[0] / high[1] * size);
+                reportedUploaded = Math.max(reportedUploaded, preserved);
+                if (estimatedSize != 0) {
+                    // While converting, the total is an estimate:
+                    // never let it shrink under the user.
+                    reportedTotal = Math.max(reportedTotal, high[1]);
+                }
+            }
+            reportedUploaded = Math.min(reportedUploaded, reportedTotal);
+            PROGRESS_HIGH_WATER.put(uploadingFilePath, new long[]{
+                    reportedUploaded, reportedTotal, now});
+        }
+        delegate.didChangedUploadProgress(this, reportedUploaded,
+                reportedTotal);
+    }
+
+    private void clearProgressHighWater() {
+        if (uploadingFilePath != null) {
+            PROGRESS_HIGH_WATER.remove(uploadingFilePath);
+        }
+    }
 
     public volatile boolean caughtPremiumFloodWait;
     // The speed-limit toast skips its hourly throttle once per large file (FileLoader.PREMIUM_FLOOD_WAIT_FORCE_SIZE).
@@ -202,6 +248,7 @@ public class FileUploadOperation {
             }
         });
         AutoDeleteMediaTask.unlockFile(uploadingFilePath);
+        clearProgressHighWater();
         delegate.didFailedUploadingFile(this);
         cleanup();
     }
@@ -213,6 +260,7 @@ public class FileUploadOperation {
         preferences.edit().remove(fileKey + "_time").
                 remove(fileKey + "_size").
                 remove(fileKey + "_uploaded").
+                remove(fileKey + "_chunk").
                 remove(fileKey + "_id").
                 remove(fileKey + "_iv").
                 remove(fileKey + "_key").
@@ -265,6 +313,7 @@ public class FileUploadOperation {
         editor.putInt(fileKey + "_time", uploadStartTime);
         editor.putLong(fileKey + "_size", totalFileSize);
         editor.putLong(fileKey + "_id", currentFileId);
+        editor.putInt(fileKey + "_chunk", uploadChunkSize);
         editor.remove(fileKey + "_uploaded");
         if (isEncrypted) {
             editor.putString(fileKey + "_iv", Utilities.bytesToHex(iv));
@@ -388,6 +437,60 @@ public class FileUploadOperation {
                             date = 0;
                         }
                         if (date != 0) {
+                            // Flash X resume validation. The saved
+                            // offset survives process death in
+                            // preferences, but the acked parts live
+                            // in RAM (FlashFiles): resuming past
+                            // parts no longer held skipped them
+                            // forever and every pending-video retry
+                            // failed at assemble (red bubble). Also
+                            // adopt the chunk size the saved parts
+                            // were cut with (a slow-network flap
+                            // otherwise re-cuts the tail at a
+                            // different size under the same file_id
+                            // and corrupts the assembly), and reject
+                            // misaligned offsets saved by the old
+                            // partNum+bytes offset bug. Any doubt:
+                            // restart parts from 0 under the SAME
+                            // file_id -- re-sent parts overwrite
+                            // their slots (dedupe), the local file
+                            // is intact, and the send self-heals.
+                            if (uploadedSize > 0) {
+                                int savedChunk = preferences.getInt(
+                                        fileKey + "_chunk", 0);
+                                if (savedChunk > 0
+                                        && savedChunk != uploadChunkSize) {
+                                    uploadChunkSize = savedChunk;
+                                    calcTotalPartsCount();
+                                    readBuffer = new byte[uploadChunkSize];
+                                }
+                                boolean resumeValid =
+                                        uploadedSize < totalFileSize
+                                        && uploadedSize % uploadChunkSize == 0
+                                        && FlashFiles.hasContiguousParts(
+                                                currentAccount, currentFileId,
+                                                (int) (uploadedSize
+                                                        / uploadChunkSize));
+                                if (!resumeValid) {
+                                    FileLog.d("debug_uploading: resume "
+                                            + "invalid uploaded="
+                                            + uploadedSize + " chunk="
+                                            + uploadChunkSize
+                                            + ", restarting parts");
+                                    uploadedSize = 0;
+                                    preferences.edit()
+                                            .remove(fileKey + "_uploaded")
+                                            .commit();
+                                    if (isEncrypted && iv != null) {
+                                        ivChange = new byte[32];
+                                        System.arraycopy(iv, 0, ivChange,
+                                                0, 32);
+                                    }
+                                    try {
+                                        stream.seek(0);
+                                    } catch (Exception ignored) {}
+                                }
+                            }
                             if (uploadedSize > 0) {
                                 readBytesCount = uploadedSize;
                                 currentPartNum = (int) (uploadedSize / uploadChunkSize);
@@ -562,7 +665,17 @@ public class FileUploadOperation {
         currentPartNum++;
         currentUploadRequetsCount++;
         final int requestNumFinal = requestNum++;
-        final long currentRequestBytesOffset = currentRequestPartNum + currentRequestBytes;
+        // End offset of this part in the file. This was
+        // partNum + bytes, which saved a resume offset near the
+        // start of the file no matter how far the upload had got:
+        // every resume re-uploaded almost everything (progress
+        // looping) and, with parts held only in RAM, could skip
+        // parts that were never re-sent. readBytesCount already
+        // includes this part except for the deferred first part,
+        // which always starts at 0.
+        final long currentRequestBytesOffset =
+                currentRequestPartNum == 0 ? currentRequestBytes
+                        : readBytesCount;
         final int requestSize = finalRequest.getObjectSize() + 4;
         final int currentOperationGuid = operationGuid;
 
@@ -623,10 +736,11 @@ public class FileUploadOperation {
                 } else {
                     size = totalFileSize;
                 }
-                delegate.didChangedUploadProgress(FileUploadOperation.this, uploadedBytesCount, size);
+                reportProgress(size);
                 currentUploadRequetsCount--;
                 if (isLastPart && currentUploadRequetsCount == 0 && state == 1) {
                     state = 3;
+                    clearProgressHighWater();
                     if (key == null) {
                         TLGen_InputFile result;
                         if (isBigFile) {
@@ -686,6 +800,7 @@ public class FileUploadOperation {
                             if (isBigFile && offsetToSave % (1024 * 1024) == 0 || !isBigFile && saveInfoTimes == 0) {
                                 SharedPreferences.Editor editor = preferences.edit();
                                 editor.putLong(fileKey + "_uploaded", offsetToSave);
+                                editor.putInt(fileKey + "_chunk", uploadChunkSize);
                                 if (isEncrypted) {
                                     editor.putString(fileKey + "_ivc", Utilities.bytesToHex(ivToSave));
                                 }

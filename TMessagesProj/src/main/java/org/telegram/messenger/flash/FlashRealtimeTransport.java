@@ -90,6 +90,16 @@ public final class FlashRealtimeTransport {
     private int ref;
     private int backoffMs = 300;
     private volatile boolean connecting;
+    private volatile long connectingSinceMs;
+    // Socket generation: every connect/force-reconnect bumps it and
+    // listeners capture theirs. A stale socket's late onDisconnected
+    // used to clear acked chats, paint Connecting and schedule a
+    // SECOND socket beside the healthy replacement; the orphan kept
+    // delivering duplicate postgres_changes (dialogs reload storms
+    // while chatting) and its close could kill the live socket's
+    // state. Stale-generation events are now ignored outright.
+    private volatile int socketGeneration;
+    private volatile long lastActivityStampMs;
     private volatile java.util.concurrent.ScheduledFuture<?> reconnectFuture;
 
     private FlashRealtimeTransport(FlashSupabaseClient client, Listener listener) {
@@ -106,7 +116,25 @@ public final class FlashRealtimeTransport {
             // Reconnect NOW unless a connect is already in flight or
             // the socket is open.
             FlashRealtimeTransport t = instance;
-            if (!t.connecting && (t.socket == null || !t.socket.isOpen())) {
+            // Dead-but-open socket (half-open TCP after a network
+            // switch): isOpen() stays true, no frame arrives, and
+            // the old start() returned here forever -- presence
+            // heartbeat (HTTP) kept the user "online" while live
+            // delivery was dead. Force a fresh socket instead of
+            // waiting for the 75 s heartbeat watchdog tick.
+            if (t.socket != null && t.socket.isOpen()
+                    && t.everConnected && t.lastFrameAtMs > 0
+                    && System.currentTimeMillis() - t.lastFrameAtMs
+                            > 75_000) {
+                t.backoffMs = 300;
+                t.forceReconnect("start: socket open, no frame 75s");
+                return;
+            }
+            boolean connectingStuck = t.connecting
+                    && System.currentTimeMillis()
+                            - t.connectingSinceMs > 15_000;
+            if ((!t.connecting || connectingStuck)
+                    && (t.socket == null || !t.socket.isOpen())) {
                 java.util.concurrent.ScheduledFuture<?> pending =
                         t.reconnectFuture;
                 if (pending != null) pending.cancel(false);
@@ -134,8 +162,14 @@ public final class FlashRealtimeTransport {
         if (instance == null) return;
         instances[slot] = null;
         instance.running = false;
+        // Invalidate the socket generation so its late callbacks
+        // cannot paint a replacement instance (same account slot,
+        // fresh login) disconnected.
+        instance.socketGeneration++;
+        WebSocket stale = instance.socket;
+        instance.socket = null;
         try {
-            if (instance.socket != null) instance.socket.disconnect();
+            if (stale != null) stale.disconnect();
         } catch (Exception ignored) {}
         instance.scheduler.shutdownNow();
         FlashConnection.onRealtimeClosed(slot);
@@ -200,9 +234,29 @@ public final class FlashRealtimeTransport {
         }
     }
 
+    /** True while this instance is still the account's transport. */
+    private boolean isCurrentInstance() {
+        return running && instances[client.account] == this;
+    }
+
     private void connect() {
-        if (!running || connecting) return;
-        connecting = true;
+        final int generation;
+        synchronized (this) {
+            if (!running) return;
+            // A connect thread wedged in DNS/handshake past every
+            // timeout latched `connecting` forever: start() and
+            // scheduleReconnect both no-oped and realtime never
+            // came back for the process. After 15 s a fresh
+            // attempt takes over; the wedged thread's generation
+            // is stale, so its socket/events are discarded.
+            if (connecting && System.currentTimeMillis()
+                    - connectingSinceMs < 15_000) {
+                return;
+            }
+            connecting = true;
+            connectingSinceMs = System.currentTimeMillis();
+            generation = ++socketGeneration;
+        }
         new Thread(() -> {
             try {
                 String url = FlashServerConfig.SUPABASE_URL
@@ -216,6 +270,12 @@ public final class FlashRealtimeTransport {
                 ws.addListener(new WebSocketAdapter() {
                     @Override public void onConnected(WebSocket websocket,
                             Map<String, List<String>> headers) {
+                        if (generation != socketGeneration
+                                || !isCurrentInstance()) {
+                            try { websocket.disconnect(); }
+                            catch (Exception ignored) {}
+                            return;
+                        }
                         // WebSocket thread: an uncaught throw here kills
                         // the process right after reopen/reconnect.
                         try {
@@ -239,6 +299,10 @@ public final class FlashRealtimeTransport {
                     }
 
                     @Override public void onTextMessage(WebSocket websocket, String text) {
+                        if (generation != socketGeneration
+                                || !isCurrentInstance()) {
+                            return; // orphan socket: never deliver twice
+                        }
                         FlashSupabaseClient.withAccount(client.account,
                                 () -> handleFrame(text));
                     }
@@ -246,6 +310,10 @@ public final class FlashRealtimeTransport {
                     @Override public void onDisconnected(WebSocket websocket,
                             WebSocketFrame serverCloseFrame,
                             WebSocketFrame clientCloseFrame, boolean closedByServer) {
+                        if (generation != socketGeneration
+                                || !isCurrentInstance()) {
+                            return; // stale socket must not kill the live one
+                        }
                         ackedChats.clear();
                         joinRefChat.clear();
                         FlashConnection.onRealtimeClosed(client.account);
@@ -257,14 +325,28 @@ public final class FlashRealtimeTransport {
                         FileLog.e(cause);
                     }
                 });
-                socket = ws;
+                synchronized (FlashRealtimeTransport.this) {
+                    if (generation != socketGeneration || !running) {
+                        // Superseded while building the socket:
+                        // never publish or connect the stale one.
+                        return;
+                    }
+                    socket = ws;
+                }
                 ws.connect();
             } catch (Exception e) {
-                FileLog.e(e);
-                FlashConnection.onRealtimeClosed(client.account);
-                scheduleReconnect();
+                if (generation == socketGeneration
+                        && isCurrentInstance()) {
+                    FileLog.e(e);
+                    FlashConnection.onRealtimeClosed(client.account);
+                    scheduleReconnect();
+                }
             } finally {
-                connecting = false;
+                synchronized (FlashRealtimeTransport.this) {
+                    if (generation == socketGeneration) {
+                        connecting = false;
+                    }
+                }
             }
         }, "flash-realtime").start();
     }
@@ -344,22 +426,47 @@ public final class FlashRealtimeTransport {
         }
     }
 
+    /**
+     * Guaranteed reconnect, whatever state the old socket claims.
+     * The old path disconnected and then scheduled only if
+     * isOpen() was already false, trusting onDisconnected to
+     * schedule otherwise. On a half-open connection the close
+     * handshake never completes: isOpen() stayed true,
+     * onDisconnected never fired, start() saw an "open" socket
+     * and returned -- realtime dead for the process while the
+     * HTTP presence heartbeat kept the user online. Now the old
+     * generation is invalidated, the reference dropped, and the
+     * reconnect is scheduled unconditionally; the stale socket's
+     * late callbacks are ignored by generation.
+     */
+    private void forceReconnect(String what) {
+        FileLog.e("FlashRealtime force reconnect: " + what);
+        WebSocket stale;
+        synchronized (this) {
+            socketGeneration++;
+            stale = socket;
+            socket = null;
+            connecting = false;
+        }
+        ackedChats.clear();
+        joinRefChat.clear();
+        FlashConnection.onRealtimeClosed(client.account);
+        try {
+            if (stale != null) stale.disconnect();
+        } catch (Exception ignored) {}
+        java.util.concurrent.ScheduledFuture<?> pending =
+                reconnectFuture;
+        if (pending != null) pending.cancel(false);
+        reconnectScheduled.set(false);
+        scheduleReconnect();
+    }
+
     /** A rejected join / channel error must reconnect, not sit silent:
      *  previously phx_reply errors were ignored, so one failed join
      *  (expired token, table not published) killed all live delivery
      *  for the session with the socket still "open". */
     private void reconnectAfterChannelError(String what) {
-        FileLog.e("FlashRealtime channel error: " + what);
-        FlashConnection.onRealtimeClosed(client.account);
-        try {
-            WebSocket ws = socket;
-            if (ws != null) ws.disconnect();
-        } catch (Exception ignored) {}
-        // onDisconnected schedules the reconnect; if the socket was
-        // already closed, schedule directly.
-        if (socket == null || !socket.isOpen()) {
-            scheduleReconnect();
-        }
+        forceReconnect("channel error: " + what);
     }
 
     private void sendJoinInbox() {
@@ -443,6 +550,17 @@ public final class FlashRealtimeTransport {
             if ("phx_error".equals(event) || "phx_close".equals(event)) {
                 reconnectAfterChannelError(topic + " " + event);
                 return;
+            }
+            if ("postgres_changes".equals(event)
+                    || "broadcast".equals(event)) {
+                // Live delivery is connection evidence (throttled):
+                // peer messages landing while background HTTP reads
+                // time out must not paint Connecting over the chat.
+                long nowMs = System.currentTimeMillis();
+                if (nowMs - lastActivityStampMs > 10_000) {
+                    lastActivityStampMs = nowMs;
+                    FlashConnection.onRealtimeActivity(client.account);
+                }
             }
             if ("postgres_changes".equals(event)) {
                 JSONObject data = payload.optJSONObject("data");
