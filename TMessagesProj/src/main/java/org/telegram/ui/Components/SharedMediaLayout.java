@@ -3621,7 +3621,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                                 break;
                             }
                         }
-                        if (period == null) {
+                        if (period == null && !periods.isEmpty()) {
                             period = periods.get(periods.size() - 1);
                         }
                     }

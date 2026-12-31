@@ -1520,20 +1520,34 @@ public final class FlashLedger {
         if (needMe(cb)) return;
         peerChat(req.peer, chatId -> {
             String kind = filterKind(req.filter);
+            // Full rows: CalendarActivity reads res.messages[i] as the
+            // representative message of res.periods[i]. Returning
+            // periods with an empty messages list crashed it with
+            // IndexOutOfBounds (2027-01-01, topic media calendar).
             String query = "chat_id=eq." + chatId
-                    + "&deleted_at=is.null&select=seq,created_at"
+                    + "&deleted_at=is.null&select=*"
                     + "&order=created_at.asc&limit=5000";
             if (kind != null) query += "&kind=eq." + kind;
+            if (req.offset_id > 0) {
+                // Paging backwards from the last message id the
+                // calendar already has; without this the same page
+                // returned forever.
+                query += "&seq=lt." + req.offset_id;
+            }
             select("messages", query, rows -> {
                 TLGen_messages_SearchResultsCalendar res =
                         new TLGen_messages_SearchResultsCalendar();
                 LinkedHashMap<String, TLGen_SearchResultsCalendarPeriod>
                         byDay = new LinkedHashMap<>();
+                LinkedHashMap<String, JSONObject> firstRowByDay =
+                        new LinkedHashMap<>();
+                ArrayList<String> userIds = new ArrayList<>();
                 for (int i = 0; i < rows.length(); i++) {
                     JSONObject row = rows.optJSONObject(i);
                     if (row == null) continue;
                     long epoch = FlashBridge.epochSeconds(
                             row.optString("created_at", null));
+                    if (epoch <= 0) continue;
                     String day = java.time.Instant.ofEpochSecond(epoch)
                             .atZone(java.time.ZoneId.systemDefault())
                             .toLocalDate().toString();
@@ -1546,6 +1560,7 @@ public final class FlashLedger {
                         period.min_msg_id = seq;
                         period.max_msg_id = seq;
                         byDay.put(day, period);
+                        firstRowByDay.put(day, row);
                     }
                     period.min_msg_id = Math.min(period.min_msg_id, seq);
                     period.max_msg_id = Math.max(period.max_msg_id, seq);
@@ -1555,9 +1570,33 @@ public final class FlashLedger {
                         res.min_date = (int) epoch;
                         res.min_msg_id = seq;
                     }
+                    String sender = clean(row.optString("sender_id", null));
+                    if (sender != null && !userIds.contains(sender)) {
+                        userIds.add(sender);
+                    }
                 }
-                res.periods.addAll(byDay.values());
-                FlashBridge.ok(cb, res);
+                // Periods and representative messages stay parallel
+                // and in the same order, always.
+                for (java.util.Map.Entry<String,
+                        TLGen_SearchResultsCalendarPeriod> e
+                        : byDay.entrySet()) {
+                    JSONObject row = firstRowByDay.get(e.getKey());
+                    TLRPC.Message message = row == null ? null
+                            : FlashBridge.toMessage(row,
+                                    peerOf(chatId, "group"));
+                    if (message == null) continue;
+                    res.periods.add(e.getValue());
+                    res.messages.add(message);
+                }
+                ArrayList<String> chatIds = new ArrayList<>();
+                chatIds.add(chatId);
+                FlashBridge.loadChats(chatIds, chats -> {
+                    res.chats.addAll(chats);
+                    FlashBridge.loadProfiles(userIds, users -> {
+                        res.users.addAll(users);
+                        FlashBridge.ok(cb, res);
+                    });
+                });
             }, cb);
         }, cb);
     }

@@ -602,8 +602,16 @@ public class CalendarActivity extends BaseFragment implements NotificationCenter
             if (error == null) {
                 TLGen_messages_SearchResultsCalendar res = (TLGen_messages_SearchResultsCalendar) response;
 
-                for (int i = 0; i < res.periods.size(); i++) {
+                // Periods and messages are parallel lists; a short
+                // or empty messages list must never crash the
+                // calendar (IndexOutOfBounds, 2027-01-01).
+                int periodCount = Math.min(res.periods.size(),
+                        res.messages.size());
+                for (int i = 0; i < periodCount; i++) {
                     TLGen_SearchResultsCalendarPeriod period = res.periods.get(i);
+                    if (period == null || res.messages.get(i) == null) {
+                        continue;
+                    }
                     calendar.setTimeInMillis(period.date * 1000L);
                     int month = calendar.get(Calendar.YEAR) * 100 + calendar.get(Calendar.MONTH);
                     SparseArray<PeriodDay> messagesByDays = messagesByYearMounth.get(month);
@@ -629,7 +637,7 @@ public class CalendarActivity extends BaseFragment implements NotificationCenter
                 int maxDate = (int) (System.currentTimeMillis() / 1000L);
                 minDate = res.min_date;
 
-                for (int date = res.min_date; true; date += 86400) {
+                for (int date = res.min_date; res.min_date > 0; date += 86400) {
                     calendar.setTimeInMillis(date * 1000L);
                     calendar.set(Calendar.HOUR_OF_DAY, 0);
                     calendar.set(Calendar.MINUTE, 0);
