@@ -10755,8 +10755,44 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
 
+    /** Flash fdd8: the opaque-background fix alone left the
+     *  profile overlapping the chat when the custom transition
+     *  was cancelled or its end callback raced: listView alpha /
+     *  translationX and avatarAnimationProgress are driven by
+     *  setAvatarAnimationProgress(progress) and nothing snapped
+     *  them to the final state, so a translucent, offset profile
+     *  list stayed over the previous screen. Snap exactly the
+     *  state a completed open animation leaves. */
+    private void flashSnapProfileVisible() {
+        if (fragmentView == null) {
+            return;
+        }
+        fragmentView.setAlpha(1f);
+        fragmentView.setVisibility(View.VISIBLE);
+        fragmentView.setBackgroundColor(
+                getThemedColor(Theme.key_windowBackgroundGray));
+        if (playProfileAnimation != 0 || openAnimationInProgress) {
+            setAvatarAnimationProgress(1f);
+            if (playProfileAnimation == 1) {
+                currentExpandAnimatorValue = 0f;
+            }
+        }
+        if (listView != null) {
+            listView.setAlpha(1f);
+            listView.setTranslationX(0f);
+        }
+        if (simpleActionBar != null) {
+            simpleActionBar.setAlpha(1f);
+        }
+        fragmentView.invalidate();
+    }
+
     @Override
     public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationEnd(isOpen, backward);
+        if (isOpen && !backward) {
+            flashSnapProfileVisible();
+        }
         if (isOpen && simpleActionBar != null) {
             simpleActionBar.setAlpha(1f);
         }
@@ -16464,6 +16500,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         super.onBecomeFullyVisible();
         writeButtonSetBackground();
         fullyVisible = true;
+        // drawScreenBackground keys opacity off fullyVisible,
+        // but nothing invalidated or snapped the transition
+        // state here, so the last translucent frame could stay.
+        flashSnapProfileVisible();
         createBirthdayEffect();
         // a main tab that appears without a transition (animations off, or a tab switch done in one frame)
         // never gets onTransitionAnimationEnd, so the header is left without its pull-down padding

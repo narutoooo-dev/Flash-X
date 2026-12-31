@@ -7862,6 +7862,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 finish();
             }
         } else if (id == NotificationCenter.didUpdateConnectionState) {
+            // Header overlay belongs to the selected account: a
+            // background account's state change must not repaint it
+            // (or poison currentConnectionState for the selected one).
+            if (account != currentAccount) {
+                return;
+            }
             int state = ConnectionsManager.getInstance(account).getConnectionState();
             if (currentConnectionState != state) {
                 if (BuildVars.LOGS_ENABLED) {
@@ -9961,6 +9967,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 }
+
 
 
 

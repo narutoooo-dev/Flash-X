@@ -23270,15 +23270,20 @@ public class ChatActivity extends BaseFragment implements
                 loadingForward = false;
                 getMessagesController().clearHistoryFreshness(
                         dialog_id, chatMode, threadMessageId);
-                if (!messages.isEmpty()) {
+                if (messages.size() > 1) {
                     showProgressView(false);
                 } else {
-                    // Empty chat + failed page: an earlier empty
-                    // answer may have set endReached, which would
-                    // suppress the retry below forever and leave
-                    // the skeleton/spinner as the whole history
-                    // (2026-12-30 video). A dialog with a top
-                    // message has history; keep retrying it.
+                    // Empty or lone-message chat + failed page:
+                    // an earlier empty/truncated answer may have
+                    // set endReached, which would suppress the
+                    // retry below forever and leave the skeleton
+                    // or the single top message as the whole
+                    // history (2026-12-30 / 2026-12-31 videos).
+                    // A dialog with a top message has history;
+                    // keep retrying it.
+                    if (!messages.isEmpty()) {
+                        showProgressView(false);
+                    }
                     endReached[0] = false;
                     cacheEndReached[0] = false;
                 }
@@ -45815,8 +45820,11 @@ public class ChatActivity extends BaseFragment implements
     private boolean flashEmptyHistoryRetryDone;
 
     /** Flash d141: repaint the body and, if the adapter is still empty
-     *  on becoming visible (BotFather intro card only, Batman blank),
-     *  fetch history once more instead of trusting an empty cache page. */
+     *  or holds only the lone top message on becoming visible
+     *  (BotFather intro card only, Batman blank, SIR BARHOUM one
+     *  message), fetch history once more instead of trusting a
+     *  truncated cache page. A truly one-message chat pays one
+     *  merged page; dedup by message id keeps it identical. */
     private void flashEnsureChatBodyVisible() {
         if (fragmentView != null) {
             fragmentView.setAlpha(1f);
@@ -45830,7 +45838,7 @@ public class ChatActivity extends BaseFragment implements
         if (contentView != null) {
             contentView.invalidate();
         }
-        if (!flashEmptyHistoryRetryDone && fragmentView != null && chatAdapter != null && !loading && messages.isEmpty()
+        if (!flashEmptyHistoryRetryDone && fragmentView != null && chatAdapter != null && !loading && messages.size() <= 1
                 && dialog_id != 0 && currentEncryptedChat == null
                 && (chatMode == 0 || chatMode == MODE_SAVED) && getParentActivity() != null) {
             flashEmptyHistoryRetryDone = true;

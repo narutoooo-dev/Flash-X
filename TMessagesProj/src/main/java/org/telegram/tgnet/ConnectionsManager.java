@@ -702,7 +702,7 @@ public class ConnectionsManager extends BaseController {
         // its state would sit at Connecting forever (false header).
         // The original screens read the truthful state of OUR server /
         // Realtime instead; rendering and strings stay original.
-        int flashState = FlashConnection.state();
+        int flashState = FlashConnection.state(currentAccount);
         if (flashState == ConnectionStateConnected && isUpdating) {
             return ConnectionStateUpdating;
         }
@@ -1682,6 +1682,7 @@ public class ConnectionsManager extends BaseController {
 
 
 }
+
 
 
 

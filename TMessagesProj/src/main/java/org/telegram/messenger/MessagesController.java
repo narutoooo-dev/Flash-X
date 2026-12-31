@@ -10240,8 +10240,25 @@ public class MessagesController extends BaseController implements NotificationCe
             // sync suppressed every re-entry for a minute and
             // the chat stayed blank/skeleton (2026-12-30 video:
             // Saved Messages, Stickers, Flash Messenger, group).
+            // isEnd only proves completeness when this page
+            // actually reaches the first message (oldest id 1):
+            // a lone top row (id > 1) plus a stale start=1 hole
+            // row read as "complete", and with a fresh stamp the
+            // chat sat on that single message (SIR BARHOUM,
+            // 2026-12-31 video). A full page is complete either
+            // way; a short page that reaches id 1 is the whole
+            // history; anything else must sync.
+            int cachedOldestSaved = 0;
+            for (int a = 0; a < messagesRes.messages.size(); a++) {
+                int id = messagesRes.messages.get(a).id;
+                if (id > 0 && (cachedOldestSaved == 0
+                        || id < cachedOldestSaved)) {
+                    cachedOldestSaved = id;
+                }
+            }
             boolean cacheComplete = resCount > 0
-                    && (resCount >= count || isEnd);
+                    && (resCount >= count
+                        || isEnd && cachedOldestSaved == 1);
             long lastSavedQuery = lastSavedServerQueryTime.get(threadMessageId, 0L);
             boolean savedStale = lastSavedQuery == 0
                     || SystemClock.elapsedRealtime() - lastSavedQuery > 60 * 1000;
@@ -10263,12 +10280,23 @@ public class MessagesController extends BaseController implements NotificationCe
             // history, no server round trip, no trickle. Thread
             // surfaces key freshness by dialog+thread so opening
             // comments never suppresses the channel's own sync.
-            boolean cacheComplete = resCount > 0
-                    && (resCount >= count || isEnd);
             int cachedNewest = 0;
+            int cachedOldest = 0;
             for (int a = 0; a < messagesRes.messages.size(); a++) {
-                cachedNewest = Math.max(cachedNewest, messagesRes.messages.get(a).id);
+                int id = messagesRes.messages.get(a).id;
+                cachedNewest = Math.max(cachedNewest, id);
+                if (id > 0 && (cachedOldest == 0 || id < cachedOldest)) {
+                    cachedOldest = id;
+                }
             }
+            // Same lone-top guard as Saved: isEnd (stale start=1
+            // hole) + one cached top row + fresh prefetch stamp
+            // suppressed the only sync, leaving a one-message
+            // chat whose dialog top matched the lone row, so
+            // topNewer could not rescue it either.
+            boolean cacheComplete = resCount > 0
+                    && (resCount >= count
+                        || isEnd && cachedOldest == 1);
             // Thread/saved surfaces key freshness by thread, but
             // the dialog top still proves newer history exists
             // than an empty/truncated thread cache page.

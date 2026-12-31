@@ -47,43 +47,74 @@ final class FlashReports {
     // geo_irrelevant are added by v39 (fallback insert maps them to
     // "other" with the exact key prefixed to details, losing nothing).
     // Exact current original order (Naruto screenshot 2026-12-30).
-    private static final String[][] OPTIONS = {
-            {"dislike", "ReportReasonDislike"},
-            {"child_safety", "ReportReasonChildAbuse"},
-            {"violence", "ReportReasonViolence"},
-            {"illegal_goods_services", "ReportReasonIllegalGoods"},
-            {"illegal_adult_content", "ReportReasonIllegalAdult"},
-            {"personal_data", "ReportReasonPersonalData"},
-            {"scam", "ReportReasonScam"},
-            {"copyright", "ReportReasonCopyright"},
-            {"spam", "ReportReasonSpam"},
-            {"other", "ReportReasonOther"},
-            {"takedown_request", "ReportReasonTakedown"},
+    // Direct R.string references only (original Telegram pattern).
+    // NEVER resolve string resources by reflection/name here: release
+    // builds run R8 (minifyEnabled+shrinkResources), which inlines and
+    // removes unreferenced R.string fields and shrinks the resources
+    // themselves, so R.string.class.getField(key) threw and the catch
+    // returned the raw key (e.g. ReportReasonSpam) on device.
+    private static final String[] OPTIONS = {
+            "dislike",
+            "child_safety",
+            "violence",
+            "illegal_goods_services",
+            "illegal_adult_content",
+            "personal_data",
+            "scam",
+            "copyright",
+            "spam",
+            "other",
+            "takedown_request",
     };
 
-    private static final String[][][] SUBOPTIONS = {
-        {{"just_dislike","ReportSubJustDislike"},{"offensive","ReportSubOffensive"},{"harassment","ReportSubHarassment"},{"hate","ReportSubHate"}},
-        {{"csam","ReportSubCsam"},{"minor_sexual","ReportSubMinorSexual"},{"child_exploitation","ReportSubChildExploitation"},{"child_other","ReportSubChildOther"}},
-        {{"threats","ReportSubThreats"},{"graphic","ReportSubGraphic"},{"incitement","ReportSubIncitement"},{"harassment","ReportSubHarassment"}},
-        {{"drugs","ReportSubDrugs"},{"weapons","ReportSubWeapons"},{"stolen","ReportSubStolen"},{"illegal_other","ReportSubIllegalOther"}},
-        {{"nonconsensual","ReportSubNonconsensual"},{"minor_sexual","ReportSubMinorSexual"},{"illegal_pornography","ReportSubIllegalPornography"},{"adult_other","ReportSubAdultOther"}},
-        {{"my_data","ReportSubMyData"},{"others_data","ReportSubOthersData"},{"private_media","ReportSubPrivateMedia"},{"contact_location","ReportSubContactLocation"}},
-        {{"financial_scam","ReportSubFinancialScam"},{"impersonation","ReportSubImpersonation"},{"fake_giveaway","ReportSubFakeGiveaway"},{"phishing","ReportSubPhishing"}},
-        {{"my_copyright","ReportSubMyCopyright"},{"others_copyright","ReportSubOthersCopyright"},{"trademark","ReportSubTrademark"},{"ip_other","ReportSubIpOther"}},
-        {{"unsolicited","ReportSubUnsolicited"},{"advertising","ReportSubAdvertising"},{"automated","ReportSubAutomated"},{"spam_other","ReportSubSpamOther"}},
-        {{"something_else","ReportSubSomethingElse"}},
-        {{"content_about_me","ReportSubContentAboutMe"},{"my_media","ReportSubMyMedia"},{"defamation","ReportSubDefamation"},{"takedown_other","ReportSubTakedownOther"}},
+    private static final int[] OPTION_TEXT_RES = {
+            R.string.ReportReasonDislike,
+            R.string.ReportReasonChildAbuse,
+            R.string.ReportReasonViolence,
+            R.string.ReportReasonIllegalGoods,
+            R.string.ReportReasonIllegalAdult,
+            R.string.ReportReasonPersonalData,
+            R.string.ReportReasonScam,
+            R.string.ReportReasonCopyright,
+            R.string.ReportReasonSpam,
+            R.string.ReportReasonOther,
+            R.string.ReportReasonTakedown,
     };
 
-    private static String text(String key) {
-        try {
-            int id = R.string.class.getField(key).getInt(null);
-            return LocaleController.getString(id);
-        } catch (Exception e) { return key; }
+    private static final String[][] SUBOPTIONS = {
+        {"just_dislike","offensive","harassment","hate"},
+        {"csam","minor_sexual","child_exploitation","child_other"},
+        {"threats","graphic","incitement","harassment"},
+        {"drugs","weapons","stolen","illegal_other"},
+        {"nonconsensual","minor_sexual","illegal_pornography","adult_other"},
+        {"my_data","others_data","private_media","contact_location"},
+        {"financial_scam","impersonation","fake_giveaway","phishing"},
+        {"my_copyright","others_copyright","trademark","ip_other"},
+        {"unsolicited","advertising","automated","spam_other"},
+        {"something_else"},
+        {"content_about_me","my_media","defamation","takedown_other"},
+    };
+
+    private static final int[][] SUBOPTION_TEXT_RES = {
+        {R.string.ReportSubJustDislike, R.string.ReportSubOffensive, R.string.ReportSubHarassment, R.string.ReportSubHate},
+        {R.string.ReportSubCsam, R.string.ReportSubMinorSexual, R.string.ReportSubChildExploitation, R.string.ReportSubChildOther},
+        {R.string.ReportSubThreats, R.string.ReportSubGraphic, R.string.ReportSubIncitement, R.string.ReportSubHarassment},
+        {R.string.ReportSubDrugs, R.string.ReportSubWeapons, R.string.ReportSubStolen, R.string.ReportSubIllegalOther},
+        {R.string.ReportSubNonconsensual, R.string.ReportSubMinorSexual, R.string.ReportSubIllegalPornography, R.string.ReportSubAdultOther},
+        {R.string.ReportSubMyData, R.string.ReportSubOthersData, R.string.ReportSubPrivateMedia, R.string.ReportSubContactLocation},
+        {R.string.ReportSubFinancialScam, R.string.ReportSubImpersonation, R.string.ReportSubFakeGiveaway, R.string.ReportSubPhishing},
+        {R.string.ReportSubMyCopyright, R.string.ReportSubOthersCopyright, R.string.ReportSubTrademark, R.string.ReportSubIpOther},
+        {R.string.ReportSubUnsolicited, R.string.ReportSubAdvertising, R.string.ReportSubAutomated, R.string.ReportSubSpamOther},
+        {R.string.ReportSubSomethingElse},
+        {R.string.ReportSubContentAboutMe, R.string.ReportSubMyMedia, R.string.ReportSubDefamation, R.string.ReportSubTakedownOther},
+    };
+
+    private static String text(int res) {
+        return LocaleController.getString(res);
     }
 
     private static int categoryIndex(String c) {
-        for (int i = 0; i < OPTIONS.length; i++) if (OPTIONS[i][0].equals(c)) return i;
+        for (int i = 0; i < OPTIONS.length; i++) if (OPTIONS[i].equals(c)) return i;
         return -1;
     }
 
@@ -175,10 +206,10 @@ final class FlashReports {
             chooseTitle(peer, ids, kind, title -> {
                 TLRPC.TL_reportResultChooseOption res = new TLRPC.TL_reportResultChooseOption();
                 res.title = title;
-                for (String[] o : OPTIONS) {
+                for (int i = 0; i < OPTIONS.length; i++) {
                     TLRPC.TL_messageReportOption item = new TLRPC.TL_messageReportOption();
-                    item.text = text(o[1]);
-                    item.option = o[0].getBytes(StandardCharsets.UTF_8);
+                    item.text = text(OPTION_TEXT_RES[i]);
+                    item.option = OPTIONS[i].getBytes(StandardCharsets.UTF_8);
                     res.options.add(item);
                 }
                 FlashBridge.ok(cb, res);
@@ -195,11 +226,11 @@ final class FlashReports {
         String details = message == null ? "" : message.trim();
         if (!finalStep && subcategory.isEmpty()) {
             TLRPC.TL_reportResultChooseOption res = new TLRPC.TL_reportResultChooseOption();
-            res.title = text(OPTIONS[idx][1]);
-            for (String[] o : SUBOPTIONS[idx]) {
+            res.title = text(OPTION_TEXT_RES[idx]);
+            for (int i = 0; i < SUBOPTIONS[idx].length; i++) {
                 TLRPC.TL_messageReportOption item = new TLRPC.TL_messageReportOption();
-                item.text = text(o[1]);
-                item.option = (category + ":" + o[0]).getBytes(StandardCharsets.UTF_8);
+                item.text = text(SUBOPTION_TEXT_RES[idx][i]);
+                item.option = (category + ":" + SUBOPTIONS[idx][i]).getBytes(StandardCharsets.UTF_8);
                 res.options.add(item);
             }
             FlashBridge.ok(cb, res);
@@ -223,27 +254,27 @@ final class FlashReports {
 
     private static void chooseTitle(TLRPC.InputPeer peer, ArrayList<Integer> ids,
                                     String kind, TitleCallback done) {
-        if ("story".equals(kind)) { done.run(text("ReportWhatWrongStory")); return; }
-        if (ids != null && !ids.isEmpty()) { done.run(text("ReportWhatWrongMessage")); return; }
+        if ("story".equals(kind)) { done.run(text(R.string.ReportWhatWrongStory)); return; }
+        if (ids != null && !ids.isEmpty()) { done.run(text(R.string.ReportWhatWrongMessage)); return; }
         FlashBridge.peerIds(peer, (authorId, chatId, peerTl) -> {
             if (chatId != null) {
                 FlashBridge.client().select("chats", "id=eq." + chatId + "&select=type",
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             String t = rows.length() > 0 ? rows.optJSONObject(0).optString("type", "") : "";
-                            done.run(text("channel".equals(t) ? "ReportWhatWrongChannel" : "ReportWhatWrongGroup"));
+                            done.run(text("channel".equals(t) ? R.string.ReportWhatWrongChannel : R.string.ReportWhatWrongGroup));
                         }
-                        @Override public void onError(int code, String msg) { done.run(text("ReportWhatWrongGroup")); }
+                        @Override public void onError(int code, String msg) { done.run(text(R.string.ReportWhatWrongGroup)); }
                     });
             } else if (authorId != null) {
                 FlashBridge.client().select("bots", "id=eq." + authorId + "&select=id",
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            done.run(text(rows.length() > 0 ? "ReportWhatWrongBot" : "ReportWhatWrongUser"));
+                            done.run(text(rows.length() > 0 ? R.string.ReportWhatWrongBot : R.string.ReportWhatWrongUser));
                         }
-                        @Override public void onError(int code, String msg) { done.run(text("ReportWhatWrongUser")); }
+                        @Override public void onError(int code, String msg) { done.run(text(R.string.ReportWhatWrongUser)); }
                     });
-            } else done.run(text("ReportWhatWrongUser"));
+            } else done.run(text(R.string.ReportWhatWrongUser));
         });
     }
 
@@ -470,5 +501,6 @@ final class FlashReports {
         return "other";
     }
 }
+
 
 

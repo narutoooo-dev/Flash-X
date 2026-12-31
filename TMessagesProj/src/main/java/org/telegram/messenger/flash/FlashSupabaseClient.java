@@ -431,6 +431,7 @@ public final class FlashSupabaseClient {
             case "flash_thread_history": case "flash_saved_history":
             case "mark_read_seq":
             case "mark_read": case "flash_delete_messages":
+            case "select:bots": case "select:chats":
             case "select:messages": case "update:messages":
             case "update:polls":
             case "select:gift_ownership":
@@ -1079,8 +1080,42 @@ public final class FlashSupabaseClient {
     }
 
     private static boolean isTransientCode(int code, String label) {
+        return isTransientCode(code, label, null);
+    }
+
+    private static boolean isTransientCode(int code, String label,
+                                           String msg) {
         if (code == -1 || code == 429
                 || code == 502 || code == 503 || code == 504) {
+            return true;
+        }
+        // Lock/pool contention surfaces as 400/409 with a Postgres
+        // or PostgREST code in the body, not only as 500/503: a
+        // BotFather send whose trigger queues behind a saturated
+        // pool (57014 statement timeout, 55P03 lock_not_available,
+        // 40P01 deadlock, PGRST003 pool timeout) is transient, and
+        // a duplicate-key 409 on the resolve RPCs is the dedup
+        // race, not the bot-peer FK refusal (which stays a
+        // fallback to the bots lookup). Deterministic guard
+        // refusals carry none of these markers.
+        String m = msg == null ? "" : msg;
+        boolean parkedLabel = "send_message".equals(label)
+                || "create_direct_chat".equals(label)
+                || "bot_open_chat".equals(label)
+                || "flash_secret_send".equals(label);
+        if (parkedLabel && (m.contains("57014")
+                || m.contains("canceling statement")
+                || m.contains("55P03")
+                || m.contains("lock_not_available")
+                || m.contains("40P01")
+                || m.contains("deadlock")
+                || m.contains("PGRST003"))) {
+            return true;
+        }
+        if (code == 409 && ("create_direct_chat".equals(label)
+                || "bot_open_chat".equals(label))
+                && (m.contains("duplicate key")
+                || m.contains("23505"))) {
             return true;
         }
         // PostgREST surfaces a statement timeout / serialization
@@ -1300,7 +1335,16 @@ public final class FlashSupabaseClient {
                 // 4x8s, wallet 1x8s); a 12 s read x attempts used
                 // to finish after the deadline, so the late success
                 // was dropped and surfaces retried into the choke.
-                int readMs = "select:gift_ownership".equals(label)
+                // Parked send class gets 25 s: the BotFather
+                // trigger runs inside the send transaction, and
+                // abandoning at 12 s while that transaction is
+                // still committing makes the retry queue on the
+                // dedup index/row lock of its own first attempt.
+                int readMs = "send_message".equals(label)
+                        || "create_direct_chat".equals(label)
+                        || "bot_open_chat".equals(label)
+                        || "flash_secret_send".equals(label) ? 25_000
+                        : "select:gift_ownership".equals(label)
                         || "select:gifts_catalog".equals(label)
                         || "flash_gifts_home".equals(label) ? 5_000
                         : "flash_chat_history".equals(label)
@@ -1359,7 +1403,8 @@ public final class FlashSupabaseClient {
                         return;
                     }
                 }
-                if (transientRetriesLeft > 1 && isTransientCode(e.code, label)) {
+                if (transientRetriesLeft > 1
+                        && isTransientCode(e.code, label, e.getMessage())) {
                     scheduleTransientRetry(method, url, body,
                             effectiveCallback, transientRetriesLeft,
                             label, e.code, e.getMessage(),
@@ -1400,6 +1445,9 @@ public final class FlashSupabaseClient {
             }
         } catch (java.util.concurrent.RejectedExecutionException e) {
             if (("send_message".equals(label)
+                    || "create_direct_chat".equals(label)
+                    || "bot_open_chat".equals(label)
+                    || "flash_secret_send".equals(label)
                     || "select:gift_ownership".equals(label)
                     || "select:gifts_catalog".equals(label))
                     && transientRetriesLeft > 1) {
@@ -1434,11 +1482,10 @@ public final class FlashSupabaseClient {
                 : retryIndex == 1 ? 1500
                 : retryIndex == 2 ? 4000
                 : retryIndex == 3 ? 8000 : 15000;
-        if (("send_message".equals(label)
+        if ("send_message".equals(label)
                 || "create_direct_chat".equals(label)
                 || "bot_open_chat".equals(label)
-                || "flash_secret_send".equals(label))
-                && retryIndex >= 4) {
+                || "flash_secret_send".equals(label)) {
             // Parked send class: capped 30 s spacing forever,
             // same p_client_msg_id on every attempt = no
             // duplicates. There is no deadline error for this
@@ -1446,7 +1493,14 @@ public final class FlashSupabaseClient {
             // become a red bubble, because the original marks
             // ANY error callback SEND_ERROR and its unsent
             // queue then excludes the message permanently.
-            delayMs = 30000;
+            // Spacing is wider than the generic ladder: an
+            // attempt that just burned a 25 s read timeout
+            // against a choking pool must not re-enter 0.5 s
+            // later from every pending bubble at once.
+            delayMs = retryIndex <= 0 ? 1000
+                    : retryIndex == 1 ? 3000
+                    : retryIndex == 2 ? 8000
+                    : retryIndex == 3 ? 15000 : 30000;
         }
         if (label != null && (label.startsWith("select:")
                 || label.startsWith("update:"))) {

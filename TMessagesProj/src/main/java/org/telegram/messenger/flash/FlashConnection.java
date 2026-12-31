@@ -156,7 +156,7 @@ public final class FlashConnection {
         // the truthful state then -- never WaitingForNetwork,
         // which would falsely blame the user's internet.
         boolean serverChoking = lastTransportFailureAt[slot] > 0
-                && now - lastTransportFailureAt[slot] <= 30_000
+                && now - lastTransportFailureAt[slot] <= 15_000
                 && lastTransportFailureAt[slot]
                         > lastHttpReachedAt[slot];
         if (realtimeOpen[slot] && !serverChoking) {
@@ -193,6 +193,11 @@ public final class FlashConnection {
 
     private static volatile long lastProbeAt;
     private static volatile boolean probeInFlight;
+    // Probe spacing backs off on consecutive failures (3.5 s ->
+    // 30 s cap): a fixed 3.5 s DB probe from every device while
+    // Postgres is choking is itself load on the choking pool, and
+    // each failed probe used to re-stamp the failure below.
+    private static volatile long probeBackoffMs = 3_500;
 
     /**
      * Lightweight server reachability probe while the header would
@@ -204,7 +209,7 @@ public final class FlashConnection {
     private static void maybeProbe() {
         long now = System.currentTimeMillis();
         synchronized (FlashConnection.class) {
-            if (probeInFlight || now - lastProbeAt < 3_500) return;
+            if (probeInFlight || now - lastProbeAt < probeBackoffMs) return;
             probeInFlight = true;
             lastProbeAt = now;
         }
@@ -216,8 +221,8 @@ public final class FlashConnection {
                         (java.net.HttpURLConnection) new java.net.URL(
                                 FlashServerConfig.REST_URL + "/app_config?select=key&limit=1")
                                 .openConnection();
-                conn.setConnectTimeout(3000);
-                conn.setReadTimeout(3000);
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
                 conn.setRequestProperty("apikey",
                         FlashServerConfig.SUPABASE_PUBLISHABLE_KEY);
                 conn.setRequestProperty("Authorization", "Bearer "
@@ -263,14 +268,29 @@ public final class FlashConnection {
                             lastHttpReachedAt[a] =
                                     System.currentTimeMillis();
                         }
-                    } else if (!realtimeOpen[a]) {
+                    } else if (!realtimeOpen[a]
+                            && lastHttpReachedAt[a] <= probeStartMs
+                            && (lastTransportFailureAt[a] == 0
+                            || System.currentTimeMillis()
+                                    - lastTransportFailureAt[a]
+                                    > 15_000)) {
                         // An acked realtime socket is stronger
-                        // evidence than a failed probe.
+                        // evidence than a failed probe. A probe
+                        // that started before a real HTTP success
+                        // must not override it, and a failed probe
+                        // must not re-stamp a fresh failure: that
+                        // made Connecting self-perpetuating (probe
+                        // every 3.5 s kept the 30 s window alive
+                        // forever while the DB pool was saturated,
+                        // even between successful user requests).
+                        // Only real traffic re-stamps from here.
                         lastTransportFailureAt[a] =
                                 System.currentTimeMillis();
                     }
                 }
             } catch (Throwable ignored) {}
+            probeBackoffMs = reached ? 3_500
+                    : Math.min(probeBackoffMs * 2, 30_000);
             publish();
         }, "flash-connection-probe").start();
     }
@@ -428,9 +448,10 @@ public final class FlashConnection {
                 publish();
                 handler.postDelayed(this, 5_000);
             }
-        }, 15_000);
+        }, 5_000);
     }
 }
+
 
 
 

@@ -1471,6 +1471,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         startedTracking = true;
         layoutToIgnore = containerViewBack;
         containerViewBack.setVisibility(View.VISIBLE);
+        // Swipe-back reveals the previous fragment UNDER the top
+        // one; never let the back container sit above it.
+        bringChildToFront(containerView);
+        if (sheetContainer != null) {
+            bringChildToFront(sheetContainer);
+        }
         beginTrackingSent = false;
 
         BaseFragment lastFragment = fragmentsStack.get(fragmentsStack.size() - 2);
@@ -1845,10 +1851,41 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         // in the back container and ghosted through any transparent
         // body. The top fragment is the only visible one; detach and
         // hide the back container (swipe-back re-attaches on demand).
+        // Flash fdd8: removeAllViews alone did not restore z-order:
+        // a back container brought to front by an earlier swipe /
+        // close stayed above the top container, so the previous
+        // screen overlapped the profile even with an opaque body.
+        // Re-assert the invariant here -- top container front and
+        // visible, back container hidden and emptied -- and never
+        // detach the top fragment's own views if a raced callback
+        // finds them in the back container.
         if (!inPreviewMode && !transitionAnimationPreviewMode) {
-            containerView.setVisibility(View.VISIBLE);
-            containerViewBack.setVisibility(View.INVISIBLE);
-            containerViewBack.removeAllViews();
+            BaseFragment topFragment = getLastFragment();
+            boolean topInBack = false;
+            for (int i = containerViewBack.getChildCount() - 1; i >= 0; i--) {
+                View child = containerViewBack.getChildAt(i);
+                if (topFragment != null && (child == topFragment.fragmentView
+                        || child == topFragment.actionBar)) {
+                    topInBack = true;
+                    continue;
+                }
+                containerViewBack.removeViewAt(i);
+            }
+            if (topInBack) {
+                // Raced callback before the container swap: the
+                // top fragment lives in the back container, so
+                // that container is the visible/front one.
+                containerViewBack.setVisibility(View.VISIBLE);
+                containerView.setVisibility(View.INVISIBLE);
+                bringChildToFront(containerViewBack);
+            } else {
+                containerView.setVisibility(View.VISIBLE);
+                containerViewBack.setVisibility(View.INVISIBLE);
+                bringChildToFront(containerView);
+            }
+            if (sheetContainer != null) {
+                bringChildToFront(sheetContainer);
+            }
         }
     }
 

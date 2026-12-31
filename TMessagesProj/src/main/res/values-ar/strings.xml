@@ -1412,7 +1412,52 @@
     <string name="ReportSubMyMedia">صورتي أو مقطعي</string>
     <string name="ReportSubDefamation">تشهير</string>
     <string name="ReportSubTakedownOther">طلب إزالة آخر</string>
+    <string name="AccDescrStickers">الملصقات</string>
+    <string name="ArchiveAndMuteInfo">أرشفة وكتم المحادثات والمجموعات والقنوات الجديدة من غير جهات الاتصال تلقائيًا.</string>
+    <string name="ArchiveHintSection1">المحادثات المؤرشفة</string>
+    <string name="ArchiveHintSection2">إخفاء الأرشيف</string>
+    <string name="ArchiveHintSection3">القصص</string>
+    <string name="ArchiveSettingUnmutedChats">المحادثات من المجلدات</string>
+    <string name="ArchiveSettingUnmutedChatsCheck">إبقاؤها مؤرشفة دائمًا</string>
+    <string name="ArchiveSettingUnmutedChatsInfo">إبقاء المحادثات المؤرشفة من المجلدات في الأرشيف حتى لو أُلغي كتمها ووصلتها رسالة جديدة.</string>
+    <string name="ArchiveSettingUnmutedFolders">المحادثات غير المكتومة</string>
+    <string name="ArchiveSettingUnmutedFoldersCheck">إبقاؤها مؤرشفة دائمًا</string>
+    <string name="ArchiveSettingUnmutedFoldersInfo">إبقاء المحادثات المؤرشفة في الأرشيف حتى لو أُلغي كتمها ووصلتها رسالة جديدة.</string>
+    <string name="ChannelPublic">قناة عامة</string>
+    <string name="FilterInviteHeaderChatsEmpty">لم تُحدَّد أي محادثات</string>
+    <string name="GotIt">فهمت</string>
+    <string name="LiteBatteryTitle">وضع توفير الطاقة</string>
+    <string name="LiteOptionsBackground">تدوير الخلفية</string>
+    <string name="LiteOptionsBlur2">التمويه</string>
+    <string name="LiteOptionsLiquidGlass">الزجاج السائل</string>
+    <string name="LiteOptionsScale">حركات التكبير</string>
+    <string name="LiteOptionsSpoiler">تأثير الإخفاء المتحرك</string>
+    <string name="LiteOptionsThanos">حذف بتأثير الغبار</string>
+    <string name="LiteOptionsTopics">القائمة الجانبية في المواضيع</string>
+    <string name="LiteSmoothTransitionsInfo">يمكنك تعطيل الحركات الانتقالية بين أقسام التطبيق المختلفة.</string>
+    <string name="MegaPublic">مجموعة عامة</string>
+    <string name="NewChatsFromNonContacts">محادثات جديدة من مستخدمين غير معروفين</string>
+    <string name="NewChatsFromNonContactsCheck">الأرشفة تلقائيًا</string>
+    <string name="PhotoSavedHint">حُفظت الصورة في المعرض</string>
+    <string name="Settings">الإعدادات</string>
+    <string name="SponsoredMessageInfo2Description2">على عكس التطبيقات الأخرى، لا يتتبع Flash X ما إذا نقرت على رسالة ممولة ولا ينشئ ملفًا عن نشاطك. كما نمنع الروابط الخارجية في الرسائل الممولة لضمان عدم تجسس أطراف ثالثة على مستخدمينا. نؤمن بأن لكل شخص الحق في الخصوصية، ويجب على المنصات التقنية احترام ذلك.</string>
+    <string name="SponsoredMessageInfo2Description3">يقدم Flash X خدمة مجانية وغير محدودة لمئات الملايين من المستخدمين، وهو ما ينطوي على تكاليف كبيرة للخوادم وحركة البيانات. وللحفاظ على استقلاله والالتزام بقيمه، طور Flash X أداة مدفوعة للترويج للرسائل مع مراعاة خصوصية المستخدم. نرحب بالمعلنين المسؤولين على:</string>
+    <string name="SponsoredMessageInfo2Description4">لا ينبغي أن ترتبط الإعلانات بعد الآن بانتهاك خصوصية المستخدم. لنعد تعريف كيفية عمل شركة تقنية — معًا.</string>
+    <string name="StoriesPremiumHint2">نشر القصص متاح حاليًا لمشتركي **Flash X Premium** فقط.</string>
+    <string name="StoryDraft">مسودة</string>
+    <string name="StoryDraftSaved">حُفظت المسودة</string>
+    <string name="StoryDraftsAlbum">المسودات</string>
+    <string name="StoryNotificationSingle">نشر قصة</string>
+    <string name="StoryPeriodHint">اختر المدة التي ستظل فيها القصة ظاهرة.</string>
+    <string name="StoryPeriodKeep">إبقاؤها دائمًا</string>
+    <string name="StorySharedToAllContacts">تظهر هذه القصة لجميع جهات اتصالك.</string>
+    <string name="StorySharedToCloseFriends">تظهر هذه القصة لأصدقائك المقربين.</string>
+    <string name="StorySharedToEveryone">تظهر هذه القصة للجميع.</string>
+    <string name="UnknownError">خطأ غير معروف</string>
+    <string name="VideoConvertFail">تعذرت معالجة ملف الفيديو.</string>
+    <string name="VideoSavedHint">حُفظ الفيديو في المعرض</string>
 </resources>
+
 
 
 

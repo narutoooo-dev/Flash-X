@@ -4505,7 +4505,11 @@ public final class FlashBridge {
                             SendMessagesHelper.getInstance(healAccount)
                                     .checkUnsentMessages();
                         }));
-                return;
+                // Fall through: if the storage heal callback is
+                // delayed/lost, the unsent queue must still flush
+                // now (send dedup makes the double flush safe);
+                // returning here wedged the outbox on every call
+                // until the heal flag committed.
             }
             SendMessagesHelper.getInstance(account).checkUnsentMessages();
         } catch (Throwable e) {
@@ -10846,6 +10850,30 @@ public final class FlashBridge {
     }
 
     static void resolveChat(TLRPC.InputPeer input, ChatResolver resolver) {
+        resolveChatAttempt(input, resolver, 0);
+    }
+
+    // Empty-ack / transient select failure during resolve is a
+    // server-shape blip, not a peer refusal: re-resolve with
+    // backoff (bounded, ~2 min) instead of red-failing the send
+    // (BotFather cold-cache path). Deterministic errors still
+    // surface immediately through the branches below.
+    private static void retryResolveChat(TLRPC.InputPeer input,
+                                         ChatResolver resolver,
+                                         int attempt, int code,
+                                         String msg) {
+        if (attempt >= 8) {
+            resolver.onError(code, msg);
+            return;
+        }
+        long delay = Math.min(30_000L, 3_000L << Math.min(attempt, 3));
+        FlashGuard.delayed("resolve-chat-retry", delay,
+                () -> resolveChatAttempt(input, resolver, attempt + 1));
+    }
+
+    private static void resolveChatAttempt(TLRPC.InputPeer input,
+                                           ChatResolver resolver,
+                                           int attempt) {
         if (input == null) {
             resolver.onError();
             return;
@@ -10886,7 +10914,9 @@ public final class FlashBridge {
                                         || "null".equals(chatUuid)) {
                                     logSendError("resolveChat self empty",
                                             500, "empty chat uuid");
-                                    resolver.onError();
+                                    retryResolveChat(input, resolver,
+                                            attempt, 500,
+                                            "empty chat uuid");
                                 } else {
                                     longId(chatUuid);
                                     directChatCache.put(me + ":" + me,
@@ -10932,7 +10962,8 @@ public final class FlashBridge {
             }
             String botUsername = botUsernameForLong(input.user_id);
             if (botUsername != null && !botUsername.isEmpty()) {
-                openBotChat(botUsername, peer, directKey, resolver);
+                openBotChat(botUsername, peer, directKey, resolver,
+                        input, attempt);
                 return;
             }
             try {
@@ -10946,7 +10977,9 @@ public final class FlashBridge {
                                         || "null".equals(chatUuid)) {
                                     logSendError("resolveChat direct empty",
                                             500, "empty chat uuid");
-                                    resolver.onError();
+                                    retryResolveChat(input, resolver,
+                                            attempt, 500,
+                                            "empty chat uuid");
                                 } else {
                                     longId(chatUuid);
                                     if (directKey != null) {
@@ -10985,13 +11018,20 @@ public final class FlashBridge {
                                                 } else {
                                                     rememberBot(other, name);
                                                     openBotChat(name, peer,
-                                                            directKey, resolver);
+                                                            directKey, resolver,
+                                                            input, attempt);
                                                 }
                                             }
                                             @Override public void onError(int c, String m) {
                                                 logSendError("resolveChat"
                                                         + " select bots", c, m);
-                                                resolver.onError(c, m);
+                                                if (isTransientSendFailure(c, m)) {
+                                                    retryResolveChat(input,
+                                                            resolver, attempt,
+                                                            c, m);
+                                                } else {
+                                                    resolver.onError(c, m);
+                                                }
                                             }
                                         });
                             }
@@ -11065,7 +11105,8 @@ public final class FlashBridge {
     }
 
     private static void openBotChat(String botUsername, TLRPC.TL_peerUser peer,
-                                    String directKey, ChatResolver resolver) {
+                                    String directKey, ChatResolver resolver,
+                                    TLRPC.InputPeer input, int attempt) {
         try {
             client().rpc("bot_open_chat",
                     new JSONObject().put("p_bot_username", botUsername),
@@ -11078,7 +11119,9 @@ public final class FlashBridge {
                             if (chatUuid.isEmpty()) {
                                 logSendError("resolveChat bot empty", 500,
                                         "empty chat uuid");
-                                resolver.onError();
+                                retryResolveChat(input, resolver,
+                                        attempt, 500,
+                                        "empty chat uuid");
                             } else {
                                 longId(chatUuid);
                                 if (directKey != null) {
@@ -17278,7 +17321,7 @@ public final class FlashBridge {
                         + "&select=*",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        if (rows.length() == 0 && attempt < 6 && isBotPeer(peer)) {
+                        if (rows.length() == 0 && attempt < 10 && isBotPeer(peer)) {
                             // Bot reply may land a beat after the
                             // send response, or realtime may be down:
                             // keep checking briefly so it paints in
@@ -17354,7 +17397,7 @@ public final class FlashBridge {
                         // fall back to a possibly dead socket: retry
                         // on the same schedule as the empty case.
                         FileLog.e("FlashBridge fetchNewer failed: " + msg);
-                        if (attempt < 6 && isBotPeer(peer)) {
+                        if (attempt < 10 && isBotPeer(peer)) {
                             long delay = attempt == 0 ? 800
                                     : attempt == 1 ? 2000
                                     : attempt == 2 ? 4000
@@ -17799,6 +17842,20 @@ public final class FlashBridge {
     private static final Set<String> pendingSendKeys =
             java.util.Collections.newSetFromMap(
                     new java.util.concurrent.ConcurrentHashMap<>());
+    // Logical sends (account:chat:client_msg_id) already queued or
+    // in flight, plus callbacks of duplicate submissions of the
+    // same bubble (unsent-queue flush racing the parked in-process
+    // retry). Without this every flushUnsentMessages() enqueued
+    // another copy behind the per-chat FIFO; each copy eventually
+    // fired its own send_message + fetchNewer chain into a
+    // recovering server. Duplicates now coalesce onto the first
+    // send's ack (same random_id = same server row).
+    private static final Set<String> sendInFlightKeys =
+            java.util.Collections.newSetFromMap(
+                    new java.util.concurrent.ConcurrentHashMap<>());
+    private static final Map<String,
+            java.util.List<RequestDelegate>> sendWaiters =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private static void drainSendQueue(String queueKey) {
         Runnable next;
@@ -17838,6 +17895,18 @@ public final class FlashBridge {
         // unbound queued send went out AS the other account.
         final int sendAccount = currentAccount();
         final String queueKey = sendAccount + ":" + chatUuid;
+        final String inFlightKey = randomId != 0
+                ? queueKey + ":" + clientMsgId : null;
+        if (inFlightKey != null) {
+            synchronized (sendQueues) {
+                if (sendInFlightKeys.contains(inFlightKey)) {
+                    sendWaiters.computeIfAbsent(inFlightKey,
+                            k -> new java.util.ArrayList<>()).add(cb);
+                    return;
+                }
+                sendInFlightKeys.add(inFlightKey);
+            }
+        }
         Runnable task = () -> FlashSupabaseClient.withAccount(
                 sendAccount, () -> {
             java.util.concurrent.atomic.AtomicBoolean released =
@@ -17894,8 +17963,29 @@ public final class FlashBridge {
                         + " ms=" + (System.currentTimeMillis()
                         - sendStartedAt));
                 pendingSendKeys.remove(pendingKey);
+                java.util.List<RequestDelegate> waiters = null;
+                if (inFlightKey != null) {
+                    synchronized (sendQueues) {
+                        sendInFlightKeys.remove(inFlightKey);
+                        waiters = sendWaiters.remove(inFlightKey);
+                    }
+                }
                 try {
                     if (cb != null) cb.run(res, error);
+                    if (waiters != null) {
+                        for (RequestDelegate waiter : waiters) {
+                            try {
+                                if (waiter != null) {
+                                    waiter.run(res, error);
+                                }
+                            } catch (Throwable e) {
+                                if (e instanceof VirtualMachineError) {
+                                    throw (VirtualMachineError) e;
+                                }
+                                FileLog.e(e);
+                            }
+                        }
+                    }
                 } finally {
                     release.run();
                 }
