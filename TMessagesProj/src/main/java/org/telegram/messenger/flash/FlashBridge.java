@@ -4675,6 +4675,39 @@ public final class FlashBridge {
                                         .dialogsNeedReload));
     }
 
+    /** Admin text may carry **bold** / *italic* / [label](url):
+     *  render formatted in the original top banner, never raw
+     *  markdown. */
+    public static CharSequence announcementText(String raw) {
+        if (raw == null) return "";
+        String text = raw.replaceAll("\\[([^\\]]+)\\]\\([^)]+\\)", "$1");
+        android.text.SpannableStringBuilder out =
+                new android.text.SpannableStringBuilder();
+        int i = 0;
+        while (i < text.length()) {
+            boolean bold = text.startsWith("**", i);
+            boolean italic = !bold && text.charAt(i) == '*';
+            if (bold || italic) {
+                String mark = bold ? "**" : "*";
+                int end = text.indexOf(mark, i + mark.length());
+                if (end > i + mark.length()) {
+                    int start = out.length();
+                    out.append(text.substring(i + mark.length(), end));
+                    out.setSpan(new android.text.style.StyleSpan(bold
+                                    ? android.graphics.Typeface.BOLD
+                                    : android.graphics.Typeface.ITALIC),
+                            start, out.length(),
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    i = end + mark.length();
+                    continue;
+                }
+            }
+            out.append(text.charAt(i));
+            i++;
+        }
+        return out;
+    }
+
     /** Tap: record click, open the exact original screen. */
     public static void openAnnouncementTarget(
             org.telegram.ui.ActionBar.BaseFragment fragment,
@@ -4731,9 +4764,74 @@ public final class FlashBridge {
                                     "announcement"));
                     break;
                 case "stars":
-                case "gifts":
                     fragment.presentFragment(
                             new org.telegram.ui.Stars.StarsIntroActivity());
+                    break;
+                case "gifts":
+                    // Exactly like the original gift top banner:
+                    // it opens the gift recipient sheet.
+                    org.telegram.ui.Gifts.GiftRecipientSheet.open();
+                    break;
+                case "profile":
+                    fragment.presentFragment(
+                            org.telegram.ui.ProfileActivity.of(
+                                    UserConfig.getInstance(
+                                            currentAccount())
+                                            .getClientUserId()));
+                    break;
+                case "edit_profile":
+                    fragment.presentFragment(
+                            new org.telegram.ui.UserInfoActivity());
+                    break;
+                case "saved": {
+                    android.os.Bundle args = new android.os.Bundle();
+                    args.putLong("user_id", UserConfig.getInstance(
+                            currentAccount()).getClientUserId());
+                    fragment.presentFragment(
+                            new org.telegram.ui.ChatActivity(args));
+                    break;
+                }
+                case "contacts":
+                    fragment.presentFragment(
+                            new org.telegram.ui.ContactsActivity(null));
+                    break;
+                case "calls":
+                    fragment.presentFragment(
+                            new org.telegram.ui.CallLogActivity());
+                    break;
+                case "notifications":
+                    fragment.presentFragment(new org.telegram.ui
+                            .NotificationsSettingsActivity());
+                    break;
+                case "privacy":
+                    fragment.presentFragment(
+                            new org.telegram.ui.PrivacySettingsActivity());
+                    break;
+                case "data_storage":
+                    fragment.presentFragment(
+                            new org.telegram.ui.DataSettingsActivity());
+                    break;
+                case "appearance":
+                    fragment.presentFragment(new org.telegram.ui
+                            .ThemeActivity(org.telegram.ui.ThemeActivity
+                                    .THEME_TYPE_BASIC));
+                    break;
+                case "folders":
+                    fragment.presentFragment(
+                            new org.telegram.ui.FiltersSetupActivity());
+                    break;
+                case "devices":
+                    fragment.presentFragment(
+                            new org.telegram.ui.SessionsActivity(0));
+                    break;
+                case "language":
+                    fragment.presentFragment(
+                            new org.telegram.ui.LanguageSelectActivity());
+                    break;
+                case "stickers":
+                    fragment.presentFragment(new org.telegram.ui
+                            .StickersActivity(org.telegram.messenger
+                                    .MediaDataController.TYPE_IMAGE, null));
                     break;
                 case "marketplace":
                     fragment.presentFragment(

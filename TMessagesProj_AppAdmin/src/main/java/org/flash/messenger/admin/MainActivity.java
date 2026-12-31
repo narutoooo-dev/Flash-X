@@ -30,6 +30,7 @@ import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatActionCell;
+import org.telegram.ui.Cells.DialogsHintCell;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.ProfileSearchCell;
 import org.telegram.ui.Cells.ShadowSectionCell;
@@ -5444,44 +5445,48 @@ public class MainActivity extends Activity {
     private LinearLayout announcePreview(String title, String body) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         box.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        JSONObject official = obj("id", "flash-official", "display_name", "Flash",
-                "username", "flash", "is_verified", true, "is_official", true,
-                "is_premium", false, "is_scam", false, "is_fake", false,
-                "role", "owner", "avatar_url", "");
+        // Exact original top banner cell, same as in the main app.
+        DialogsHintCell cell = new DialogsHintCell(this);
+        cell.setBackground(Theme.getSelectorDrawable(false));
+        String peerName = "";
+        String peerAvatar = "";
         if (announceTargetPeer != null) {
-            JSONObject peer = announceTargetPeer;
-            String peerName = peer.optString("display_name", "");
+            peerName = announceTargetPeer.optString("display_name", "");
             if (peerName.isEmpty() || "null".equals(peerName))
-                peerName = peer.optString("title", "");
+                peerName = announceTargetPeer.optString("title", "");
             if (peerName.isEmpty() || "null".equals(peerName))
-                peerName = peer.optString("username", "");
-            String peerAvatar = peer.optString("avatar_url", "");
+                peerName = announceTargetPeer.optString("username", "");
+            peerAvatar = announceTargetPeer.optString("avatar_url", "");
             if (peerAvatar.isEmpty() || "null".equals(peerAvatar))
-                peerAvatar = peer.optString("photo_url", "");
-            addTo(box, profilePreview(peerName,
-                    peer.optString("username", ""),
-                    "الهدف المختار للإعلان", peerAvatar,
-                    peer.optString("id", peer.optString("username", "")),
-                    peer.optBoolean("is_verified"),
-                    peer.optBoolean("is_official"),
-                    peer.optBoolean("is_premium"),
-                    peer.optBoolean("is_scam"),
-                    peer.optBoolean("is_fake")));
-        } else {
-            addPeerRow(box, tlUser(official, false), "Flash",
-                    "حساب رسمي • @flash", true, null);
+                peerAvatar = announceTargetPeer.optString("photo_url", "");
         }
-        TextDetailSettingsCell cell = new TextDetailSettingsCell(this);
-        cell.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        cell.setTextAndValue(title.isEmpty() ? "عنوان الإعلان" : stripMarkdown(title),
-                body.isEmpty() ? "نص الإعلان" : stripMarkdown(body), false);
-        addTo(box, cell);
-        ChatActionCell banner = new ChatActionCell(this);
-        banner.setCustomText("إعلان رسمي من إدارة Flash X");
-        box.addView(banner, LayoutHelper.createLinear(
-                LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 8, 16, 12));
+        org.telegram.ui.Components.AvatarDrawable drawable =
+                new org.telegram.ui.Components.AvatarDrawable();
+        drawable.setBounds(0, 0, org.telegram.messenger.AndroidUtilities.dp(36),
+                org.telegram.messenger.AndroidUtilities.dp(36));
+        drawable.setColor(Theme.getColor(Theme.key_avatar_backgroundBlue));
+        drawable.setText(peerName.isEmpty()
+                ? (title.isEmpty() ? "F" : stripMarkdown(title)) : peerName);
+        cell.showImage();
+        cell.imageView.setRoundRadius(org.telegram.messenger.AndroidUtilities.dp(18));
+        if (peerAvatar.startsWith("http")) {
+            cell.imageView.setImage(peerAvatar, "72_72", drawable);
+        } else if (!peerAvatar.isEmpty() && !"null".equals(peerAvatar)) {
+            String path = peerAvatar.replaceFirst("^/+", "")
+                    .replaceFirst("^avatars/", "");
+            cell.imageView.setImage(
+                    org.telegram.messenger.flash.FlashServerConfig.STORAGE_URL
+                            + "/object/public/avatars/" + path,
+                    "72_72", drawable);
+        } else {
+            cell.imageView.setImageDrawable(drawable);
+        }
+        cell.setText(title.isEmpty() ? "عنوان الإعلان" : stripMarkdown(title),
+                body.isEmpty() ? "نص الإعلان" : stripMarkdown(body));
+        cell.setOnCloseListener(v -> {});
+        box.addView(cell, LayoutHelper.createLinear(
+                LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         return box;
     }
 
@@ -5494,7 +5499,7 @@ public class MainActivity extends Activity {
     private void showAnnounce() {
         announceTargetPeer = null;
         screen("إعلان رسمي", true);
-        info("يظهر كبنر صغير أسفل شريط البحث في قائمة المحادثات. اختر الهدف من القائمة، وعند الضغط يفتح الشاشة الأصلية المقصودة مباشرة.");
+        info("يظهر في البانر العلوي الأصلي أعلى قائمة المحادثات، بنفس شكل بانر الهدايا وأعياد الميلاد في التطبيق الأصلي. أنت تتحكم في كل محتواه: العنوان والنص والجمهور والإغلاق والمدة، واختر إجراء الضغط من القائمة فيفتح الشاشة الأصلية المقصودة مباشرة.");
         EditTextBoldCursor title = field("العنوان", false);
         EditTextBoldCursor body = field("نص الإعلان", false);
         body.setMaxLines(6);
@@ -5504,15 +5509,25 @@ public class MainActivity extends Activity {
         endsHours.setInputType(InputType.TYPE_CLASS_NUMBER);
         EditTextBoldCursor maxViews = field("أقصى ظهور للمستخدم يوميًا (0 = بلا حد)", false);
         maxViews.setInputType(InputType.TYPE_CLASS_NUMBER);
-        final String[] kinds = {"none", "auction", "reserved",
-                "premium_username", "premium", "stars", "gifts",
-                "marketplace", "wallet", "ads", "channel", "user",
-                "bot", "group", "settings", "url"};
-        final String[] kindLabels = {"بدون هدف", "مزاد يوزرنيم",
-                "يوزرنيم محجوز", "يوزرنيم مميز للشراء", "بريميوم",
-                "النجوم", "الهدايا", "سوق الهدايا واليوزرات",
-                "محفظة GRAM", "شراء إعلانات Flash", "قناة",
-                "مستخدم", "بوت", "مجموعة", "الإعدادات", "رابط خارجي"};
+        final String[] kinds = {"none", "gifts", "marketplace",
+                "premium", "stars", "wallet", "profile",
+                "edit_profile", "saved", "contacts", "calls",
+                "settings", "notifications", "privacy",
+                "data_storage", "appearance", "folders", "devices",
+                "language", "stickers", "ads", "auction", "reserved",
+                "premium_username", "channel", "user", "bot", "group",
+                "url"};
+        final String[] kindLabels = {"بدون هدف",
+                "الهدايا (كبانر الهدايا الأصلي)", "سوق الهدايا",
+                "بريميوم", "النجوم", "محفظة GRAM", "الملف الشخصي",
+                "تعديل الملف الشخصي", "الرسائل المحفوظة",
+                "جهات الاتصال", "المكالمات", "الإعدادات",
+                "الإشعارات والأصوات", "الخصوصية والأمان",
+                "البيانات والتخزين", "المظهر", "مجلدات المحادثات",
+                "الأجهزة", "اللغة", "الملصقات",
+                "شراء إعلانات Flash", "مزاد يوزرنيم",
+                "يوزرنيم محجوز", "يوزرنيم مميز للشراء", "قناة",
+                "مستخدم", "بوت", "مجموعة", "رابط خارجي"};
         final int[] kindIndex = {0};
         final String[] audiences = {"all", "free", "premium"};
         final String[] audienceLabels = {"كل المستخدمين",
@@ -5521,7 +5536,7 @@ public class MainActivity extends Activity {
         final boolean[] enabled = {true};
         final boolean[] dismissible = {true};
         final String[] editingId = {null};
-        header("معاينة حية — كما يظهر أسفل البحث");
+        header("معاينة حية — البانر العلوي الأصلي كما يظهر للمستخدم");
         LinearLayout previewBox = new LinearLayout(this);
         previewBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(previewBox, LayoutHelper.createLinear(

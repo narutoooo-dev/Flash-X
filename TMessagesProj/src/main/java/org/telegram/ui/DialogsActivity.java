@@ -5965,6 +5965,97 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 false,
                 true
             );
+        } else if (folderId == 0 && communityId == 0 && org.telegram.messenger.flash.FlashBridge.announcementBanner() != null) {
+            // Official announcement: the exact original top banner
+            // (DialogsHintCell in topPanelLayout, same surface as the
+            // birthday/gift/passkey banners). Every content field is
+            // Admin-controlled on our server: title, body, avatar or
+            // action icon, dismissible, and the tap destination.
+            final org.json.JSONObject banner = org.telegram.messenger.flash.FlashBridge.announcementBanner();
+            dialogsHintCellVisible = true;
+            dialogsHintCell.setOnClickListener(v -> {
+                org.telegram.messenger.flash.FlashBridge.openAnnouncementTarget(DialogsActivity.this, banner);
+            });
+            final org.telegram.ui.Components.AvatarDrawable avatarDrawable = new org.telegram.ui.Components.AvatarDrawable();
+            avatarDrawable.setBounds(0, 0, dp(36), dp(36));
+            avatarDrawable.setColor(Theme.getColor(Theme.key_avatar_backgroundBlue));
+            String targetTitle = banner.optString("target_title", "");
+            avatarDrawable.setText(targetTitle.isEmpty() || "null".equals(targetTitle)
+                    ? banner.optString("title", "F") : targetTitle);
+            String avatarUrl = banner.optString("avatar_url", "");
+            dialogsHintCell.showImage();
+            dialogsHintCell.imageView.setRoundRadius(dp(18));
+            if (avatarUrl.startsWith("http")) {
+                dialogsHintCell.imageView.setImage(avatarUrl, "72_72", avatarDrawable);
+            } else if (!avatarUrl.isEmpty() && !"null".equals(avatarUrl)) {
+                String path = avatarUrl.replaceFirst("^/+", "").replaceFirst("^avatars/", "");
+                dialogsHintCell.imageView.setImage(
+                        org.telegram.messenger.flash.FlashServerConfig.STORAGE_URL
+                                + "/object/public/avatars/" + path,
+                        "72_72", avatarDrawable);
+            } else {
+                int iconRes = 0;
+                switch (banner.optString("target_kind", "none")) {
+                    case "gifts":
+                    case "marketplace":
+                        iconRes = R.drawable.filled_gift_send;
+                        break;
+                    case "premium":
+                    case "auction":
+                    case "reserved":
+                    case "premium_username":
+                        iconRes = R.drawable.filled_crown_on;
+                        break;
+                    case "wallet":
+                        iconRes = R.drawable.filled_wallet;
+                        break;
+                    case "profile":
+                    case "edit_profile":
+                        iconRes = R.drawable.filled_profile_photo_20;
+                        break;
+                    case "saved":
+                        iconRes = R.drawable.outline_saved_24;
+                        break;
+                    case "contacts":
+                        iconRes = R.drawable.msg_contacts;
+                        break;
+                    case "calls":
+                        iconRes = R.drawable.msg_calls;
+                        break;
+                    case "notifications":
+                        iconRes = R.drawable.msg_notifications;
+                        break;
+                    case "language":
+                        iconRes = R.drawable.msg_language;
+                        break;
+                    case "folders":
+                        iconRes = R.drawable.msg_folders;
+                        break;
+                    case "settings":
+                    case "privacy":
+                    case "data_storage":
+                    case "appearance":
+                    case "devices":
+                    case "stickers":
+                        iconRes = R.drawable.msg_settings;
+                        break;
+                    default:
+                        break;
+                }
+                if (iconRes != 0 && getContext() != null) {
+                    avatarDrawable.setCustomIcon(getContext().getResources().getDrawable(iconRes));
+                }
+                dialogsHintCell.imageView.setImageDrawable(avatarDrawable);
+            }
+            dialogsHintCell.setText(
+                    org.telegram.messenger.flash.FlashBridge.announcementText(banner.optString("title", "")),
+                    org.telegram.messenger.flash.FlashBridge.announcementText(banner.optString("body", "")));
+            if (banner.optBoolean("dismissible", true)) {
+                dialogsHintCell.setOnCloseListener(v -> {
+                    org.telegram.messenger.flash.FlashBridge.dismissAnnouncement(banner);
+                    updateDialogsHint();
+                });
+            }
         } else if (folderId == 0 && communityId == 0 && getMessagesController().pendingSuggestions.contains("SETUP_PASSKEY")) {
             dialogsHintCellVisible = true;
             dialogsHintCell.setOnClickListener(v -> {

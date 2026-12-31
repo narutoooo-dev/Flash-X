@@ -58,7 +58,6 @@ import org.telegram.ui.Cells.DialogCell;
 import org.telegram.ui.Cells.DialogMeUrlCell;
 import org.telegram.ui.Cells.DialogsEmptyCell;
 import org.telegram.ui.Cells.DialogsHintCell;
-import org.telegram.ui.Cells.FlashAnnouncementCell;
 import org.telegram.ui.Cells.DialogsRequestedEmptyCell;
 import org.telegram.ui.Cells.GraySectionCell;
 import org.telegram.ui.Cells.HeaderCell;
@@ -112,8 +111,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             VIEW_TYPE_GRAY_SECTION = 20,
             VIEW_TYPE_FORWARD_TO_STORIES_CELL = 21,
             VIEW_TYPE_HEADER_3 = 22,
-            VIEW_TYPE_DIALOG_COMMUNITY = 23,
-            VIEW_TYPE_FLASH_ANNOUNCEMENT = 24;
+            VIEW_TYPE_DIALOG_COMMUNITY = 23;
 
     private Context mContext;
     private ArchiveHintCell archiveHintCell;
@@ -879,25 +877,6 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             case VIEW_TYPE_FOLDER_UPDATE_HINT:
                 view = new DialogsHintCell(mContext);
                 break;
-            case VIEW_TYPE_FLASH_ANNOUNCEMENT: {
-                FlashAnnouncementCell announcementCell =
-                        new FlashAnnouncementCell(mContext);
-                announcementCell.setDelegate(new FlashAnnouncementCell.Delegate() {
-                    @Override public void onAnnouncementClick(
-                            org.json.JSONObject banner) {
-                        org.telegram.messenger.flash.FlashBridge
-                                .openAnnouncementTarget(parentFragment,
-                                        banner);
-                    }
-                    @Override public void onAnnouncementDismiss(
-                            org.json.JSONObject banner) {
-                        org.telegram.messenger.flash.FlashBridge
-                                .dismissAnnouncement(banner);
-                    }
-                });
-                view = announcementCell;
-                break;
-            }
             case VIEW_TYPE_STORIES: {
                 view = new View(mContext) {
                     @Override
@@ -957,12 +936,6 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
     @Override
     public void onBindViewHolder(RecyclerView.ViewHolder holder, int i) {
         switch (holder.getItemViewType()) {
-            case VIEW_TYPE_FLASH_ANNOUNCEMENT: {
-                ((FlashAnnouncementCell) holder.itemView).setBanner(
-                        org.telegram.messenger.flash.FlashBridge
-                                .announcementBanner());
-                break;
-            }
             case VIEW_TYPE_FORWARD_TO_STORIES_CELL: {
                 TLGen_Dialog nextDialog = (TLGen_Dialog) getItem(i + 1);
 
@@ -1707,15 +1680,6 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
         dialogsCount = array.size();
         isEmpty = false;
-        // Official announcement banner: first row of the main
-        // chat list, directly under Search Chats. Main list only
-        // (no folders/search/archive), never covers a dialog.
-        if (dialogsType == 0 && folderId == 0 && communityId == 0
-                && org.telegram.messenger.flash.FlashBridge
-                        .announcementBanner() != null) {
-            itemInternals.add(new ItemInternal(
-                    VIEW_TYPE_FLASH_ANNOUNCEMENT));
-        }
         if (dialogsCount == 0 && parentFragment.isArchive()) {
             itemInternals.add(new ItemInternal(VIEW_TYPE_ARCHIVE_FULLSCREEN));
             return;
