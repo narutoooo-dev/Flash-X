@@ -5036,7 +5036,19 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 str = AndroidUtilities.replaceTags(LocaleController.formatString(R.string.SimBindWaitingSms, LocaleController.addNbsp(number)));
             } else {
                 if (currentType == AUTH_TYPE_MESSAGE) {
-                    str = "أرسل الرمز إلى بوت التحقق وشارك رقم هاتفك، وسيكتمل تسجيل الدخول تلقائيًا هنا.";
+                    // Anonymous (+888) numbers get their code in the
+                    // owner's Flash Messenger chat; normal numbers go
+                    // through the verification bot. The source text
+                    // must say which one actually happened, in the
+                    // app language.
+                    String digits = phone == null ? ""
+                            : phone.replaceAll("[^0-9]", "");
+                    if (digits.matches("888[0-9]{8}")) {
+                        str = AndroidUtilities.replaceTags(
+                                getString(R.string.SentAnonymousNumberCode));
+                    } else {
+                        str = getString(R.string.SentBotVerifyCode);
+                    }
                 } else if (currentType == AUTH_TYPE_SMS) {
                     str = AndroidUtilities.replaceTags(LocaleController.formatString("SentSmsCode", R.string.SentSmsCode, LocaleController.addNbsp(number)));
                 } else if (currentType == AUTH_TYPE_FLASH_CALL) {

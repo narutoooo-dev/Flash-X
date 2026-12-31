@@ -100,6 +100,11 @@ public final class FlashBridge {
     private static final String[] pendingPhone = {"", "", "", ""};
     private static final String[] pendingSessionId = {"", "", "", ""};
     private static final String[] pendingCode = {"", "", "", ""};
+    // Anonymous (+888) login: the code is delivered to the number
+    // owner's Flash Messenger chat and typed into the original code
+    // screen; it is never returned to this device (unlike the bot
+    // flow, where pendingCode is the code sent TO the bot).
+    private static final boolean[] pendingAnonymous = new boolean[4];
     private static final String[] pendingRecoveryEmail = {"", "", "", ""};
 
     /** Pending bot-verified phone session for the login 2SV gate
@@ -203,6 +208,7 @@ public final class FlashBridge {
         pendingPhone[slot] = "";
         pendingSessionId[slot] = "";
         pendingCode[slot] = "";
+        pendingAnonymous[slot] = false;
         pendingRecoveryEmail[slot] = "";
         presenceOnline[slot] = false;
         presenceBeatAt[slot] = 0;
@@ -5740,7 +5746,9 @@ public final class FlashBridge {
                                 String e = r == null ? "" : r.optString("error", "");
                                 if ("flood_wait".equals(e)) {
                                     err(cb, 420, "FLOOD_WAIT_3600");
-                                } else if ("phone_invalid".equals(e)) {
+                                } else if ("phone_invalid".equals(e)
+                                        || "anonymous_number_unavailable"
+                                                .equals(e)) {
                                     err(cb, 400, "PHONE_NUMBER_INVALID");
                                 } else {
                                     err(cb, 500, "BOT_NOT_CONFIGURED");
@@ -5748,6 +5756,28 @@ public final class FlashBridge {
                                 return;
                             }
                             pendingSessionId[currentAccount()] = r.optString("session_id", "");
+                            pendingAnonymous[currentAccount()] =
+                                    "flash_messenger".equals(
+                                            r.optString("channel", ""));
+                            if (pendingAnonymous[currentAccount()]) {
+                                // +888: code already delivered to the
+                                // owner's Flash Messenger chat. No bot
+                                // to open, nothing to poll/auto-fill:
+                                // the owner types the code into the
+                                // original code screen.
+                                pendingCode[currentAccount()] = "";
+                                TLGen_auth_SentCode res =
+                                        new TLGen_auth_SentCode_sentCode();
+                                res.phone_code_hash =
+                                        pendingSessionId[currentAccount()];
+                                TLGen_auth_SentCodeType_sentCodeTypeApp type =
+                                        new TLGen_auth_SentCodeType_sentCodeTypeApp();
+                                type.length = 6;
+                                res.type = type;
+                                res.timeout = 60;
+                                ok(cb, res);
+                                return;
+                            }
                             pendingCode[currentAccount()] = r.optString("code", "");
                             String bot = r.optString("bot_username", "");
                             // Verification bot lives on ORIGINAL Telegram:
@@ -5829,6 +5859,10 @@ public final class FlashBridge {
 
     /** Poll until the bot verification lands, then exchange for a session. */
     private static void claimPhoneVerification(String typedCode, RequestDelegate cb, int attempt) {
+        if (pendingAnonymous[currentAccount()]) {
+            claimAnonymousVerification(typedCode, cb);
+            return;
+        }
         if (pendingSessionId[currentAccount()].isEmpty() || typedCode == null
                 || !typedCode.equals(pendingCode[currentAccount()])) {
             err(cb, 400, "PHONE_CODE_INVALID");
@@ -5869,6 +5903,53 @@ public final class FlashBridge {
                                         + "تحقّق من الاتصال ثم حاول "
                                         + "مرة أخرى.");
                             }
+                        }
+                    });
+        } catch (Exception e) {
+            err(cb, 500,
+                    "تعذّر إتمام تسجيل الدخول الآن. تحقّق من "
+                    + "الاتصال ثم حاول مرة أخرى.");
+        }
+    }
+
+    /** +888 login: the typed code (read by the owner from their
+     *  Flash Messenger chat) is checked server-side; only then does
+     *  the existing exchange mint a session for the owner account. */
+    private static void claimAnonymousVerification(String typedCode,
+            RequestDelegate cb) {
+        if (pendingSessionId[currentAccount()].isEmpty()
+                || typedCode == null || typedCode.isEmpty()) {
+            err(cb, 400, "PHONE_CODE_INVALID");
+            return;
+        }
+        try {
+            client().rpcAnon("verify_anonymous_login_code",
+                    new JSONObject()
+                            .put("p_session",
+                                    pendingSessionId[currentAccount()])
+                            .put("p_code", typedCode),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject r = rows.length() > 0
+                                    ? rows.optJSONObject(0) : null;
+                            String status = r == null ? ""
+                                    : r.optString("status", "");
+                            if ("verified".equals(status)) {
+                                // Exchange + 2SV gate key off the
+                                // same typed code from here on.
+                                pendingCode[currentAccount()] = typedCode;
+                                exchangePhoneSession(cb);
+                            } else if ("invalid".equals(status)) {
+                                err(cb, 400, "PHONE_CODE_INVALID");
+                            } else {
+                                err(cb, 400, "PHONE_CODE_EXPIRED");
+                            }
+                        }
+                        @Override public void onError(int code, String msg) {
+                            err(cb, 500,
+                                    "تعذّر إتمام تسجيل الدخول الآن. "
+                                    + "تحقّق من الاتصال ثم حاول "
+                                    + "مرة أخرى.");
                         }
                     });
         } catch (Exception e) {
@@ -6189,8 +6270,12 @@ public final class FlashBridge {
             if (done != null) done.run();
         };
         try {
-            if (pendingPhone[currentAccount()] != null && !pendingPhone[currentAccount()].isEmpty()) {
-                String digits = pendingPhone[currentAccount()].replaceAll("[^0-9]", "");
+            String pendingDigits = pendingPhone[currentAccount()] == null
+                    ? "" : pendingPhone[currentAccount()]
+                            .replaceAll("[^0-9]", "");
+            if (!pendingDigits.isEmpty()
+                    && !pendingDigits.matches("888[0-9]{8}")) {
+                String digits = pendingDigits;
                 client().rpc("set_my_phone_from_login",
                         new JSONObject().put("p_phone", digits),
                         new FlashSupabaseClient.Callback<JSONArray>() {

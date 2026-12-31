@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="SentBotVerifyCode">Send the code to the verification bot and share your phone number, and sign-in will complete automatically here.</string>
+    <string name="SentAnonymousNumberCode">We\'ve sent the code to your **Flash Messenger** chat in Flash X. Enter it here to sign in with your anonymous number.</string>
+</resources>
