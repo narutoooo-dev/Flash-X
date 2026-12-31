@@ -8,7 +8,7 @@ import androidx.annotation.Nullable;
 
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 public class WebViewRequestProps {
 
@@ -22,7 +22,7 @@ public class WebViewRequestProps {
     public int replyToMsgId;
     public long monoforumTopicId;
     public boolean silent;
-    public TLRPC.BotApp app;
+    public TLGen_BotApp app;
     // Flash X: id/access_hash kept separately so a minimized mini app
     // restored after a process restart (no live BotApp object) can
     // re-request its WebView exactly like the original TYPE_WEB_VIEW_BOT_APP.
@@ -30,7 +30,7 @@ public class WebViewRequestProps {
     public long appAccessHash;
     public boolean allowWrite;
     public String startParam;
-    public TLRPC.User botUser;
+    public TLGen_User botUser;
     public int flags;
     public boolean compact;
     public boolean fullscreen;
@@ -49,10 +49,10 @@ public class WebViewRequestProps {
         int replyToMsgId,
         long monoforumTopicId,
         boolean silent,
-        TLRPC.BotApp app,
+        TLGen_BotApp app,
         boolean allowWrite,
         String startParam,
-        TLRPC.User botUser,
+        TLGen_User botUser,
         int flags,
         boolean compact,
         boolean fullscreen
