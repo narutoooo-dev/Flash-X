@@ -1922,6 +1922,7 @@ public class MainActivity extends Activity {
         iconRow("الهدايا وإنشاء هدية", R.drawable.msg_gift_premium, true, v -> showGifts());
         iconRow("تقييم النجوم والمستويات", R.drawable.msg_premium_liststar, true, v -> showRatingConfig());
         iconRow("اليوزرات المميزة", R.drawable.msg_premium_badge, true, v -> showUsernames());
+        iconRow("الأرقام المجهولة ‎+888", R.drawable.msg_premium_badge, true, v -> showAnonymousNumbers());
         iconRow("الدفع والأسعار (المالك فقط)", R.drawable.msg_payment_card, true, v -> showPayments());
         iconRow("المحفظة الداخلية (بطاقة GRAM)", R.drawable.msg_payment_card, true, v -> showWallet());
         iconRow("إعلانات Flash (مراجعة وأسعار)", R.drawable.msg_channel, true, v -> showFlashAds());
@@ -5281,6 +5282,126 @@ public class MainActivity extends Activity {
         cell.setTextAndValue("السعر بالنجوم", price + " نجمة • " + status, false);
         addTo(box, cell);
         return box;
+    }
+
+    private void showAnonymousNumbers() {
+        screen("الأرقام المجهولة ‎+888", true);
+        EditTextBoldCursor number = field("الرقم (888 ثم 8 أرقام)", false);
+        number.setInputType(InputType.TYPE_CLASS_PHONE);
+        EditTextBoldCursor price = field("السعر بالنجوم", false);
+        price.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditTextBoldCursor target = field("يوزرنيم المستلم عند المنح (بدون @)", false);
+        shadow();
+        row("إنشاء / تسعير رقم متاح للبيع", null, false, v -> {
+            String n = number.getText().toString().replaceAll("[^0-9]", "");
+            long value;
+            try {
+                value = Long.parseLong(price.getText().toString().trim());
+            } catch (Exception e) { toast("راجع السعر"); return; }
+            if (!n.matches("888[0-9]{8}") || value <= 0) {
+                toast("الرقم يبدأ بـ 888 ثم 8 أرقام، والسعر أكبر من صفر");
+                return;
+            }
+            confirmSummary("إنشاء / تسعير رقم مجهول",
+                    new String[]{"الرقم", "السعر", "الحالة"},
+                    new String[]{"+" + n, value + " نجمة", "متاح للشراء في سوق الهدايا والموقع"},
+                    "تنفيذ", false,
+                    () -> rpcDone("admin_upsert_anonymous_number", obj(
+                            "p_number", n, "p_price", value,
+                            "p_status", "available")));
+        });
+        row("حجز الرقم (غير متاح للشراء)", null, false, v -> {
+            String n = number.getText().toString().replaceAll("[^0-9]", "");
+            if (!n.matches("888[0-9]{8}")) { toast("راجع الرقم"); return; }
+            confirmSummary("حجز رقم مجهول",
+                    new String[]{"الرقم", "الحالة"},
+                    new String[]{"+" + n, "محجوز — لا يظهر للشراء"},
+                    "حجز", false,
+                    () -> rpcDone("admin_upsert_anonymous_number", obj(
+                            "p_number", n, "p_price", 0,
+                            "p_status", "reserved")));
+        });
+        row("منح الرقم لمستخدم", null, false, v -> {
+            String n = number.getText().toString().replaceAll("[^0-9]", "");
+            String user = target.getText().toString().trim()
+                    .replace("@", "");
+            if (!n.matches("888[0-9]{8}") || user.isEmpty()) {
+                toast("راجع الرقم ويوزرنيم المستلم");
+                return;
+            }
+            confirmSummary("منح رقم مجهول",
+                    new String[]{"الرقم", "المستلم"},
+                    new String[]{"+" + n, "@" + user},
+                    "منح", false,
+                    () -> rpcDone("admin_grant_anonymous_number", obj(
+                            "p_number", n, "p_username", user)));
+        });
+        row("سحب الرقم من مالكه وإتاحته للبيع", null, false, v -> {
+            String n = number.getText().toString().replaceAll("[^0-9]", "");
+            if (!n.matches("888[0-9]{8}")) { toast("راجع الرقم"); return; }
+            confirmSummary("سحب رقم مجهول",
+                    new String[]{"الرقم", "الإجراء"},
+                    new String[]{"+" + n, "يُسحب من مالكه ويعود متاحًا بسعره الحالي"},
+                    "سحب", true,
+                    () -> rpcDone("admin_revoke_anonymous_number", obj(
+                            "p_number", n)));
+        });
+        shadow();
+        header("الأرقام الحالية");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        root.addView(box, LayoutHelper.createLinear(
+                LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        shadow();
+        select("anonymous_numbers",
+                "select=number,status,price_stars,resale_stars,is_active,profiles!anonymous_numbers_owner_id_fkey(username,display_name)&order=number.asc&limit=200",
+                (rows, error) -> ui(() -> {
+                    box.removeAllViews();
+                    if (rows == null || rows.length() == 0) {
+                        TextInfoPrivacyCell empty =
+                                new TextInfoPrivacyCell(this);
+                        empty.setText(error != null
+                                ? "تعذّر التحميل"
+                                : "لا توجد أرقام مجهولة بعد");
+                        addTo(box, empty);
+                        return;
+                    }
+                    for (int i = 0; i < rows.length(); i++) {
+                        JSONObject u = rows.optJSONObject(i);
+                        if (u == null) continue;
+                        JSONObject owner = u.optJSONObject("profiles");
+                        String status = u.optString("status", "");
+                        String state = "owned".equals(status)
+                                ? "مملوك" + (owner == null ? ""
+                                        : " — @" + owner.optString(
+                                                "username", ""))
+                                : "reserved".equals(status)
+                                        ? "محجوز" : "متاح للشراء";
+                        long resale = u.isNull("resale_stars") ? 0
+                                : u.optLong("resale_stars", 0);
+                        long shown = resale > 0 ? resale
+                                : u.optLong("price_stars", 0);
+                        TextDetailSettingsCell cell =
+                                new TextDetailSettingsCell(this);
+                        cell.setBackgroundColor(Theme.getColor(
+                                Theme.key_windowBackgroundWhite));
+                        cell.setTextAndValue(
+                                "+" + u.optString("number", ""),
+                                state + (shown > 0
+                                        ? " • " + shown + " نجمة" : "")
+                                        + (resale > 0
+                                                ? " (معروض للبيع)" : "")
+                                        + (u.optBoolean("is_active",
+                                                false)
+                                                ? " • ظاهر في البروفايل"
+                                                : ""),
+                                i < rows.length() - 1);
+                        final String num = u.optString("number", "");
+                        cell.setOnClickListener(v ->
+                                number.setText(num));
+                        addTo(box, cell);
+                    }
+                }));
     }
 
     private void showUsernames() {

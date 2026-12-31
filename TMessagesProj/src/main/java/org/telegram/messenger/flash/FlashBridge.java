@@ -395,9 +395,24 @@ public final class FlashBridge {
 
     private static void getCollectibleInfo(
             TLMethod_fragment_getCollectibleInfo req, RequestDelegate cb) {
+        if (req.collectible
+                instanceof TLGen_InputCollectible_inputCollectiblePhone) {
+            // Anonymous (+888) collectible numbers on our own
+            // server, Fragment-style; the original profile phone
+            // row opens the original collectible phone sheet.
+            String phone = ((TLGen_InputCollectible_inputCollectiblePhone)
+                    req.collectible).phone;
+            FlashNumbers.fetchInfo(phone, info -> {
+                if (info == null) {
+                    errSilent(cb, "COLLECTIBLE_NOT_FOUND");
+                    return;
+                }
+                ok(cb, FlashNumbers.collectibleObject(info, phone));
+            });
+            return;
+        }
         if (!(req.collectible
                 instanceof TLGen_InputCollectible_inputCollectibleUsername)) {
-            // Collectible phone numbers are not part of our server.
             errSilent(cb, "COLLECTIBLE_NOT_FOUND");
             return;
         }
@@ -433,6 +448,14 @@ public final class FlashBridge {
                 + (info == null ? fallbackName
                         : info.optString("username", fallbackName));
         return res;
+    }
+
+    /** After a number buy/sell/assign: refresh self profile (the
+     *  displayed +888 number) and dialogs, like a username buy. */
+    public static void afterNumberChange() {
+        lastSelfProfileFetchAt[currentAccount()] = 0;
+        ensureSelfProfile(null);
+        loadDialogs(null);
     }
 
     /** Buy an available collectible username with Stars (server
@@ -5982,7 +6005,7 @@ public final class FlashBridge {
             + "is_scam,is_fake,is_frozen,last_seen_at,birthday,color_index,profile_color_index,"
             + "emoji_status_document_id,background_emoji_id,"
             + "profile_background_emoji_id,personal_channel_id,"
-            + "business,collectible_style,emoji_status_until,created_at,updated_at,"
+            + "business,collectible_style,emoji_status_until,anonymous_number,created_at,updated_at,"
             + "premium_usernames!premium_usernames_owner_id_fkey"
             + "(username,is_active,is_editable,display_order,status)";
 
@@ -6483,6 +6506,14 @@ public final class FlashBridge {
                 && (self || user.contact || !hasName)) {
             user.phone = phone;
         }
+        // Assigned anonymous (+888) collectible number: the public
+        // displayed number, shown in the original profile phone row
+        // for everyone (tapping it opens the collectible sheet).
+        String anonNumber = profile.optString("anonymous_number", null);
+        if (anonNumber != null && FlashNumbers.isAnonymousNumber(
+                anonNumber)) {
+            user.phone = FlashNumbers.normalize(anonNumber);
+        }
         user.color = peerColor(profile, "color_index", "background_emoji_id",
                 "name");
         user.profile_color = peerColor(profile, "profile_color_index",
@@ -6578,6 +6609,7 @@ public final class FlashBridge {
         // a name for a non-contact: the number must not replace it
         // in the original chat title (see phone gate above).
         if (!self && !user.contact && user.phone != null
+                && !FlashNumbers.isAnonymousNumber(user.phone)
                 && ((user.first_name != null
                         && !user.first_name.isEmpty())
                     || (user.username != null

@@ -60,6 +60,7 @@ import org.json.JSONObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.flash.FlashBridge;
+import org.telegram.messenger.flash.FlashNumbers;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.tl.TL_wallet;
 import org.telegram.tlgen.*;
@@ -184,10 +185,14 @@ public class FragmentUsernameBottomSheet {
         final String crypto_money = BillingController.getInstance().formatCurrency(info.crypto_amount, info.crypto_currency);
 
         // Our server state behind this original sheet: real Stars
-        // price, owner and purchase/reserve/auction state. Without it
-        // (collectible phone) the original rendering is unchanged.
+        // price, owner and purchase/reserve/auction state, for
+        // collectible usernames and anonymous (+888) numbers alike.
         final JSONObject serverInfo = type == TYPE_USERNAME
-                ? FlashBridge.collectibleUsernameInfo(name) : null;
+                ? FlashBridge.collectibleUsernameInfo(name)
+                : FlashNumbers.cachedInfo(name);
+        final boolean isNumber = type == TYPE_PHONE;
+        final String displayName = isNumber
+                ? FlashNumbers.format(name) : "@" + name;
         final String serverStatus = serverInfo == null ? ""
                 : serverInfo.optString("status", "");
         final String serverKind = serverInfo == null ? ""
@@ -204,47 +209,72 @@ public class FragmentUsernameBottomSheet {
                 && serverInfo.optBoolean("is_mine", false);
         final boolean marketplaceEnabled = serverInfo != null
                 && serverInfo.optBoolean("marketplace_enabled", false);
-        final long listingPrice = listing == null ? 0
-                : listing.optLong("price_stars", 0);
+        final long resalePrice = serverInfo == null
+                || serverInfo.isNull("resale_stars") ? 0
+                : serverInfo.optLong("resale_stars", 0);
+        final long listingPrice = listing != null
+                ? listing.optLong("price_stars", 0) : resalePrice;
+        final boolean listed = listing != null || resalePrice > 0;
         final boolean purchasable = serverInfo != null
                 && (serverInfo.optBoolean("purchasable", false)
-                        || listing != null)
+                        || listed)
                 && !mine;
         final String priceText = "XTR "
                 + LocaleController.formatNumber(
-                        listing != null ? listingPrice : serverPrice, ',');
+                        listed ? listingPrice : serverPrice, ',');
 
         String title;
         String message;
         String link;
-        if (type == TYPE_USERNAME && serverInfo != null) {
-            link = MessagesController.getInstance(UserConfig.selectedAccount).linkPrefix + "/" + name;
+        if (serverInfo != null) {
+            link = isNumber
+                    ? "https://flash.deltadev.me/number/+"
+                            + FlashNumbers.normalize(name)
+                    : MessagesController.getInstance(UserConfig.selectedAccount).linkPrefix + "/" + name;
             if ("owned".equals(serverStatus)) {
-                title = LocaleController.formatString(R.string.FragmentUsernameTitle, "@" + name);
-                if (listing != null && !mine) {
-                    message = LocaleController.formatString(R.string.CollectibleUsernameForSale, priceText);
-                } else if (listing != null) {
-                    message = LocaleController.formatString(R.string.CollectibleUsernameListedByYou, priceText);
+                title = LocaleController.formatString(isNumber
+                        ? R.string.CollectibleNumberTitle
+                        : R.string.FragmentUsernameTitle, displayName);
+                if (listed && !mine) {
+                    message = LocaleController.formatString(isNumber
+                            ? R.string.CollectibleNumberForSale
+                            : R.string.CollectibleUsernameForSale, priceText);
+                } else if (listed) {
+                    message = LocaleController.formatString(isNumber
+                            ? R.string.CollectibleNumberListedByYou
+                            : R.string.CollectibleUsernameListedByYou, priceText);
                 } else if (serverPrice > 0) {
-                    message = LocaleController.formatString(R.string.CollectibleUsernameBought, LocaleController.formatShortDateTime(info.purchase_date), priceText);
+                    message = LocaleController.formatString(isNumber
+                            ? R.string.CollectibleNumberBought
+                            : R.string.CollectibleUsernameBought, LocaleController.formatShortDateTime(info.purchase_date), priceText);
                 } else if ("reserved".equals(serverKind)) {
                     message = getString(R.string.CollectibleUsernameReserved);
                 } else {
-                    message = getString(R.string.CollectibleUsernameOwned);
+                    message = getString(isNumber
+                            ? R.string.CollectibleNumberOwned
+                            : R.string.CollectibleUsernameOwned);
                 }
             } else if (auction != null) {
-                title = LocaleController.formatString(R.string.CollectibleUsernameAvailableTitle, "@" + name);
+                title = LocaleController.formatString(R.string.CollectibleUsernameAvailableTitle, displayName);
                 long bid = Math.max(serverPrice, Math.max(
                         auction.optLong("current_bid_stars", 0),
                         auction.optLong("min_bid_stars", 0)));
                 message = LocaleController.formatString(R.string.CollectibleUsernameAuction,
                         "XTR " + LocaleController.formatNumber(bid, ','));
             } else if (purchasable) {
-                title = LocaleController.formatString(R.string.CollectibleUsernameAvailableTitle, "@" + name);
-                message = LocaleController.formatString(R.string.CollectibleUsernameAvailable, priceText);
+                title = LocaleController.formatString(isNumber
+                        ? R.string.CollectibleNumberAvailableTitle
+                        : R.string.CollectibleUsernameAvailableTitle, displayName);
+                message = LocaleController.formatString(isNumber
+                        ? R.string.CollectibleNumberAvailable
+                        : R.string.CollectibleUsernameAvailable, priceText);
             } else {
-                title = LocaleController.formatString(R.string.CollectibleUsernameAvailableTitle, "@" + name);
-                message = getString(R.string.CollectibleUsernameReserved);
+                title = LocaleController.formatString(isNumber
+                        ? R.string.CollectibleNumberAvailableTitle
+                        : R.string.CollectibleUsernameAvailableTitle, displayName);
+                message = getString(isNumber
+                        ? R.string.CollectibleNumberReserved
+                        : R.string.CollectibleUsernameReserved);
             }
         } else if (type == TYPE_USERNAME) {
             title = LocaleController.formatString(R.string.FragmentUsernameTitle, "@" + name);
@@ -379,17 +409,27 @@ public class FragmentUsernameBottomSheet {
             // Available on our server: buy with Stars in this same
             // original sheet (server deducts atomically; confirmation
             // shows the real price first).
-            button.setText(getString(R.string.CollectibleUsernameBuy), false);
+            button.setText(getString(isNumber
+                    ? R.string.CollectibleNumberBuy
+                    : R.string.CollectibleUsernameBuy), false);
             button.setOnClickListener(v -> {
                 AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
-                builder.setTitle("@" + name);
-                builder.setMessage(LocaleController.formatString(R.string.CollectibleUsernameBuyConfirm, name, priceText));
-                builder.setPositiveButton(getString(R.string.CollectibleUsernameBuy), (dialog, which) -> {
+                builder.setTitle(displayName);
+                builder.setMessage(LocaleController.formatString(isNumber
+                        ? R.string.CollectibleNumberBuyConfirm
+                        : R.string.CollectibleUsernameBuyConfirm,
+                        isNumber ? displayName : name, priceText));
+                builder.setPositiveButton(getString(isNumber
+                        ? R.string.CollectibleNumberBuy
+                        : R.string.CollectibleUsernameBuy), (dialog, which) -> {
                     java.util.function.Consumer<String> afterBuy = error -> AndroidUtilities.runOnUIThread(() -> {
                         if (error == null) {
                             BulletinFactory.of(sheet.getContainer(), resourcesProvider)
                                     .createSimpleBulletin(R.drawable.msg_premium_badge,
-                                            LocaleController.formatString(R.string.CollectibleUsernameBoughtSuccess, name))
+                                            LocaleController.formatString(isNumber
+                                                    ? R.string.CollectibleNumberBoughtSuccess
+                                                    : R.string.CollectibleUsernameBoughtSuccess,
+                                                    isNumber ? displayName : name))
                                     .show();
                             sheet.dismiss();
                         } else {
@@ -400,7 +440,9 @@ public class FragmentUsernameBottomSheet {
                                     .show();
                         }
                     });
-                    if (listing != null) {
+                    if (isNumber) {
+                        FlashNumbers.buy(name, afterBuy);
+                    } else if (listing != null) {
                         FlashBridge.buyMarketplaceListing(
                                 listing.optString("id", ""), afterBuy);
                     } else {
@@ -410,11 +452,10 @@ public class FragmentUsernameBottomSheet {
                 builder.setNegativeButton(getString(R.string.Cancel), null);
                 builder.show();
             });
-        } else if (mine && listing != null) {
+        } else if (mine && listed) {
             button.setText(getString(R.string.CollectibleUsernameUnlist), false);
             button.setOnClickListener(v -> {
-                FlashBridge.cancelMarketplaceListing(
-                        listing.optString("id", ""), name,
+                java.util.function.Consumer<String> afterUnlist =
                         error -> AndroidUtilities.runOnUIThread(() -> {
                             BulletinFactory.of(sheet.getContainer(), resourcesProvider)
                                     .createSimpleBulletin(R.drawable.msg_premium_badge,
@@ -423,12 +464,21 @@ public class FragmentUsernameBottomSheet {
                                                     : R.string.CollectibleUsernameUnavailable))
                                     .show();
                             if (error == null) sheet.dismiss();
-                        }));
+                        });
+                if (isNumber) {
+                    FlashNumbers.unlist(name, afterUnlist);
+                } else {
+                    FlashBridge.cancelMarketplaceListing(
+                            listing.optString("id", ""), name,
+                            afterUnlist);
+                }
             });
         } else if (mine && marketplaceEnabled
-                && "premium".equals(serverKind)
+                && (isNumber || "premium".equals(serverKind))
                 && "owned".equals(serverStatus)) {
-            button.setText(getString(R.string.CollectibleUsernameSell), false);
+            button.setText(getString(isNumber
+                    ? R.string.CollectibleNumberSell
+                    : R.string.CollectibleUsernameSell), false);
             button.setOnClickListener(v -> {
                 long minPrice = serverInfo.optLong(
                         "marketplace_min_price_stars", 10);
@@ -441,10 +491,14 @@ public class FragmentUsernameBottomSheet {
                         String.valueOf(minPrice),
                         String.valueOf(maxPrice)));
                 AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
-                builder.setTitle(LocaleController.formatString(
-                        R.string.CollectibleUsernameSellTitle, name));
+                builder.setTitle(LocaleController.formatString(isNumber
+                        ? R.string.CollectibleNumberSellTitle
+                        : R.string.CollectibleUsernameSellTitle,
+                        isNumber ? displayName : name));
                 builder.setView(priceInput);
-                builder.setPositiveButton(getString(R.string.CollectibleUsernameSell), (dialog, which) -> {
+                builder.setPositiveButton(getString(isNumber
+                        ? R.string.CollectibleNumberSell
+                        : R.string.CollectibleUsernameSell), (dialog, which) -> {
                     long price;
                     try {
                         price = Long.parseLong(
@@ -458,7 +512,7 @@ public class FragmentUsernameBottomSheet {
                                 .show();
                         return;
                     }
-                    FlashBridge.listUsernameForSale(name, price,
+                    java.util.function.Consumer<String> afterList =
                             error -> AndroidUtilities.runOnUIThread(() -> {
                                 BulletinFactory.of(sheet.getContainer(), resourcesProvider)
                                         .createSimpleBulletin(R.drawable.msg_premium_badge,
@@ -467,7 +521,13 @@ public class FragmentUsernameBottomSheet {
                                                         : R.string.CollectibleUsernameUnavailable))
                                         .show();
                                 if (error == null) sheet.dismiss();
-                            }));
+                            });
+                    if (isNumber) {
+                        FlashNumbers.listForSale(name, price, afterList);
+                    } else {
+                        FlashBridge.listUsernameForSale(name, price,
+                                afterList);
+                    }
                 });
                 builder.setNegativeButton(getString(R.string.Cancel), null);
                 builder.show();
@@ -479,6 +539,30 @@ public class FragmentUsernameBottomSheet {
             });
         }
         layout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 6, 0, 6, 0));
+
+        if (isNumber && mine) {
+            final boolean assigned = serverInfo != null
+                    && serverInfo.optBoolean("is_active", false);
+            ButtonWithCounterView assignButton = new ButtonWithCounterView(context, resourcesProvider).setRound().setNeutral();
+            assignButton.setText(getString(assigned
+                    ? R.string.CollectibleNumberUnassign
+                    : R.string.CollectibleNumberAssign), false);
+            assignButton.setOnClickListener(v -> {
+                FlashNumbers.assign(assigned ? "" : name,
+                        error -> AndroidUtilities.runOnUIThread(() -> {
+                            BulletinFactory.of(sheet.getContainer(), resourcesProvider)
+                                    .createSimpleBulletin(R.drawable.msg_premium_badge,
+                                            getString(error == null
+                                                    ? (assigned
+                                                            ? R.string.CollectibleNumberUnassigned
+                                                            : R.string.CollectibleNumberAssigned)
+                                                    : R.string.CollectibleUsernameUnavailable))
+                                    .show();
+                            if (error == null) sheet.dismiss();
+                        }));
+            });
+            layout.addView(assignButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 6, 6, 6, 0));
+        }
 
         if (copy != null) {
             ButtonWithCounterView button2 = new ButtonWithCounterView(context, resourcesProvider).setRound().setNeutral();

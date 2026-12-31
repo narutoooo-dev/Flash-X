@@ -93,6 +93,7 @@ import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.TypefaceSpan;
+import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
@@ -1115,7 +1116,26 @@ public class ResaleGiftsFragment extends BaseFragment implements NotificationCen
         }
     }
 
+    private TextCell anonymousNumbersRow;
+
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (standalone) {
+            // Anonymous (+888) collectible numbers live inside the
+            // Gift Market, above the gift lots (original row).
+            if (anonymousNumbersRow == null && getContext() != null) {
+                anonymousNumbersRow = new TextCell(getContext(),
+                        resourceProvider);
+                anonymousNumbersRow.setTextAndValue(
+                        getString(R.string.CollectibleNumbersTitle),
+                        "+888", false);
+                anonymousNumbersRow.setOnClickListener(v ->
+                        new AnonymousNumbersSheet(getContext(),
+                                resourceProvider).show());
+            }
+            if (anonymousNumbersRow != null) {
+                items.add(UItem.asCustom(-17, anonymousNumbersRow));
+            }
+        }
         for (TL_stars.TL_starGiftUnique gift : list.gifts) {
             items.add(GiftSheet.GiftCell.Factory.asStarGift(0, gift, false, false, false, true, false));
         }
