@@ -33,6 +33,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.flash.FlashWallet;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLMethod;
 import org.telegram.tlgen.*;
@@ -50,6 +51,7 @@ import org.telegram.ui.Cells.EditTextCell;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.IconBackgroundColors;
+import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Premium.LimitReachedBottomSheet;
 import org.telegram.ui.Components.RecyclerListView;
@@ -57,6 +59,7 @@ import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalFragment;
 import org.telegram.ui.Components.UniversalRecyclerView;
+import org.telegram.ui.Wallet.WalletCardEditSheet;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -296,6 +299,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private static final int INFO_BIRTHDAY = 9;
     private static final int BUTTON_ADD_ACCOUNT = 10;
     private static final int BUTTON_LOGOUT = 11;
+    private static final int BUTTON_WALLET_CARD = 12;
 
     private final ArrayList<Integer> accountNumbers = new ArrayList<>();
     private void updateAccounts() {
@@ -331,6 +335,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     public int usernameRow;
     @Keep
     public int channelRow;
+    @Keep
+    public int walletCardRow;
     @Keep
     public int addAccountRow;
     @Keep
@@ -398,6 +404,12 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         } else {
             items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_CHANNEL, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.msg_filled_menu_channels, getString(R.string.EditProfileChannelTitle), channel.title));
         }
+        // Profile wallet card (Balance chip): same profile-extras section
+        // as Personal channel / Chat Automation, original SettingCell.
+        // This is the entry point when the Balance chip itself is hidden
+        // (visibility nobody), so editing never depends on the chip.
+        walletCardRow = items.size();
+        items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_WALLET_CARD, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.filled_wallet, getString(R.string.WalletEditCard), getString(R.string.WalletBalanceVisibility), walletVisibilityLabel()));
         if (hadHours) {
             items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_HOURS, IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.filled_premium_hours, getString(R.string.EditProfileHours)));
         }
@@ -542,6 +554,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             presentFragment(new LocationActivity());
         } else if (item.id == BUTTON_HOURS) {
             presentFragment(new OpeningHoursActivity());
+        } else if (item.id == BUTTON_WALLET_CARD) {
+            showWalletCardOptions(view);
         } else if (item.id == BUTTON_AI) {
             presentFragment(new ChatbotsActivity());
         } else if (item.id == INFO_PHONE) {
@@ -556,6 +570,67 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     @Override
     protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
         return false;
+    }
+
+    /** Current balance-visibility label for the Edit Card row value. */
+    private CharSequence walletVisibilityLabel() {
+        final String visibility = FlashWallet.cardVisibility(currentAccount);
+        if ("everyone".equals(visibility)) {
+            return getString(R.string.WalletVisibilityEveryone);
+        } else if ("contacts".equals(visibility)) {
+            return getString(R.string.WalletVisibilityContacts);
+        } else if ("nobody".equals(visibility)) {
+            return getString(R.string.WalletVisibilityNobody);
+        }
+        return null;
+    }
+
+    /** Same editor as the profile card dialog: card gifts + visibility. */
+    private void showWalletCardOptions(View view) {
+        FlashWallet.refresh(currentAccount, () -> AndroidUtilities.runOnUIThread(() -> {
+            if (getParentActivity() == null) return;
+            if (listView != null && listView.adapter != null) {
+                listView.adapter.update(true);
+            }
+            final String visibility = FlashWallet.cardVisibility(currentAccount);
+            ItemOptions.makeOptions(this, view)
+                    .add(R.drawable.menu_gift, getString(R.string.WalletCardGifts), () -> {
+                        new WalletCardEditSheet(this, () -> {
+                            if (listView != null && listView.adapter != null) {
+                                listView.adapter.update(true);
+                            }
+                        }).show();
+                    })
+                    .addGap()
+                    .addChecked("everyone".equals(visibility),
+                            getString(R.string.WalletBalanceVisibility) + ": "
+                                    + getString(R.string.WalletVisibilityEveryone),
+                            () -> saveWalletVisibility("everyone"))
+                    .addChecked("contacts".equals(visibility),
+                            getString(R.string.WalletBalanceVisibility) + ": "
+                                    + getString(R.string.WalletVisibilityContacts),
+                            () -> saveWalletVisibility("contacts"))
+                    .addChecked("nobody".equals(visibility),
+                            getString(R.string.WalletBalanceVisibility) + ": "
+                                    + getString(R.string.WalletVisibilityNobody),
+                            () -> saveWalletVisibility("nobody"))
+                    .setMinWidth(240)
+                    .show();
+        }));
+    }
+
+    private void saveWalletVisibility(String visibility) {
+        FlashWallet.saveProfileCard(currentAccount, null, visibility, ok -> {
+            BulletinFactory.of(this)
+                    .createSimpleBulletin(
+                            ok ? R.raw.contact_check : R.raw.error,
+                            getString(ok ? R.string.WalletCardSaved
+                                    : R.string.WalletCardSaveFailed))
+                    .show();
+            if (listView != null && listView.adapter != null) {
+                listView.adapter.update(true);
+            }
+        });
     }
 
     @Override
@@ -583,6 +658,11 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     @Override
     public void onResume() {
         super.onResume();
+        FlashWallet.refresh(currentAccount, () -> AndroidUtilities.runOnUIThread(() -> {
+            if (listView != null && listView.adapter != null) {
+                listView.adapter.update(true);
+            }
+        }));
         channels.invalidate();
         channels.subscribe(() -> {
             if (listView != null) {
