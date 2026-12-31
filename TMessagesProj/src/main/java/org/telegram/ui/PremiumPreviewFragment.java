@@ -1244,9 +1244,9 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                             }
                             return;
                         }
-                        if (response instanceof TLRPC.PaymentForm) {
-                            TLRPC.PaymentForm form =
-                                    (TLRPC.PaymentForm) response;
+                        if (response instanceof TLGen_payments_PaymentForm) {
+                            TLGen_payments_PaymentForm form =
+                                    (TLGen_payments_PaymentForm) response;
                             MessagesController.getInstance(account)
                                     .putUsers(form.users, false);
                             PaymentFormActivity paymentFormActivity =

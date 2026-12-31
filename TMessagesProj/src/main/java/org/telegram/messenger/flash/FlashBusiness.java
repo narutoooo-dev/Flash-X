@@ -1,11 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -118,16 +121,16 @@ final class FlashBusiness {
         if (biz != null) {
             JSONObject hours = biz.optJSONObject("work_hours");
             if (hours != null) {
-                TL_account.TL_businessWorkHours wh =
-                        new TL_account.TL_businessWorkHours();
+                TLGen_BusinessWorkHours wh =
+                        new TLGen_BusinessWorkHours();
                 wh.timezone_id = hours.optString("timezone_id", "Africa/Cairo");
                 JSONArray open = hours.optJSONArray("weekly_open");
                 if (open != null) {
                     for (int i = 0; i < open.length(); i++) {
                         JSONArray pair = open.optJSONArray(i);
                         if (pair == null || pair.length() < 2) continue;
-                        TL_account.TL_businessWeeklyOpen w =
-                                new TL_account.TL_businessWeeklyOpen();
+                        TLGen_BusinessWeeklyOpen w =
+                                new TLGen_BusinessWeeklyOpen();
                         w.start_minute = pair.optInt(0);
                         w.end_minute = pair.optInt(1);
                         wh.weekly_open.add(w);
@@ -155,8 +158,8 @@ final class FlashBusiness {
             }
             JSONObject intro = biz.optJSONObject("intro");
             if (intro != null) {
-                TL_account.TL_businessIntro value =
-                        new TL_account.TL_businessIntro();
+                TLGen_BusinessIntro value =
+                        new TLGen_BusinessIntro();
                 value.title = intro.optString("title", "");
                 value.description = intro.optString("description", "");
                 value.sticker = FlashFiles.document(
@@ -189,14 +192,14 @@ final class FlashBusiness {
         });
     }
 
-    static boolean isOpenNow(TL_account.TL_businessWorkHours wh) {
+    static boolean isOpenNow(TLGen_BusinessWorkHours wh) {
         try {
             ZoneId zone = ZoneId.of(wh.timezone_id == null
                     ? "Africa/Cairo" : wh.timezone_id);
             java.time.ZonedDateTime now = Instant.now().atZone(zone);
             int minute = (now.getDayOfWeek().getValue() - 1) * 1440
                     + now.getHour() * 60 + now.getMinute();
-            for (TL_account.TL_businessWeeklyOpen w : wh.weekly_open) {
+            for (TLGen_BusinessWeeklyOpen w : wh.weekly_open) {
                 if (minute >= w.start_minute && minute < w.end_minute) {
                     return true;
                 }
@@ -208,7 +211,7 @@ final class FlashBusiness {
     // ---------- recipients json <-> TL ----------
 
     private static JSONObject recipientsJson(
-            TL_account.TL_inputBusinessRecipients r) throws Exception {
+            TLGen_InputBusinessRecipients r) throws Exception {
         JSONObject json = new JSONObject();
         if (r == null) return json;
         json.put("existing_chats", r.existing_chats)
@@ -228,10 +231,10 @@ final class FlashBusiness {
         return json.put("users", users);
     }
 
-    private static TL_account.TL_businessRecipients recipientsFromJson(
+    private static TLGen_BusinessRecipients recipientsFromJson(
             JSONObject json) {
-        TL_account.TL_businessRecipients r =
-                new TL_account.TL_businessRecipients();
+        TLGen_BusinessRecipients r =
+                new TLGen_BusinessRecipients();
         if (json == null) return r;
         r.existing_chats = json.optBoolean("existing_chats");
         r.new_chats = json.optBoolean("new_chats");
@@ -248,7 +251,7 @@ final class FlashBusiness {
     }
 
     private static JSONObject botRecipientsJson(
-            TL_account.TL_inputBusinessBotRecipients r) throws Exception {
+            TLGen_InputBusinessBotRecipients r) throws Exception {
         JSONObject json = new JSONObject();
         if (r == null) return json;
         json.put("existing_chats", r.existing_chats)
@@ -275,10 +278,10 @@ final class FlashBusiness {
         return json.put("users", users).put("exclude_users", excluded);
     }
 
-    private static TL_account.TL_businessBotRecipients botRecipientsFromJson(
+    private static TLGen_BusinessBotRecipients botRecipientsFromJson(
             JSONObject json) {
-        TL_account.TL_businessBotRecipients r =
-                new TL_account.TL_businessBotRecipients();
+        TLGen_BusinessBotRecipients r =
+                new TLGen_BusinessBotRecipients();
         if (json == null) return r;
         r.existing_chats = json.optBoolean("existing_chats");
         r.new_chats = json.optBoolean("new_chats");
@@ -349,34 +352,34 @@ final class FlashBusiness {
         return r;
     }
 
-    private static TL_account.TL_businessGreetingMessage greetingFromJson(
+    private static TLGen_BusinessGreetingMessage greetingFromJson(
             JSONObject json) {
-        TL_account.TL_businessGreetingMessage g =
-                new TL_account.TL_businessGreetingMessage();
+        TLGen_BusinessGreetingMessage g =
+                new TLGen_BusinessGreetingMessage();
         g.shortcut_id = json.optInt("shortcut_id");
         g.no_activity_days = json.optInt("no_activity_days", 14);
         g.recipients = recipientsFromJson(json.optJSONObject("recipients"));
         return g;
     }
 
-    private static TL_account.TL_businessAwayMessage awayFromJson(
+    private static TLGen_BusinessAwayMessage awayFromJson(
             JSONObject json) {
-        TL_account.TL_businessAwayMessage a =
-                new TL_account.TL_businessAwayMessage();
+        TLGen_BusinessAwayMessage a =
+                new TLGen_BusinessAwayMessage();
         a.offline_only = json.optBoolean("offline_only");
         a.shortcut_id = json.optInt("shortcut_id");
         String schedule = json.optString("schedule", "always");
         if ("outside_work_hours".equals(schedule)) {
             a.schedule =
-                    new TL_account.TL_businessAwayMessageScheduleOutsideWorkHours();
+                    new TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleOutsideWorkHours();
         } else if ("custom".equals(schedule)) {
-            TL_account.TL_businessAwayMessageScheduleCustom custom =
-                    new TL_account.TL_businessAwayMessageScheduleCustom();
+            TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleCustom custom =
+                    new TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleCustom();
             custom.start_date = json.optInt("start_date");
             custom.end_date = json.optInt("end_date");
             a.schedule = custom;
         } else {
-            a.schedule = new TL_account.TL_businessAwayMessageScheduleAlways();
+            a.schedule = new TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleAlways();
         }
         a.recipients = recipientsFromJson(json.optJSONObject("recipients"));
         return a;
@@ -561,27 +564,21 @@ final class FlashBusiness {
                         for (JSONObject stored : savedTemplates) {
                             long randomId = stored.optLong("random_id");
                             if (randomId != 0) {
-                                org.telegram.tgnet.tl.TL_update
-                                        .TL_updateMessageID idUpdate =
-                                        new org.telegram.tgnet.tl.TL_update
-                                                .TL_updateMessageID();
+                                TLGen_Update_updateMessageID idUpdate =
+                                        new TLGen_Update_updateMessageID();
                                 idUpdate.id = stored.optInt("id");
                                 idUpdate.random_id = randomId;
                                 updates.updates.add(idUpdate);
                             }
-                            org.telegram.tgnet.tl.TL_update
-                                    .TL_updateNewMessage newMessage =
-                                    new org.telegram.tgnet.tl.TL_update
-                                            .TL_updateNewMessage();
+                            TLGen_Update_updateNewMessage newMessage =
+                                    new TLGen_Update_updateNewMessage();
                             newMessage.message = replyMessage(stored, me);
                             newMessage.pts = stored.optInt("id");
                             newMessage.pts_count = 1;
                             updates.updates.add(newMessage);
                         }
-                        org.telegram.tgnet.tl.TL_update
-                                .TL_updateNewQuickReply update =
-                                new org.telegram.tgnet.tl.TL_update
-                                        .TL_updateNewQuickReply();
+                        TLGen_Update_updateNewQuickReply update =
+                                new TLGen_Update_updateNewQuickReply();
                         TLGen_QuickReply tlReply = new TLGen_QuickReply();
                         tlReply.shortcut_id = replyId;
                         tlReply.shortcut = replyName;
@@ -733,9 +730,9 @@ final class FlashBusiness {
     private static boolean handleInner(TLObject request, RequestDelegate cb)
             throws Exception {
         // ----- Business Hours (Naruto's screenshot) -----
-        if (request instanceof TL_account.updateBusinessWorkHours) {
-            TL_account.updateBusinessWorkHours req =
-                    (TL_account.updateBusinessWorkHours) request;
+        if (request instanceof TLMethod_account_updateBusinessWorkHours) {
+            TLMethod_account_updateBusinessWorkHours req =
+                    (TLMethod_account_updateBusinessWorkHours) request;
             if (req.business_work_hours == null) {
                 savePublic("work_hours", null, cb);
                 return true;
@@ -752,7 +749,7 @@ final class FlashBusiness {
             }
             JSONArray open = new JSONArray();
             if (req.business_work_hours.weekly_open != null) {
-                for (TL_account.TL_businessWeeklyOpen w
+                for (TLGen_BusinessWeeklyOpen w
                         : req.business_work_hours.weekly_open) {
                     if (w.start_minute < 0 || w.end_minute > 7 * 1440
                             || w.end_minute <= w.start_minute) {
@@ -773,7 +770,7 @@ final class FlashBusiness {
             // follows Egypt DST rules via java.time), so the
             // original timezone selector shows/saves correctly.
             TLGen_help_TimezonesList res =
-                    new TLGen_help_TimezonesList();
+                    new TLGen_help_TimezonesList_timezonesList();
             ArrayList<String> ids =
                     new ArrayList<>(ZoneId.getAvailableZoneIds());
             Collections.sort(ids);
@@ -791,9 +788,9 @@ final class FlashBusiness {
             return true;
         }
         // ----- Business location / intro (public) -----
-        if (request instanceof TL_account.updateBusinessLocation) {
-            TL_account.updateBusinessLocation req =
-                    (TL_account.updateBusinessLocation) request;
+        if (request instanceof TLMethod_account_updateBusinessLocation) {
+            TLMethod_account_updateBusinessLocation req =
+                    (TLMethod_account_updateBusinessLocation) request;
             if (req.address == null && req.geo_point == null) {
                 savePublic("location", null, cb);
                 return true;
@@ -808,9 +805,9 @@ final class FlashBusiness {
             savePublic("location", loc, cb);
             return true;
         }
-        if (request instanceof TL_account.updateBusinessIntro) {
-            TL_account.updateBusinessIntro req =
-                    (TL_account.updateBusinessIntro) request;
+        if (request instanceof TLMethod_account_updateBusinessIntro) {
+            TLMethod_account_updateBusinessIntro req =
+                    (TLMethod_account_updateBusinessIntro) request;
             if (req.intro == null) {
                 savePublic("intro", null, cb);
                 return true;
@@ -841,9 +838,9 @@ final class FlashBusiness {
             return true;
         }
         // ----- Greeting / away (private; auto-send server-side) -----
-        if (request instanceof TL_account.updateBusinessGreetingMessage) {
-            TL_account.updateBusinessGreetingMessage req =
-                    (TL_account.updateBusinessGreetingMessage) request;
+        if (request instanceof TLMethod_account_updateBusinessGreetingMessage) {
+            TLMethod_account_updateBusinessGreetingMessage req =
+                    (TLMethod_account_updateBusinessGreetingMessage) request;
             getBiz(biz -> {
                 try {
                     if (req.message == null) {
@@ -865,9 +862,9 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.updateBusinessAwayMessage) {
-            TL_account.updateBusinessAwayMessage req =
-                    (TL_account.updateBusinessAwayMessage) request;
+        if (request instanceof TLMethod_account_updateBusinessAwayMessage) {
+            TLMethod_account_updateBusinessAwayMessage req =
+                    (TLMethod_account_updateBusinessAwayMessage) request;
             getBiz(biz -> {
                 try {
                     if (req.message == null) {
@@ -878,14 +875,11 @@ final class FlashBusiness {
                                 .put("offline_only", req.message.offline_only)
                                 .put("recipients", recipientsJson(
                                         req.message.recipients));
-                        if (req.message.schedule instanceof TL_account
-                                .TL_businessAwayMessageScheduleOutsideWorkHours) {
+                        if (req.message.schedule instanceof TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleOutsideWorkHours) {
                             away.put("schedule", "outside_work_hours");
-                        } else if (req.message.schedule instanceof TL_account
-                                .TL_businessAwayMessageScheduleCustom) {
-                            TL_account.TL_businessAwayMessageScheduleCustom c =
-                                    (TL_account
-                                            .TL_businessAwayMessageScheduleCustom)
+                        } else if (req.message.schedule instanceof TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleCustom) {
+                            TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleCustom c =
+                                    (TLGen_BusinessAwayMessageSchedule_businessAwayMessageScheduleCustom)
                                             req.message.schedule;
                             away.put("schedule", "custom")
                                     .put("start_date", c.start_date)
@@ -940,7 +934,7 @@ final class FlashBusiness {
                 JSONObject reply = findReply(quickReplies(biz),
                         req.shortcut_id);
                 TLGen_messages_Messages res =
-                        new TLGen_messages_Messages();
+                        new TLGen_messages_Messages_messages();
                 if (reply != null) {
                     JSONArray messages = reply.optJSONArray("messages");
                     String me = FlashBridge.client().getUserId();
@@ -1142,10 +1136,10 @@ final class FlashBusiness {
             return true;
         }
         // ----- Business chat links -----
-        if (request instanceof TL_account.getBusinessChatLinks) {
+        if (request instanceof TLMethod_account_getBusinessChatLinks) {
             getBiz(biz -> {
-                TL_account.businessChatLinks res =
-                        new TL_account.businessChatLinks();
+                TLGen_account_BusinessChatLinks res =
+                        new TLGen_account_BusinessChatLinks();
                 JSONArray links = biz.optJSONArray("chat_links");
                 if (links != null) {
                     for (int i = 0; i < links.length(); i++) {
@@ -1157,9 +1151,9 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.createBusinessChatLink) {
-            TL_account.createBusinessChatLink req =
-                    (TL_account.createBusinessChatLink) request;
+        if (request instanceof TLMethod_account_createBusinessChatLink) {
+            TLMethod_account_createBusinessChatLink req =
+                    (TLMethod_account_createBusinessChatLink) request;
             getBiz(biz -> {
                 try {
                     JSONArray links = biz.optJSONArray("chat_links");
@@ -1188,9 +1182,9 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.editBusinessChatLink) {
-            TL_account.editBusinessChatLink req =
-                    (TL_account.editBusinessChatLink) request;
+        if (request instanceof TLMethod_account_editBusinessChatLink) {
+            TLMethod_account_editBusinessChatLink req =
+                    (TLMethod_account_editBusinessChatLink) request;
             getBiz(biz -> {
                 try {
                     JSONArray links = biz.optJSONArray("chat_links");
@@ -1225,8 +1219,8 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.deleteBusinessChatLink) {
-            String slug = ((TL_account.deleteBusinessChatLink) request).slug;
+        if (request instanceof TLMethod_account_deleteBusinessChatLink) {
+            String slug = ((TLMethod_account_deleteBusinessChatLink) request).slug;
             getBiz(biz -> {
                 try {
                     JSONArray links = biz.optJSONArray("chat_links");
@@ -1249,9 +1243,9 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.resolveBusinessChatLink) {
+        if (request instanceof TLMethod_account_resolveBusinessChatLink) {
             String slug = normalizeSlug(
-                    ((TL_account.resolveBusinessChatLink) request).slug);
+                    ((TLMethod_account_resolveBusinessChatLink) request).slug);
             try {
                 FlashBridge.client().rpc("resolve_business_chat_link",
                         new JSONObject().put("p_slug",
@@ -1264,9 +1258,8 @@ final class FlashBusiness {
                                     FlashBridge.err(cb, 400, "LINK_INVALID");
                                     return;
                                 }
-                                TL_account.resolvedBusinessChatLinks res =
-                                        new TL_account
-                                                .resolvedBusinessChatLinks();
+                                TLGen_account_ResolvedBusinessChatLinks res =
+                                        new TLGen_account_ResolvedBusinessChatLinks();
                                 TLGen_Peer_peerUser peer =
                                         new TLGen_Peer_peerUser();
                                 peer.user_id = FlashBridge.longId(
@@ -1285,16 +1278,16 @@ final class FlashBusiness {
             return true;
         }
         // ----- Connected bots / agents -----
-        if (request instanceof TL_account.getConnectedBots) {
+        if (request instanceof TLMethod_account_getConnectedBots) {
             getBiz(biz -> {
-                TL_account.connectedBots res = new TL_account.connectedBots();
+                TLGen_account_ConnectedBots res = new TLGen_account_ConnectedBots();
                 JSONArray bots = biz.optJSONArray("connected_bots");
                 if (bots != null) {
                     for (int i = 0; i < bots.length(); i++) {
                         JSONObject bot = bots.optJSONObject(i);
                         if (bot == null) continue;
-                        TL_account.TL_connectedBot connected =
-                                new TL_account.TL_connectedBot();
+                        TLGen_ConnectedBot connected =
+                                new TLGen_ConnectedBot();
                         connected.bot_id =
                                 FlashBridge.longId(bot.optString("bot_id"));
                         connected.date = bot.optInt("date");
@@ -1312,9 +1305,9 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.updateConnectedBot) {
-            TL_account.updateConnectedBot req =
-                    (TL_account.updateConnectedBot) request;
+        if (request instanceof TLMethod_account_updateConnectedBot) {
+            TLMethod_account_updateConnectedBot req =
+                    (TLMethod_account_updateConnectedBot) request;
             String botUuid = req.bot == null ? null
                     : FlashBridge.uuidForLong(req.bot.user_id);
             if (botUuid == null) {
@@ -1387,15 +1380,13 @@ final class FlashBusiness {
                     });
             return true;
         }
-        if (request instanceof TL_account.toggleConnectedBotPaused
-                || request instanceof TL_account.disablePeerConnectedBot) {
-            TLGen_InputPeer peer = request instanceof TL_account
-                    .toggleConnectedBotPaused
-                    ? ((TL_account.toggleConnectedBotPaused) request).peer
-                    : ((TL_account.disablePeerConnectedBot) request).peer;
-            boolean paused = request instanceof TL_account
-                    .disablePeerConnectedBot
-                    || ((TL_account.toggleConnectedBotPaused) request).paused;
+        if (request instanceof TLMethod_account_toggleConnectedBotPaused
+                || request instanceof TLMethod_account_disablePeerConnectedBot) {
+            TLGen_InputPeer peer = request instanceof TLMethod_account_toggleConnectedBotPaused
+                    ? ((TLMethod_account_toggleConnectedBotPaused) request).peer
+                    : ((TLMethod_account_disablePeerConnectedBot) request).peer;
+            boolean paused = request instanceof TLMethod_account_disablePeerConnectedBot
+                    || ((TLMethod_account_toggleConnectedBotPaused) request).paused;
             String peerUuid = peer == null ? null
                     : FlashBridge.uuidForLong(peer.user_id);
             getBiz(biz -> {
@@ -1419,7 +1410,7 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.confirmBotConnection) {
+        if (request instanceof TLMethod_account_confirmBotConnection) {
             FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
@@ -1447,9 +1438,9 @@ final class FlashBusiness {
         return normalizeSlug(slug).equals(link.optString("slug"));
     }
 
-    private static TL_account.TL_businessChatLink chatLink(JSONObject link) {
-        TL_account.TL_businessChatLink res =
-                new TL_account.TL_businessChatLink();
+    private static TLGen_BusinessChatLink chatLink(JSONObject link) {
+        TLGen_BusinessChatLink res =
+                new TLGen_BusinessChatLink();
         res.link = FlashBridge.profileLinkBase() + "m/"
                 + link.optString("slug");
         res.message = link.optString("message", "");
@@ -1755,10 +1746,8 @@ final class FlashBusiness {
                                                         "ttl_period", 0);
                                         TLGen_Updates_updates updates =
                                                 new TLGen_Updates_updates();
-                                        org.telegram.tgnet.tl.TL_update
-                                                .TL_updatePeerHistoryTTL update =
-                                                new org.telegram.tgnet.tl.TL_update
-                                                        .TL_updatePeerHistoryTTL();
+                                        TLGen_Update_updatePeerHistoryTTL update =
+                                                new TLGen_Update_updatePeerHistoryTTL();
                                         update.peer = peer;
                                         update.ttl_period = period;
                                         updates.updates.add(update);
@@ -1772,27 +1761,16 @@ final class FlashBusiness {
                                             TLRPC.Message service =
                                                     FlashBridge.toMessage(
                                                             msg, peer);
-                                            if (peer instanceof TLRPC
-                                                    .TL_peerChannel) {
-                                                org.telegram.tgnet.tl
-                                                        .TL_update
-                                                        .TL_updateNewChannelMessage nm =
-                                                        new org.telegram
-                                                                .tgnet.tl
-                                                                .TL_update
-                                                                .TL_updateNewChannelMessage();
+                                            if (peer instanceof TLGen_Peer_peerChannel) {
+                                                TLGen_Update_updateNewChannelMessage nm =
+                                                        new TLGen_Update_updateNewChannelMessage();
                                                 nm.message = service;
                                                 nm.pts = service.id;
                                                 nm.pts_count = 1;
                                                 updates.updates.add(nm);
                                             } else {
-                                                org.telegram.tgnet.tl
-                                                        .TL_update
-                                                        .TL_updateNewMessage nm =
-                                                        new org.telegram
-                                                                .tgnet.tl
-                                                                .TL_update
-                                                                .TL_updateNewMessage();
+                                                TLGen_Update_updateNewMessage nm =
+                                                        new TLGen_Update_updateNewMessage();
                                                 nm.message = service;
                                                 nm.pts = service.id;
                                                 nm.pts_count = 1;
@@ -1952,16 +1930,16 @@ final class FlashBusiness {
                     });
             return true;
         }
-        if (request instanceof TL_account.setAuthorizationTTL) {
-            int days = ((TL_account.setAuthorizationTTL) request)
+        if (request instanceof TLMethod_account_setAuthorizationTTL) {
+            int days = ((TLMethod_account_setAuthorizationTTL) request)
                     .authorization_ttl_days;
             return jsonSetting("settings",
                     json -> json.put("auth_ttl_days", days),
                     () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
-        if (request instanceof TL_account.changeAuthorizationSettings) {
-            TL_account.changeAuthorizationSettings req =
-                    (TL_account.changeAuthorizationSettings) request;
+        if (request instanceof TLMethod_account_changeAuthorizationSettings) {
+            TLMethod_account_changeAuthorizationSettings req =
+                    (TLMethod_account_changeAuthorizationSettings) request;
             return jsonSetting("settings", json -> json
                     .put("auth_confirmed_" + req.hash, req.confirmed)
                     .put("encrypted_requests_disabled",
@@ -1970,10 +1948,10 @@ final class FlashBusiness {
                             req.call_requests_disabled),
                     () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
-        if (request instanceof TL_account.registerDevice) {
+        if (request instanceof TLMethod_account_registerDevice) {
             // Real device_tokens row (push routing), was fake success.
-            TL_account.registerDevice req =
-                    (TL_account.registerDevice) request;
+            TLMethod_account_registerDevice req =
+                    (TLMethod_account_registerDevice) request;
             String me = FlashBridge.client().getUserId();
             if (me == null || req.token == null || req.token.isEmpty()) {
                 FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
@@ -2000,9 +1978,9 @@ final class FlashBusiness {
             }
             return true;
         }
-        if (request instanceof TL_account.unregisterDevice) {
-            TL_account.unregisterDevice req =
-                    (TL_account.unregisterDevice) request;
+        if (request instanceof TLMethod_account_unregisterDevice) {
+            TLMethod_account_unregisterDevice req =
+                    (TLMethod_account_unregisterDevice) request;
             String me = FlashBridge.client().getUserId();
             if (me == null || req.token == null) {
                 FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
@@ -2021,11 +1999,11 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.getPasskeys) {
-            FlashBridge.ok(cb, new TL_account.Passkeys());
+        if (request instanceof TLMethod_account_getPasskeys) {
+            FlashBridge.ok(cb, new TLGen_account_Passkeys());
             return true;
         }
-        if (request instanceof TL_account.deletePasskey) {
+        if (request instanceof TLMethod_account_deletePasskey) {
             FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
@@ -2042,7 +2020,7 @@ final class FlashBusiness {
             return true;
         }
         // Notifications
-        if (request instanceof TL_account.getNotifyExceptions) {
+        if (request instanceof TLMethod_account_getNotifyExceptions) {
             // Real exceptions from saved notify json (was always
             // empty, so muted peers looked unmuted in Settings).
             FlashExtra.getSettings("notify", json -> {
@@ -2056,10 +2034,8 @@ final class FlashBusiness {
                             || value.optInt("mute_until", 0) > 0
                             || !value.optBoolean("show_previews", true);
                     if (!exception) continue;
-                    org.telegram.tgnet.tl.TL_update
-                            .TL_updateNotifySettings update =
-                            new org.telegram.tgnet.tl.TL_update
-                                    .TL_updateNotifySettings();
+                    TLGen_Update_updateNotifySettings update =
+                            new TLGen_Update_updateNotifySettings();
                     update.peer = notifyPeerForKey(key);
                     if (update.peer == null) continue;
                     update.notify_settings =
@@ -2078,24 +2054,24 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TL_account.getSavedRingtones) {
-            FlashBridge.ok(cb, new TL_account.TL_savedRingtones());
+        if (request instanceof TLMethod_account_getSavedRingtones) {
+            FlashBridge.ok(cb, new TLGen_account_SavedRingtones_savedRingtones());
             return true;
         }
-        if (request instanceof TL_account.saveRingtone
-                || request instanceof TL_account.uploadRingtone) {
-            FlashBridge.ok(cb, new TL_account.TL_savedRingtone());
+        if (request instanceof TLMethod_account_saveRingtone
+                || request instanceof TLMethod_account_uploadRingtone) {
+            FlashBridge.ok(cb, new TLGen_account_SavedRingtone_savedRingtone());
             return true;
         }
         // Data / browser / sponsored
-        if (request instanceof TL_account.getWebBrowserSettings) {
+        if (request instanceof TLMethod_account_getWebBrowserSettings) {
             FlashExtra.getSettings("settings", json ->
                     FlashBridge.ok(cb, webBrowserSettings(json)));
             return true;
         }
-        if (request instanceof TL_account.updateWebBrowserSettings) {
-            TL_account.updateWebBrowserSettings req =
-                    (TL_account.updateWebBrowserSettings) request;
+        if (request instanceof TLMethod_account_updateWebBrowserSettings) {
+            TLMethod_account_updateWebBrowserSettings req =
+                    (TLMethod_account_updateWebBrowserSettings) request;
             return jsonSetting("settings", json -> {
                 JSONObject web = json.optJSONObject("web_browser");
                 if (web == null) web = new JSONObject();
@@ -2105,9 +2081,9 @@ final class FlashBusiness {
             }, () -> FlashExtra.getSettings("settings", json ->
                     FlashBridge.ok(cb, webBrowserSettings(json))), cb);
         }
-        if (request instanceof TL_account.toggleWebBrowserSettingsException) {
-            TL_account.toggleWebBrowserSettingsException req =
-                    (TL_account.toggleWebBrowserSettingsException) request;
+        if (request instanceof TLMethod_account_toggleWebBrowserSettingsException) {
+            TLMethod_account_toggleWebBrowserSettingsException req =
+                    (TLMethod_account_toggleWebBrowserSettingsException) request;
             return jsonSetting("settings", json -> {
                 JSONObject web = json.optJSONObject("web_browser");
                 if (web == null) web = new JSONObject();
@@ -2127,8 +2103,7 @@ final class FlashBusiness {
                 json.put("web_browser", web);
             }, () -> FlashBridge.ok(cb, new TLGen_Updates_updates()), cb);
         }
-        if (request instanceof TL_account
-                .deleteWebBrowserSettingsExceptions) {
+        if (request instanceof TLMethod_account_deleteWebBrowserSettingsExceptions) {
             return jsonSetting("settings", json -> {
                 JSONObject web = json.optJSONObject("web_browser");
                 if (web == null) web = new JSONObject();
@@ -2138,14 +2113,14 @@ final class FlashBusiness {
             }, () -> FlashExtra.getSettings("settings", json ->
                     FlashBridge.ok(cb, webBrowserSettings(json))), cb);
         }
-        if (request instanceof TL_account.toggleSponsoredMessages) {
+        if (request instanceof TLMethod_account_toggleSponsoredMessages) {
             return boolSetting("settings", "sponsored",
-                    ((TL_account.toggleSponsoredMessages) request).enabled,
+                    ((TLMethod_account_toggleSponsoredMessages) request).enabled,
                     cb);
         }
         // Profile misc
-        if (request instanceof TL_account.reorderUsernames
-                || request instanceof TL_account.toggleUsername) {
+        if (request instanceof TLMethod_account_reorderUsernames
+                || request instanceof TLMethod_account_toggleUsername) {
             // Single active username on our server: persist the
             // toggle/order choice so reopening does not revert it.
             Object order = field(request, "order");
@@ -2172,7 +2147,7 @@ final class FlashBusiness {
                     json -> json.put("main_profile_tab", tabName),
                     () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
-        if (request instanceof TL_account.getBirthdays) {
+        if (request instanceof TLMethod_contacts_getBirthdays) {
             // Real contact birthdays, privacy-scrubbed (v48 RPC);
             // was always empty.
             try {
@@ -2180,8 +2155,8 @@ final class FlashBusiness {
                         new JSONObject(),
                         new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        TL_account.contactBirthdays res =
-                                new TL_account.contactBirthdays();
+                        TLGen_contacts_ContactBirthdays res =
+                                new TLGen_contacts_ContactBirthdays();
                         for (int i = 0; i < rows.length(); i++) {
                             JSONObject profile = rows.optJSONObject(i);
                             if (profile == null
@@ -2189,11 +2164,11 @@ final class FlashBusiness {
                             String[] parts = profile
                                     .optString("birthday", "").split("-");
                             if (parts.length != 3) continue;
-                            TL_account.TL_contactBirthday item =
-                                    new TL_account.TL_contactBirthday();
+                            TLGen_ContactBirthday item =
+                                    new TLGen_ContactBirthday();
                             item.contact_id = FlashBridge.longId(
                                     profile.optString("id"));
-                            item.birthday = new TL_account.TL_birthday();
+                            item.birthday = new TLGen_Birthday();
                             try {
                                 item.birthday.year =
                                         Integer.parseInt(parts[0]);
@@ -2209,11 +2184,11 @@ final class FlashBusiness {
                     }
                     @Override public void onError(int c, String m) {
                         FlashBridge.ok(cb,
-                                new TL_account.contactBirthdays());
+                                new TLGen_contacts_ContactBirthdays());
                     }
                 });
             } catch (Exception e) {
-                FlashBridge.ok(cb, new TL_account.contactBirthdays());
+                FlashBridge.ok(cb, new TLGen_contacts_ContactBirthdays());
             }
             return true;
         }
@@ -2239,7 +2214,7 @@ final class FlashBusiness {
         // TL_account_saveMusic is handled by FlashChats against the
         // saved_music table (profile music). An ids-only JSON branch
         // here intercepted it first, so profile music never saved.
-        if (request instanceof TL_account.getSavedMusicIds) {
+        if (request instanceof TLMethod_account_getSavedMusicIds) {
             // Ids derive from the saved_music table (the save path
             // writes there); the old settings ids-only copy is only
             // a fallback for songs saved before the table existed.
@@ -2249,8 +2224,8 @@ final class FlashBusiness {
                             + "&order=position.desc",
                     new FlashSupabaseClient.Callback<JSONArray>() {
                 @Override public void onSuccess(JSONArray rows) {
-                    TL_account.TL_savedMusicIds res =
-                            new TL_account.TL_savedMusicIds();
+                    TLGen_account_SavedMusicIds_savedMusicIds res =
+                            new TLGen_account_SavedMusicIds_savedMusicIds();
                     for (int i = 0; i < rows.length(); i++) {
                         JSONObject row = rows.optJSONObject(i);
                         JSONObject media = row == null ? null
@@ -2277,7 +2252,7 @@ final class FlashBusiness {
                     });
                 }
                 @Override public void onError(int c, String m) {
-                    FlashBridge.ok(cb, new TL_account.TL_savedMusicIds());
+                    FlashBridge.ok(cb, new TLGen_account_SavedMusicIds_savedMusicIds());
                 }
             });
             return true;
@@ -2292,11 +2267,9 @@ final class FlashBusiness {
         if (request instanceof TLMethod_channels_editLocation
                 || request instanceof TLMethod_channels_toggleUsername
                 || request instanceof TLMethod_channels_reorderUsernames
-                || request instanceof TLRPC
-                        .TL_channels_deactivateAllUsernames
+                || request instanceof TLMethod_channels_deactivateAllUsernames
                 || request instanceof TLMethod_channels_getAdminedPublicChannels
-                || request instanceof TLRPC
-                        .TL_channels_getGroupsForDiscussion) {
+                || request instanceof TLMethod_channels_getGroupsForDiscussion) {
             return FlashChats.handle(0, request, cb);
         }
         // Help / promo / attach menu
@@ -2351,7 +2324,7 @@ final class FlashBusiness {
             return true;
         }
         if (request instanceof TLMethod_messages_getRecentLocations) {
-            FlashBridge.ok(cb, new TLGen_messages_Messages());
+            FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
             return true;
         }
         // Catalog / orders: Telegram has no Business catalog screen;
@@ -2373,12 +2346,12 @@ final class FlashBusiness {
         return false;
     }
 
-    private static TL_account.TL_webBrowserSettings webBrowserSettings(
+    private static TLGen_account_WebBrowserSettings_webBrowserSettings webBrowserSettings(
             JSONObject settingsJson) {
         JSONObject web = settingsJson == null ? null
                 : settingsJson.optJSONObject("web_browser");
-        TL_account.TL_webBrowserSettings res =
-                new TL_account.TL_webBrowserSettings();
+        TLGen_account_WebBrowserSettings_webBrowserSettings res =
+                new TLGen_account_WebBrowserSettings_webBrowserSettings();
         if (web != null) {
             res.open_external_browser =
                     web.optBoolean("open_external_browser", false);
@@ -2387,8 +2360,8 @@ final class FlashBusiness {
             JSONArray external = web.optJSONArray("external_exceptions");
             if (external != null) {
                 for (int i = 0; i < external.length(); i++) {
-                    TL_account.WebDomainException exception =
-                            new TL_account.WebDomainException();
+                    TLGen_WebDomainException exception =
+                            new TLGen_WebDomainException();
                     exception.domain = external.optString(i);
                     exception.url = external.optString(i);
                     exception.title = "";
@@ -2398,8 +2371,8 @@ final class FlashBusiness {
             JSONArray inapp = web.optJSONArray("inapp_exceptions");
             if (inapp != null) {
                 for (int i = 0; i < inapp.length(); i++) {
-                    TL_account.WebDomainException exception =
-                            new TL_account.WebDomainException();
+                    TLGen_WebDomainException exception =
+                            new TLGen_WebDomainException();
                     exception.domain = inapp.optString(i);
                     exception.url = inapp.optString(i);
                     exception.title = "";
@@ -2410,7 +2383,7 @@ final class FlashBusiness {
         return res;
     }
 
-    private static TLRPC.NotifyPeer notifyPeerForKey(String key) {
+    private static TLGen_NotifyPeer notifyPeerForKey(String key) {
         if ("users".equals(key)) return new TLGen_NotifyPeer_notifyUsers();
         if ("chats".equals(key)) return new TLGen_NotifyPeer_notifyChats();
         if ("channels".equals(key)) return new TLGen_NotifyPeer_notifyBroadcasts();

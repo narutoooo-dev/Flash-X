@@ -1,12 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tgnet.TLEnumObject;
 
 /**
  * Two-Step Verification behind the ORIGINAL screens only
@@ -55,31 +57,31 @@ final class FlashTwoStep {
             "لا يوجد بريد إلكتروني لاسترداد كلمة المرور على هذا الحساب.";
 
     static boolean handle(TLObject request, RequestDelegate cb) {
-        if (request instanceof TL_account.getPassword) {
+        if (request instanceof TLMethod_account_getPassword) {
             getPassword(cb);
             return true;
         }
-        if (request instanceof TL_account.getPasswordSettings) {
+        if (request instanceof TLMethod_account_getPasswordSettings) {
             getPasswordSettings(
-                    ((TL_account.getPasswordSettings) request).password, cb);
+                    ((TLMethod_account_getPasswordSettings) request).password, cb);
             return true;
         }
-        if (request instanceof TL_account.updatePasswordSettings) {
-            TL_account.updatePasswordSettings req =
-                    (TL_account.updatePasswordSettings) request;
+        if (request instanceof TLMethod_account_updatePasswordSettings) {
+            TLMethod_account_updatePasswordSettings req =
+                    (TLMethod_account_updatePasswordSettings) request;
             updatePasswordSettings(req.password, req.new_settings, cb);
             return true;
         }
-        if (request instanceof TL_account.confirmPasswordEmail) {
+        if (request instanceof TLMethod_account_confirmPasswordEmail) {
             confirmPasswordEmail(
-                    ((TL_account.confirmPasswordEmail) request).code, cb);
+                    ((TLMethod_account_confirmPasswordEmail) request).code, cb);
             return true;
         }
-        if (request instanceof TL_account.resendPasswordEmail) {
+        if (request instanceof TLMethod_account_resendPasswordEmail) {
             resendPasswordEmail(cb);
             return true;
         }
-        if (request instanceof TL_account.cancelPasswordEmail) {
+        if (request instanceof TLMethod_account_cancelPasswordEmail) {
             rpc("flash_2sv_cancel_email", new JSONObject(), (row, err) -> {
                 if (err != null) {
                     FlashBridge.err(cb, 500, ERR_GENERIC);
@@ -145,8 +147,8 @@ final class FlashTwoStep {
         }
     }
 
-    private static TL_account.TL_password toPassword(JSONObject row) {
-        TL_account.TL_password res = new TL_account.TL_password();
+    private static TLGen_account_Password_password toPassword(JSONObject row) {
+        TLGen_account_Password_password res = new TLGen_account_Password_password();
         res.has_password = row.optBoolean("has_password", false);
         res.has_recovery = row.optBoolean("has_recovery", false);
         res.has_secure_values = row.optBoolean("has_secure_values", false);
@@ -177,8 +179,7 @@ final class FlashTwoStep {
     private static TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
             algo(JSONObject json) {
         TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
-                algo = new TLRPC
-                .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow();
+                algo = new TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow();
         if (json != null) {
             algo.salt1 = hex(json.optString("salt1", ""));
             algo.salt2 = hex(json.optString("salt2", ""));
@@ -203,8 +204,8 @@ final class FlashTwoStep {
                 statusError(cb, status);
                 return;
             }
-            TL_account.passwordSettings res =
-                    new TL_account.passwordSettings();
+            TLGen_account_PasswordSettings res =
+                    new TLGen_account_PasswordSettings();
             String email = row.optString("email", "");
             if (!email.isEmpty()) {
                 res.flags |= 1;
@@ -215,8 +216,7 @@ final class FlashTwoStep {
                 TLGen_SecureSecretSettings secure =
                         new TLGen_SecureSecretSettings();
                 TLGen_SecurePasswordKdfAlgo_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000
-                        secureAlgo = new TLRPC
-                        .TL_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000();
+                        secureAlgo = new TLGen_SecurePasswordKdfAlgo_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000();
                 secureAlgo.salt = hex(row.optString("secure_algo_salt", ""));
                 secure.secure_algo = secureAlgo;
                 secure.secure_secret = hex(secret);
@@ -232,7 +232,7 @@ final class FlashTwoStep {
 
     private static void updatePasswordSettings(
             TLGen_InputCheckPasswordSRP password,
-            TL_account.passwordInputSettings settings,
+            TLGen_account_PasswordInputSettings settings,
             RequestDelegate cb) {
         if (settings == null) {
             FlashBridge.err(cb, 400, ERR_GENERIC);
@@ -256,11 +256,9 @@ final class FlashTwoStep {
             }
             args.put("p_flags", settings.flags);
             if ((settings.flags & 1) != 0
-                    && settings.new_algo instanceof TLRPC
-                    .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow) {
+                    && settings.new_algo instanceof TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow) {
                 TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
-                        algo = (TLRPC
-                        .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow)
+                        algo = (TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow)
                         settings.new_algo;
                 args.put("p_new_salt1", hex(algo.salt1))
                         .put("p_new_salt2", hex(algo.salt2))
@@ -286,10 +284,8 @@ final class FlashTwoStep {
                 TLGen_SecureSecretSettings secure =
                         settings.new_secure_settings;
                 String salt = "";
-                if (secure.secure_algo instanceof TLRPC
-                        .TL_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000) {
-                    salt = hex(((TLRPC
-                            .TL_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000)
+                if (secure.secure_algo instanceof TLGen_SecurePasswordKdfAlgo_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000) {
+                    salt = hex(((TLGen_SecurePasswordKdfAlgo_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000)
                             secure.secure_algo).salt);
                 }
                 args.put("p_secure_algo_salt", salt)
@@ -551,13 +547,11 @@ final class FlashTwoStep {
                 JSONObject args = new JSONObject()
                         .put("p_session", session)
                         .put("p_code", code);
-                TL_account.passwordInputSettings settings = req.new_settings;
+                TLGen_account_PasswordInputSettings settings = req.new_settings;
                 if (settings != null && (settings.flags & 1) != 0
-                        && settings.new_algo instanceof TLRPC
-                        .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow) {
+                        && settings.new_algo instanceof TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow) {
                     TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
-                            algo = (TLRPC
-                            .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow)
+                            algo = (TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow)
                             settings.new_algo;
                     args.put("p_flags", settings.flags)
                             .put("p_new_salt1", hex(algo.salt1))

@@ -193,6 +193,7 @@ import org.telegram.ui.ActionBar.SimpleActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
 import org.telegram.ui.ActionBar.SimpleTextView;
+import org.telegram.ui.ActionBar.ServiceBackground;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
@@ -1269,17 +1270,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final Theme.ResourcesProvider contentResourcesProvider = new ContentResourcesProvider();
 
     /** The colours of the rows and the pages over the screen's background; see getContentColor. */
-    private final class ContentResourcesProvider implements Theme.ResourcesProvider, Theme.CardColorProvider {
+    // Upstream removed Theme.CardColorProvider (and getWindowsProvider /
+    // applyServiceShaderMatrix): cards now take key_windowBackgroundWhite
+    // from getColor, so the see-through gift cards over the colours are
+    // gone until upstream offers a card colour again.
+    private final class ContentResourcesProvider implements Theme.ResourcesProvider {
         @Override
         public int getColor(int key) {
             return getContentColor(key);
-        }
-
-        @Override
-        public int getCardColor() {
-            // the cards inside the pages (the gifts) are see-through over the colours, not white blots
-            final int white = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
-            return contentLight <= 0f ? white : ColorUtils.blendARGB(white, 0x12FFFFFF, contentLight);
         }
 
         @Override
@@ -1307,23 +1305,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         @Override
-        public void applyServiceShaderMatrix(int w, int h, float translationX, float translationY) {
-            if (resourcesProvider != null) {
-                resourcesProvider.applyServiceShaderMatrix(w, h, translationX, translationY);
-            } else {
-                Theme.applyServiceShaderMatrix(w, h, translationX, translationY);
-            }
+        public ServiceBackground getServiceBackground() {
+            return Theme.getServiceBackground(resourcesProvider);
         }
 
         @Override
         public ColorFilter getAnimatedEmojiColorFilter() {
             return resourcesProvider != null ? resourcesProvider.getAnimatedEmojiColorFilter() : Theme.chat_animatedEmojiTextColorFilter;
-        }
-
-        @Override
-        public Theme.ResourcesProvider getWindowsProvider() {
-            // the sheets, dialogs and menus from the rows and the pages have their own backgrounds, the screen's colours
-            return resourcesProvider;
         }
    }
 

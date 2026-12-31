@@ -1,13 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_communities;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -91,65 +92,59 @@ final class FlashCommunities {
     // ---------- dispatch ----------
 
     static boolean handle(TLObject request, RequestDelegate cb) {
-        if (request instanceof TL_communities.TL_communities_create) {
-            TL_communities.TL_communities_create req =
-                    (TL_communities.TL_communities_create) request;
+        if (request instanceof TLMethod_communities_create) {
+            TLMethod_communities_create req =
+                    (TLMethod_communities_create) request;
             create(req, cb);
             return true;
         }
-        if (request instanceof TL_communities.TL_communities_togglePeerLink) {
-            TL_communities.TL_communities_togglePeerLink req =
-                    (TL_communities.TL_communities_togglePeerLink) request;
+        if (request instanceof TLMethod_communities_togglePeerLink) {
+            TLMethod_communities_togglePeerLink req =
+                    (TLMethod_communities_togglePeerLink) request;
             togglePeerLink(req, cb);
             return true;
         }
-        if (request instanceof TL_communities.TL_communities_getJoinedCommunities) {
+        if (request instanceof TLMethod_communities_getJoinedCommunities) {
             joined(cb);
             return true;
         }
-        if (request instanceof TL_communities
-                .TL_communities_toggleCommunityCollapsedInDialogs) {
-            TL_communities.TL_communities_toggleCommunityCollapsedInDialogs req =
-                    (TL_communities
-                            .TL_communities_toggleCommunityCollapsedInDialogs)
+        if (request instanceof TLMethod_communities_toggleCommunityCollapsedInDialogs) {
+            TLMethod_communities_toggleCommunityCollapsedInDialogs req =
+                    (TLMethod_communities_toggleCommunityCollapsedInDialogs)
                             request;
             toggleCollapsed(req, cb);
             return true;
         }
-        if (request instanceof TL_communities.TL_communities_getPeerLinkRequests) {
-            TL_communities.TL_communities_getPeerLinkRequests req =
-                    (TL_communities.TL_communities_getPeerLinkRequests) request;
+        if (request instanceof TLMethod_communities_getPeerLinkRequests) {
+            TLMethod_communities_getPeerLinkRequests req =
+                    (TLMethod_communities_getPeerLinkRequests) request;
             peerRequests(req, cb);
             return true;
         }
-        if (request instanceof TL_communities
-                .TL_communities_togglePeerLinkRequestApproval) {
-            TL_communities.TL_communities_togglePeerLinkRequestApproval req =
-                    (TL_communities
-                            .TL_communities_togglePeerLinkRequestApproval)
+        if (request instanceof TLMethod_communities_togglePeerLinkRequestApproval) {
+            TLMethod_communities_togglePeerLinkRequestApproval req =
+                    (TLMethod_communities_togglePeerLinkRequestApproval)
                             request;
             resolveRequest(req, cb);
             return true;
         }
-        if (request instanceof TL_communities
-                .TL_communities_toggleAllPeerLinkRequestApproval) {
-            TL_communities.TL_communities_toggleAllPeerLinkRequestApproval req =
-                    (TL_communities
-                            .TL_communities_toggleAllPeerLinkRequestApproval)
+        if (request instanceof TLMethod_communities_toggleAllPeerLinkRequestApproval) {
+            TLMethod_communities_toggleAllPeerLinkRequestApproval req =
+                    (TLMethod_communities_toggleAllPeerLinkRequestApproval)
                             request;
             resolveAll(req, cb);
             return true;
         }
-        if (request instanceof TL_communities.TL_communities_toggleParticipantBanned) {
-            TL_communities.TL_communities_toggleParticipantBanned req =
-                    (TL_communities.TL_communities_toggleParticipantBanned)
+        if (request instanceof TLMethod_communities_toggleParticipantBanned) {
+            TLMethod_communities_toggleParticipantBanned req =
+                    (TLMethod_communities_toggleParticipantBanned)
                             request;
             toggleBan(req, cb);
             return true;
         }
-        if (request instanceof TL_communities.TL_communities_getParticipantJoinedChats) {
-            TL_communities.TL_communities_getParticipantJoinedChats req =
-                    (TL_communities.TL_communities_getParticipantJoinedChats)
+        if (request instanceof TLMethod_communities_getParticipantJoinedChats) {
+            TLMethod_communities_getParticipantJoinedChats req =
+                    (TLMethod_communities_getParticipantJoinedChats)
                             request;
             participantJoined(req, cb);
             return true;
@@ -340,7 +335,7 @@ final class FlashCommunities {
 
     // ---------- create / link / unlink ----------
 
-    private static void create(TL_communities.TL_communities_create req,
+    private static void create(TLMethod_communities_create req,
                                RequestDelegate cb) {
         resolvePeer(req.peer, (kind, uuid) -> {
             if (kind == null || uuid == null) {
@@ -363,8 +358,8 @@ final class FlashCommunities {
                         linkedByPeer[FlashBridge.currentAccount()].put(uuid, community.optString("id"));
                         TLGen_Chat chat = FlashBridge.toChat(community, 1);
                         res.chats.add(chat);
-                        TL_update.TL_updateChannel update =
-                                new TL_update.TL_updateChannel();
+                        TLGen_Update_updateChannel update =
+                                new TLGen_Update_updateChannel();
                         update.channel_id = chat.id;
                         res.updates.add(update);
                     }
@@ -379,7 +374,7 @@ final class FlashCommunities {
     }
 
     private static void togglePeerLink(
-            TL_communities.TL_communities_togglePeerLink req,
+            TLMethod_communities_togglePeerLink req,
             RequestDelegate cb) {
         final String communityId = channelUuid(req.community);
         if (communityId == null) {
@@ -429,7 +424,7 @@ final class FlashCommunities {
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             TLGen_messages_Chats res =
-                                    new TLGen_messages_Chats();
+                                    new TLGen_messages_Chats_chats();
                             for (int i = 0; i < rows.length(); i++) {
                                 JSONObject row = rows.optJSONObject(i);
                                 if (row == null) continue;
@@ -448,7 +443,7 @@ final class FlashCommunities {
     }
 
     private static void toggleCollapsed(
-            TL_communities.TL_communities_toggleCommunityCollapsedInDialogs req,
+            TLMethod_communities_toggleCommunityCollapsedInDialogs req,
             RequestDelegate cb) {
         String communityId = channelUuid(req.community);
         if (communityId == null) {
@@ -473,7 +468,7 @@ final class FlashCommunities {
     // ---------- pending requests ----------
 
     private static void peerRequests(
-            TL_communities.TL_communities_getPeerLinkRequests req,
+            TLMethod_communities_getPeerLinkRequests req,
             RequestDelegate cb) {
         String communityId = channelUuid(req.community);
         if (communityId == null) {
@@ -486,8 +481,8 @@ final class FlashCommunities {
                     .put("p_offset", req.offset == null ? "" : req.offset)
                     .put("p_limit", req.limit <= 0 ? 100 : req.limit);
             rpc("community_peer_requests", args, cb, json -> {
-                TL_communities.PeerLinkRequests res =
-                        new TL_communities.PeerLinkRequests();
+                TLGen_communities_PeerLinkRequests res =
+                        new TLGen_communities_PeerLinkRequests();
                 res.total_count = json.optInt("total_count", 0);
                 String next = FlashBridge.cleanText(
                         json.optString("next_offset", null));
@@ -505,8 +500,8 @@ final class FlashCommunities {
                                 && !row.isNull("peer_bot_id") ? "bot" : "user";
                         String peerUuid = row.optString(
                                 "peer_" + kind + "_id", "");
-                        TL_communities.CommunityPeerRequest request =
-                                new TL_communities.CommunityPeerRequest();
+                        TLGen_CommunityPeerRequest request =
+                                new TLGen_CommunityPeerRequest();
                         request.visible = row.optBoolean("visible", true);
                         request.peer = peerOf(kind, peerUuid);
                         request.requested_by = FlashBridge.longId(
@@ -550,7 +545,7 @@ final class FlashCommunities {
     }
 
     private static void resolveRequest(
-            TL_communities.TL_communities_togglePeerLinkRequestApproval req,
+            TLMethod_communities_togglePeerLinkRequestApproval req,
             RequestDelegate cb) {
         final String communityId = channelUuid(req.community);
         if (communityId == null) {
@@ -580,7 +575,7 @@ final class FlashCommunities {
     }
 
     private static void resolveAll(
-            TL_communities.TL_communities_toggleAllPeerLinkRequestApproval req,
+            TLMethod_communities_toggleAllPeerLinkRequestApproval req,
             RequestDelegate cb) {
         String communityId = channelUuid(req.community);
         if (communityId == null) {
@@ -604,7 +599,7 @@ final class FlashCommunities {
     // ---------- ban / participant joined ----------
 
     private static void toggleBan(
-            TL_communities.TL_communities_toggleParticipantBanned req,
+            TLMethod_communities_toggleParticipantBanned req,
             RequestDelegate cb) {
         final String communityId = channelUuid(req.community);
         if (communityId == null) {
@@ -633,7 +628,7 @@ final class FlashCommunities {
     }
 
     private static void participantJoined(
-            TL_communities.TL_communities_getParticipantJoinedChats req,
+            TLMethod_communities_getParticipantJoinedChats req,
             RequestDelegate cb) {
         final String communityId = channelUuid(req.community);
         if (communityId == null) {
@@ -650,8 +645,8 @@ final class FlashCommunities {
                         .put("p_community", communityId)
                         .put("p_user", authorId);
                 rpc("community_participant_joined", args, cb, json -> {
-                    TL_communities.ParticipantJoinedChats res =
-                            new TL_communities.ParticipantJoinedChats();
+                    TLGen_communities_ParticipantJoinedChats res =
+                            new TLGen_communities_ParticipantJoinedChats();
                     JSONArray creator = json.optJSONArray("creator_chat_ids");
                     if (creator != null) {
                         for (int i = 0; i < creator.length(); i++) {
@@ -750,8 +745,8 @@ final class FlashCommunities {
                     for (int i = 0; i < links.length(); i++) {
                         JSONObject link = links.optJSONObject(i);
                         if (link == null) continue;
-                        TL_communities.CommunityPeer peer =
-                                new TL_communities.CommunityPeer();
+                        TLGen_CommunityPeer peer =
+                                new TLGen_CommunityPeer();
                         peer.visible = link.optBoolean("visible", true);
                         peer.can_view_history =
                                 link.optBoolean("can_view_history", false);

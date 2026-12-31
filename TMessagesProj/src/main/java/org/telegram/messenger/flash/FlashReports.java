@@ -1,15 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
-import org.telegram.tgnet.tl.TL_ephemeral;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -124,27 +123,27 @@ final class FlashReports {
             reportFlow(req.peer, req.id, req.option, req.message, "message", cb);
             return true;
         }
-        if (request instanceof TL_stories.TL_stories_report) {
-            TL_stories.TL_stories_report req = (TL_stories.TL_stories_report) request;
+        if (request instanceof TLMethod_stories_report) {
+            TLMethod_stories_report req = (TLMethod_stories_report) request;
             reportFlow(req.peer, req.id, req.option, req.message, "story", cb);
             return true;
         }
-        if (request instanceof TL_ephemeral.TL_reportMessage) {
-            TL_ephemeral.TL_reportMessage req = (TL_ephemeral.TL_reportMessage) request;
+        if (request instanceof TLMethod_ephemeral_reportMessage) {
+            TLMethod_ephemeral_reportMessage req = (TLMethod_ephemeral_reportMessage) request;
             ArrayList<Integer> ids = new ArrayList<>();
             if (req.id != 0) ids.add(req.id);
             reportFlow(req.peer, ids, req.option, req.message, "message", cb);
             return true;
         }
-        if (request instanceof TL_account.reportPeer) {
-            TL_account.reportPeer req = (TL_account.reportPeer) request;
+        if (request instanceof TLMethod_account_reportPeer) {
+            TLMethod_account_reportPeer req = (TLMethod_account_reportPeer) request;
             submitPeer(req.peer, null, null, categoryOf(req.reason),
                     req.message, "user", cb);
             return true;
         }
-        if (request instanceof TL_account.reportProfilePhoto) {
-            TL_account.reportProfilePhoto req =
-                    (TL_account.reportProfilePhoto) request;
+        if (request instanceof TLMethod_account_reportProfilePhoto) {
+            TLMethod_account_reportProfilePhoto req =
+                    (TLMethod_account_reportProfilePhoto) request;
             String ref = req.photo_id == null ? null
                     : "photo:" + req.photo_id.id;
             submitPeer(req.peer, null, ref, categoryOf(req.reason),
@@ -489,15 +488,15 @@ final class FlashReports {
     }
 
     private static String categoryOf(TLGen_ReportReason reason) {
-        if (reason instanceof TLRPC.TL_inputReportReasonSpam) return "spam";
-        if (reason instanceof TLRPC.TL_inputReportReasonFake) return "fake";
-        if (reason instanceof TLRPC.TL_inputReportReasonViolence) return "violence";
-        if (reason instanceof TLRPC.TL_inputReportReasonChildAbuse) return "child_safety";
-        if (reason instanceof TLRPC.TL_inputReportReasonPornography) return "pornography";
-        if (reason instanceof TLRPC.TL_inputReportReasonIllegalDrugs) return "illegal_drugs";
-        if (reason instanceof TLRPC.TL_inputReportReasonPersonalDetails) return "personal_details";
-        if (reason instanceof TLRPC.TL_inputReportReasonCopyright) return "copyright";
-        if (reason instanceof TLRPC.TL_inputReportReasonGeoIrrelevant) return "geo_irrelevant";
+        if (reason == TLGen_ReportReason.inputReportReasonSpam) return "spam";
+        if (reason == TLGen_ReportReason.inputReportReasonFake) return "fake";
+        if (reason == TLGen_ReportReason.inputReportReasonViolence) return "violence";
+        if (reason == TLGen_ReportReason.inputReportReasonChildAbuse) return "child_safety";
+        if (reason == TLGen_ReportReason.inputReportReasonPornography) return "pornography";
+        if (reason == TLGen_ReportReason.inputReportReasonIllegalDrugs) return "illegal_drugs";
+        if (reason == TLGen_ReportReason.inputReportReasonPersonalDetails) return "personal_details";
+        if (reason == TLGen_ReportReason.inputReportReasonCopyright) return "copyright";
+        if (reason == TLGen_ReportReason.inputReportReasonGeoIrrelevant) return "geo_irrelevant";
         return "other";
     }
 }

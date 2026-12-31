@@ -1,5 +1,7 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import android.util.Base64;
 
 import org.json.JSONArray;
@@ -8,8 +10,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_phone;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.net.InetAddress;
 import java.util.ArrayList;
@@ -161,7 +162,7 @@ final class FlashCalls {
 
     // ---------- protocol (de)serialization ----------
 
-    private static JSONObject protocolToJson(TL_phone.PhoneCallProtocol p) {
+    private static JSONObject protocolToJson(TLGen_PhoneCallProtocol p) {
         JSONObject json = new JSONObject();
         try {
             if (p == null) return json;
@@ -178,8 +179,8 @@ final class FlashCalls {
         return json;
     }
 
-    private static TL_phone.TL_phoneCallProtocol protocolFromJson(JSONObject json) {
-        TL_phone.TL_phoneCallProtocol p = new TL_phone.TL_phoneCallProtocol();
+    private static TLGen_PhoneCallProtocol_phoneCallProtocol protocolFromJson(JSONObject json) {
+        TLGen_PhoneCallProtocol_phoneCallProtocol p = new TLGen_PhoneCallProtocol_phoneCallProtocol();
         p.udp_p2p = true;
         p.udp_reflector = true;
         p.min_layer = 65;
@@ -272,28 +273,28 @@ final class FlashCalls {
     // ---------- TL request handling (original call screens) ----------
 
     static boolean handle(TLObject request, RequestDelegate cb) {
-        if (request instanceof TL_phone.requestCall) {
-            requestCall((TL_phone.requestCall) request, cb);
+        if (request instanceof TLMethod_phone_requestCall) {
+            requestCall((TLMethod_phone_requestCall) request, cb);
             return true;
         }
-        if (request instanceof TL_phone.acceptCall) {
-            acceptCall((TL_phone.acceptCall) request, cb);
+        if (request instanceof TLMethod_phone_acceptCall) {
+            acceptCall((TLMethod_phone_acceptCall) request, cb);
             return true;
         }
-        if (request instanceof TL_phone.confirmCall) {
-            confirmCall((TL_phone.confirmCall) request, cb);
+        if (request instanceof TLMethod_phone_confirmCall) {
+            confirmCall((TLMethod_phone_confirmCall) request, cb);
             return true;
         }
-        if (request instanceof TL_phone.discardCall) {
-            discardCall((TL_phone.discardCall) request, cb);
+        if (request instanceof TLMethod_phone_discardCall) {
+            discardCall((TLMethod_phone_discardCall) request, cb);
             return true;
         }
-        if (request instanceof TL_phone.sendSignalingData) {
-            sendSignaling((TL_phone.sendSignalingData) request, cb);
+        if (request instanceof TLMethod_phone_sendSignalingData) {
+            sendSignaling((TLMethod_phone_sendSignalingData) request, cb);
             return true;
         }
-        if (request instanceof TL_phone.receivedCall) {
-            TL_phone.receivedCall req = (TL_phone.receivedCall) request;
+        if (request instanceof TLMethod_phone_receivedCall) {
+            TLMethod_phone_receivedCall req = (TLMethod_phone_receivedCall) request;
             String peer = req.peer == null ? null
                     : FlashBridge.uuidForLong(req.peer.id);
             if (peer != null) {
@@ -303,13 +304,13 @@ final class FlashCalls {
             FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
-        if (request instanceof TL_phone.setCallRating
-                || request instanceof TL_phone.saveCallDebug
-                || request instanceof TL_phone.saveCallLog) {
+        if (request instanceof TLMethod_phone_setCallRating
+                || request instanceof TLMethod_phone_saveCallDebug
+                || request instanceof TLMethod_phone_saveCallLog) {
             FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
-        if (request instanceof TL_phone.getCallConfig) {
+        if (request instanceof TLMethod_phone_getCallConfig) {
             loadConfig(cfg -> {
                 TLGen_DataJSON res = new TLGen_DataJSON();
                 // tgcalls server config JSON; empty = library defaults.
@@ -328,42 +329,42 @@ final class FlashCalls {
     }
 
     private static boolean isGroupCallRequest(TLObject request) {
-        return request instanceof TL_phone.createGroupCall
-                || request instanceof TL_phone.joinGroupCall
-                || request instanceof TL_phone.leaveGroupCall
-                || request instanceof TL_phone.inviteToGroupCall
-                || request instanceof TL_phone.discardGroupCall
-                || request instanceof TL_phone.toggleGroupCallSettings
-                || request instanceof TL_phone.getGroupCall
-                || request instanceof TL_phone.getGroupParticipants
-                || request instanceof TL_phone.checkGroupCall
-                || request instanceof TL_phone.toggleGroupCallRecord
-                || request instanceof TL_phone.editGroupCallParticipant
-                || request instanceof TL_phone.editGroupCallTitle
-                || request instanceof TL_phone.getGroupCallJoinAs
-                || request instanceof TL_phone.exportGroupCallInvite
-                || request instanceof TL_phone.toggleGroupCallStartSubscription
-                || request instanceof TL_phone.startScheduledGroupCall
-                || request instanceof TL_phone.saveDefaultGroupCallJoinAs
-                || request instanceof TL_phone.joinGroupCallPresentation
-                || request instanceof TL_phone.leaveGroupCallPresentation
-                || request instanceof TL_phone.getGroupCallStreamChannels
-                || request instanceof TL_phone.getGroupCallStreamRtmpUrl
-                || request instanceof TL_phone.createConferenceCall
-                || request instanceof TL_phone.deleteConferenceCallParticipants
-                || request instanceof TL_phone.sendConferenceCallBroadcast
-                || request instanceof TL_phone.inviteConferenceCallParticipant
-                || request instanceof TL_phone.declineConferenceCallInvite
-                || request instanceof TL_phone.getGroupCallChainBlocks
-                || request instanceof TL_phone.sendGroupCallMessage
-                || request instanceof TL_phone.sendGroupCallEncryptedMessage
-                || request instanceof TL_phone.deleteGroupCallMessages
-                || request instanceof TL_phone.deleteGroupCallParticipantMessages
-                || request instanceof TL_phone.getGroupCallStars
-                || request instanceof TL_phone.saveDefaultSendAs;
+        return request instanceof TLMethod_phone_createGroupCall
+                || request instanceof TLMethod_phone_joinGroupCall
+                || request instanceof TLMethod_phone_leaveGroupCall
+                || request instanceof TLMethod_phone_inviteToGroupCall
+                || request instanceof TLMethod_phone_discardGroupCall
+                || request instanceof TLMethod_phone_toggleGroupCallSettings
+                || request instanceof TLMethod_phone_getGroupCall
+                || request instanceof TLMethod_phone_getGroupParticipants
+                || request instanceof TLMethod_phone_checkGroupCall
+                || request instanceof TLMethod_phone_toggleGroupCallRecord
+                || request instanceof TLMethod_phone_editGroupCallParticipant
+                || request instanceof TLMethod_phone_editGroupCallTitle
+                || request instanceof TLMethod_phone_getGroupCallJoinAs
+                || request instanceof TLMethod_phone_exportGroupCallInvite
+                || request instanceof TLMethod_phone_toggleGroupCallStartSubscription
+                || request instanceof TLMethod_phone_startScheduledGroupCall
+                || request instanceof TLMethod_phone_saveDefaultGroupCallJoinAs
+                || request instanceof TLMethod_phone_joinGroupCallPresentation
+                || request instanceof TLMethod_phone_leaveGroupCallPresentation
+                || request instanceof TLMethod_phone_getGroupCallStreamChannels
+                || request instanceof TLMethod_phone_getGroupCallStreamRtmpUrl
+                || request instanceof TLMethod_phone_createConferenceCall
+                || request instanceof TLMethod_phone_deleteConferenceCallParticipants
+                || request instanceof TLMethod_phone_sendConferenceCallBroadcast
+                || request instanceof TLMethod_phone_inviteConferenceCallParticipant
+                || request instanceof TLMethod_phone_declineConferenceCallInvite
+                || request instanceof TLMethod_phone_getGroupCallChainBlocks
+                || request instanceof TLMethod_phone_sendGroupCallMessage
+                || request instanceof TLMethod_phone_sendGroupCallEncryptedMessage
+                || request instanceof TLMethod_phone_deleteGroupCallMessages
+                || request instanceof TLMethod_phone_deleteGroupCallParticipantMessages
+                || request instanceof TLMethod_phone_getGroupCallStars
+                || request instanceof TLMethod_phone_saveDefaultSendAs;
     }
 
-    private static void requestCall(TL_phone.requestCall req, RequestDelegate cb) {
+    private static void requestCall(TLMethod_phone_requestCall req, RequestDelegate cb) {
         String toUser = req.user_id == null ? null
                 : FlashBridge.uuidForLong(req.user_id.user_id);
         if (toUser != null && toUser.equals(
@@ -401,9 +402,9 @@ final class FlashCalls {
                     // recent request signal server-side) in addition to
                     // the push_outbox/call-push drain path.
                     FlashPush.requestCallPush(state.peerUuid, state.video);
-                    TL_phone.TL_phone_phoneCall res = new TL_phone.TL_phone_phoneCall();
-                    TL_phone.TL_phoneCallWaiting waiting =
-                            new TL_phone.TL_phoneCallWaiting();
+                    TLGen_phone_PhoneCall res = new TLGen_phone_PhoneCall();
+                    TLGen_PhoneCall_phoneCallWaiting waiting =
+                            new TLGen_PhoneCall_phoneCallWaiting();
                     waiting.id = state.peerLong;
                     waiting.access_hash = waiting.id;
                     waiting.date = (int) (System.currentTimeMillis() / 1000);
@@ -421,7 +422,7 @@ final class FlashCalls {
         });
     }
 
-    private static void acceptCall(TL_phone.acceptCall req, RequestDelegate cb) {
+    private static void acceptCall(TLMethod_phone_acceptCall req, RequestDelegate cb) {
         String toUser = req.peer == null ? null
                 : FlashBridge.uuidForLong(req.peer.id);
         if (toUser == null) {
@@ -435,9 +436,9 @@ final class FlashCalls {
                     .put("g_b", b64(req.g_b))
                     .put("protocol", protocolToJson(req.protocol));
             insertSignal(state, "accept", payload, () -> {
-                TL_phone.TL_phone_phoneCall res = new TL_phone.TL_phone_phoneCall();
-                TL_phone.TL_phoneCallAccepted accepted =
-                        new TL_phone.TL_phoneCallAccepted();
+                TLGen_phone_PhoneCall res = new TLGen_phone_PhoneCall();
+                TLGen_PhoneCall_phoneCallAccepted accepted =
+                        new TLGen_PhoneCall_phoneCallAccepted();
                 accepted.id = req.peer.id;
                 accepted.access_hash = req.peer.access_hash;
                 accepted.date = (int) (System.currentTimeMillis() / 1000);
@@ -455,9 +456,9 @@ final class FlashCalls {
         }
     }
 
-    private static TL_phone.TL_phoneCall establishedCall(
+    private static TLGen_PhoneCall_phoneCall establishedCall(
             State state, byte[] gAorB, long fingerprint, JSONObject cfg) {
-        TL_phone.TL_phoneCall call = new TL_phone.TL_phoneCall();
+        TLGen_PhoneCall_phoneCall call = new TLGen_PhoneCall_phoneCall();
         call.id = state.peerLong;
         call.access_hash = state.peerLong;
         call.date = (int) (state.startedAtMs / 1000);
@@ -477,7 +478,7 @@ final class FlashCalls {
         return call;
     }
 
-    private static void confirmCall(TL_phone.confirmCall req, RequestDelegate cb) {
+    private static void confirmCall(TLMethod_phone_confirmCall req, RequestDelegate cb) {
         String toUser = req.peer == null ? null
                 : FlashBridge.uuidForLong(req.peer.id);
         if (toUser == null) {
@@ -492,8 +493,8 @@ final class FlashCalls {
                     .put("protocol", protocolToJson(req.protocol));
             insertSignal(state, "confirm", payload, () ->
                     loadConfig(cfg -> {
-                        TL_phone.TL_phone_phoneCall res =
-                                new TL_phone.TL_phone_phoneCall();
+                        TLGen_phone_PhoneCall res =
+                                new TLGen_phone_PhoneCall();
                         res.phone_call = establishedCall(
                                 state, req.g_a, req.key_fingerprint, cfg);
                         FlashBridge.ok(cb, res);
@@ -521,7 +522,7 @@ final class FlashCalls {
         return new TLGen_PhoneCallDiscardReason_phoneCallDiscardReasonHangup();
     }
 
-    private static void discardCall(TL_phone.discardCall req, RequestDelegate cb) {
+    private static void discardCall(TLMethod_phone_discardCall req, RequestDelegate cb) {
         String toUser = req.peer == null ? null
                 : FlashBridge.uuidForLong(req.peer.id);
         if (toUser != null) {
@@ -540,9 +541,9 @@ final class FlashCalls {
             } catch (Exception ignored) {}
             BY_PEER.remove(FlashBridge.currentAccount() + ":" + toUser);
         }
-        TL_phone.TL_phone_phoneCall res = new TL_phone.TL_phone_phoneCall();
-        TL_phone.TL_phoneCallDiscarded discarded =
-                new TL_phone.TL_phoneCallDiscarded();
+        TLGen_phone_PhoneCall res = new TLGen_phone_PhoneCall();
+        TLGen_PhoneCall_phoneCallDiscarded discarded =
+                new TLGen_PhoneCall_phoneCallDiscarded();
         discarded.id = req.peer == null ? 0 : req.peer.id;
         discarded.need_rating = false;
         discarded.need_debug = false;
@@ -552,7 +553,7 @@ final class FlashCalls {
         FlashBridge.ok(cb, res);
     }
 
-    private static void sendSignaling(TL_phone.sendSignalingData req,
+    private static void sendSignaling(TLMethod_phone_sendSignalingData req,
                                       RequestDelegate cb) {
         String toUser = req.peer == null ? null
                 : FlashBridge.uuidForLong(req.peer.id);
@@ -644,8 +645,8 @@ final class FlashCalls {
                 state.outgoing = false;
                 state.accepted = false;
                 state.startedAtMs = System.currentTimeMillis();
-                TL_phone.phoneCallRequested requested =
-                        new TL_phone.phoneCallRequested();
+                TLGen_PhoneCall_phoneCallRequested requested =
+                        new TLGen_PhoneCall_phoneCallRequested();
                 requested.id = peerLong;
                 requested.access_hash = peerLong;
                 requested.date = (int) (System.currentTimeMillis() / 1000);
@@ -660,8 +661,8 @@ final class FlashCalls {
                 break;
             }
             case "ringing": {
-                TL_phone.TL_phoneCallWaiting waiting =
-                        new TL_phone.TL_phoneCallWaiting();
+                TLGen_PhoneCall_phoneCallWaiting waiting =
+                        new TLGen_PhoneCall_phoneCallWaiting();
                 waiting.id = peerLong;
                 waiting.access_hash = peerLong;
                 waiting.date = (int) (state.startedAtMs / 1000);
@@ -676,8 +677,8 @@ final class FlashCalls {
             }
             case "accept": {
                 state.accepted = true;
-                TL_phone.TL_phoneCallAccepted accepted =
-                        new TL_phone.TL_phoneCallAccepted();
+                TLGen_PhoneCall_phoneCallAccepted accepted =
+                        new TLGen_PhoneCall_phoneCallAccepted();
                 accepted.id = peerLong;
                 accepted.access_hash = peerLong;
                 accepted.date = (int) (System.currentTimeMillis() / 1000);
@@ -698,8 +699,8 @@ final class FlashCalls {
                 break;
             }
             case "signaling": {
-                TL_update.TL_updatePhoneCallSignalingData update =
-                        new TL_update.TL_updatePhoneCallSignalingData();
+                TLGen_Update_updatePhoneCallSignalingData update =
+                        new TLGen_Update_updatePhoneCallSignalingData();
                 update.phone_call_id = peerLong;
                 update.data = unb64(payload.optString("data", ""));
                 TLGen_Updates_updates updates = new TLGen_Updates_updates();
@@ -710,8 +711,8 @@ final class FlashCalls {
             case "discard":
             case "busy":
             case "hangup": {
-                TL_phone.TL_phoneCallDiscarded discarded =
-                        new TL_phone.TL_phoneCallDiscarded();
+                TLGen_PhoneCall_phoneCallDiscarded discarded =
+                        new TLGen_PhoneCall_phoneCallDiscarded();
                 discarded.id = peerLong;
                 discarded.need_rating = false;
                 discarded.need_debug = false;
@@ -728,8 +729,8 @@ final class FlashCalls {
         }
     }
 
-    private static void pushPhoneCall(TL_phone.PhoneCall phoneCall) {
-        TL_update.TL_updatePhoneCall update = new TL_update.TL_updatePhoneCall();
+    private static void pushPhoneCall(TLGen_PhoneCall phoneCall) {
+        TLGen_Update_updatePhoneCall update = new TLGen_Update_updatePhoneCall();
         update.phone_call = phoneCall;
         TLGen_Updates_updates updates = new TLGen_Updates_updates();
         updates.updates.add(update);

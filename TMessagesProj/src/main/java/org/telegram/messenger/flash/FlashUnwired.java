@@ -1,12 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
-import org.telegram.tgnet.tl.TL_bots;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.util.ArrayList;
 
@@ -75,12 +77,12 @@ public final class FlashUnwired {
                 // there are no CDN file hashes to verify against.
                 FlashBridge.ok(cb, new Vector<>(
                         TLGen_FileHash::TLdeserialize));
-            } else if (object instanceof TL_bots.getPopularAppBots) {
+            } else if (object instanceof TLMethod_bots_getPopularAppBots) {
                 // No popularity ranking is stored; empty page ends
                 // the original list loading instead of erroring.
-                FlashBridge.ok(cb, new TL_bots.popularAppBots());
-            } else if (object instanceof TL_bots.getBotRecommendations) {
-                FlashBridge.ok(cb, new TLGen_users_Users());
+                FlashBridge.ok(cb, new TLGen_bots_PopularAppBots());
+            } else if (object instanceof TLMethod_bots_getBotRecommendations) {
+                FlashBridge.ok(cb, new TLGen_users_Users_users());
             } else {
                 return false;
             }
@@ -201,7 +203,7 @@ public final class FlashUnwired {
                         }
                         FlashBridge.loadChatsIdentity(ids, chats -> {
                             TLGen_messages_Chats res =
-                                    new TLGen_messages_Chats();
+                                    new TLGen_messages_Chats_chats();
                             res.chats.addAll(chats);
                             FlashBridge.ok(cb, res);
                         });

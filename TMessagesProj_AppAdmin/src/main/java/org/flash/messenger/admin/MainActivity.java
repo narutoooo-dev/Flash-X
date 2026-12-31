@@ -22,6 +22,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SRPHelper;
 import org.telegram.messenger.flash.FlashSessionStore;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -710,8 +711,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private TLRPC.User tlUser(JSONObject u, boolean bot) {
-        TLRPC.TL_user user = new TLRPC.TL_user();
+    private TLGen_User tlUser(JSONObject u, boolean bot) {
+        TLGen_User_user user = new TLGen_User_user();
         user.id = peerId(u.optString("id"));
         String name = u.optString("display_name", "");
         if (name.isEmpty() || "null".equals(name)) name = u.optString("first_name", "");
@@ -729,11 +730,11 @@ public class MainActivity extends Activity {
         return user;
     }
 
-    private TLRPC.Chat tlChat(JSONObject c) {
-        TLRPC.Chat chat = "community".equals(c.optString("type"))
-                ? new TLRPC.TL_community()
+    private TLGen_Chat tlChat(JSONObject c) {
+        TLGen_Chat chat = "community".equals(c.optString("type"))
+                ? new TLGen_Chat_community()
                 : "channel".equals(c.optString("type"))
-                ? new TLRPC.TL_channel() : new TLRPC.TL_chat();
+                ? new TLGen_Chat_channel() : new TLGen_Chat_chat();
         chat.id = peerId(c.optString("id"));
         chat.title = c.optString("title", "");
         chat.verified = c.optBoolean("is_verified");
@@ -1693,9 +1694,8 @@ public class MainActivity extends Activity {
                         try {
                             JSONObject algoJson =
                                     row.optJSONObject("current_algo");
-                            TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
-                                    algo = new TLRPC
-                                    .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow();
+                            TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
+                                    algo = new TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow();
                             if (algoJson != null) {
                                 algo.salt1 = hexBytes(
                                         algoJson.optString("salt1", ""));
@@ -1707,7 +1707,7 @@ public class MainActivity extends Activity {
                             }
                             byte[] x = SRPHelper.getX(password.getBytes(
                                     StandardCharsets.UTF_8), algo);
-                            TLRPC.TL_inputCheckPasswordSRP srp =
+                            TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP srp =
                                     SRPHelper.startCheck(x,
                                             row.optLong("srp_id", 0),
                                             hexBytes(row.optString(

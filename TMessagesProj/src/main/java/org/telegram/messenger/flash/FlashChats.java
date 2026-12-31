@@ -1,14 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stars;
-import org.telegram.tgnet.tl.TL_update;
-import org.telegram.tgnet.tl.TL_stats;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -374,15 +374,15 @@ final class FlashChats {
                                     res.date = message.date;
                                     String type = FlashBridge.chatTypeOf(chatId);
                                     if ("channel".equals(type)) {
-                                        TL_update.TL_updateNewChannelMessage update =
-                                                new TL_update.TL_updateNewChannelMessage();
+                                        TLGen_Update_updateNewChannelMessage update =
+                                                new TLGen_Update_updateNewChannelMessage();
                                         update.message = message;
                                         update.pts = message.id;
                                         update.pts_count = 1;
                                         res.updates.add(update);
                                     } else {
-                                        TL_update.TL_updateNewMessage update =
-                                                new TL_update.TL_updateNewMessage();
+                                        TLGen_Update_updateNewMessage update =
+                                                new TLGen_Update_updateNewMessage();
                                         update.message = message;
                                         update.pts = message.id;
                                         update.pts_count = 1;
@@ -450,7 +450,7 @@ final class FlashChats {
                     (TLMethod_channels_toggleViewForumAsMessages) request;
             // Per-account in the original; storing it on chats changed
             // every member's view when one member toggled it.
-            forumView(channelId(req.channel_id), req.enabled, null, null, cb);
+            forumView(channelId(req.channel), req.enabled, null, null, cb);
             return true;
         }
         if (request instanceof TLMethod_channels_toggleParticipantsHidden) {
@@ -599,7 +599,7 @@ final class FlashChats {
                 if (id != null) ids.add(id);
             }
             FlashBridge.loadChats(ids, chats -> {
-                TLGen_messages_Chats res = new TLGen_messages_Chats();
+                TLGen_messages_Chats res = new TLGen_messages_Chats_chats();
                 res.chats.addAll(chats);
                 FlashBridge.ok(cb, res);
             });
@@ -650,29 +650,23 @@ final class FlashChats {
                     decideJoinRequest(chatId, null, req.approved, cb));
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_forum
-                .TL_messages_getForumTopics) {
-            org.telegram.tgnet.tl.TL_forum.TL_messages_getForumTopics req =
-                    (org.telegram.tgnet.tl.TL_forum
-                            .TL_messages_getForumTopics) request;
+        if (request instanceof TLMethod_messages_getForumTopics) {
+            TLMethod_messages_getForumTopics req =
+                    (TLMethod_messages_getForumTopics) request;
             FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
                     forumTopics(chatId, null, req.q, cb));
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_forum
-                .TL_messages_getForumTopicsByID) {
-            org.telegram.tgnet.tl.TL_forum.TL_messages_getForumTopicsByID req =
-                    (org.telegram.tgnet.tl.TL_forum
-                            .TL_messages_getForumTopicsByID) request;
+        if (request instanceof TLMethod_messages_getForumTopicsByID) {
+            TLMethod_messages_getForumTopicsByID req =
+                    (TLMethod_messages_getForumTopicsByID) request;
             FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
                     forumTopics(chatId, req.topics, null, cb));
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_forum
-                .TL_messages_createForumTopic) {
-            org.telegram.tgnet.tl.TL_forum.TL_messages_createForumTopic req =
-                    (org.telegram.tgnet.tl.TL_forum
-                            .TL_messages_createForumTopic) request;
+        if (request instanceof TLMethod_messages_createForumTopic) {
+            TLMethod_messages_createForumTopic req =
+                    (TLMethod_messages_createForumTopic) request;
             FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
                     upsertTopic(chatId, null, req.title,
                             (req.flags & 1) != 0 ? req.icon_color : null,
@@ -681,11 +675,9 @@ final class FlashChats {
                             null, null, null, cb));
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_forum
-                .TL_messages_editForumTopic) {
-            org.telegram.tgnet.tl.TL_forum.TL_messages_editForumTopic req =
-                    (org.telegram.tgnet.tl.TL_forum
-                            .TL_messages_editForumTopic) request;
+        if (request instanceof TLMethod_messages_editForumTopic) {
+            TLMethod_messages_editForumTopic req =
+                    (TLMethod_messages_editForumTopic) request;
             FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
                     topicUuid(chatId, req.topic_id, topicId ->
                             upsertTopic(chatId, topicId, req.title, null,
@@ -697,33 +689,25 @@ final class FlashChats {
                                     null, cb)));
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_forum
-                .TL_messages_updatePinnedForumTopic) {
-            org.telegram.tgnet.tl.TL_forum
-                    .TL_messages_updatePinnedForumTopic req =
-                    (org.telegram.tgnet.tl.TL_forum
-                            .TL_messages_updatePinnedForumTopic) request;
+        if (request instanceof TLMethod_messages_updatePinnedForumTopic) {
+            TLMethod_messages_updatePinnedForumTopic req =
+                    (TLMethod_messages_updatePinnedForumTopic) request;
             FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
                     topicUuid(chatId, req.topic_id, topicId ->
                             upsertTopic(chatId, topicId, null, null, null,
                                     null, null, req.pinned, cb)));
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_forum
-                .TL_messages_reorderPinnedForumTopics) {
-            org.telegram.tgnet.tl.TL_forum
-                    .TL_messages_reorderPinnedForumTopics req =
-                    (org.telegram.tgnet.tl.TL_forum
-                            .TL_messages_reorderPinnedForumTopics) request;
+        if (request instanceof TLMethod_messages_reorderPinnedForumTopics) {
+            TLMethod_messages_reorderPinnedForumTopics req =
+                    (TLMethod_messages_reorderPinnedForumTopics) request;
             FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
                     reorderTopics(chatId, req.order, cb));
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_forum
-                .TL_messages_deleteTopicHistory) {
-            org.telegram.tgnet.tl.TL_forum.TL_messages_deleteTopicHistory req =
-                    (org.telegram.tgnet.tl.TL_forum
-                            .TL_messages_deleteTopicHistory) request;
+        if (request instanceof TLMethod_messages_deleteTopicHistory) {
+            TLMethod_messages_deleteTopicHistory req =
+                    (TLMethod_messages_deleteTopicHistory) request;
             FlashBridge.peerIds(req.peer, (authorId, chatId, peer) ->
                     deleteTopicHistory(chatId, req.top_msg_id, cb));
             return true;
@@ -773,8 +757,7 @@ final class FlashChats {
                     getParticipant(chatId, authorId, cb));
             return true;
         }
-        if (request instanceof TLRPC
-                .TL_messages_deleteRevokedExportedChatInvites) {
+        if (request instanceof TLMethod_messages_deleteRevokedExportedChatInvites) {
             TLMethod_messages_deleteRevokedExportedChatInvites req =
                     (TLMethod_messages_deleteRevokedExportedChatInvites)
                             request;
@@ -989,9 +972,9 @@ final class FlashChats {
             });
             return true;
         }
-        if (request instanceof TL_stats.TL_getMessageStats) {
-            TL_stats.TL_getMessageStats req =
-                    (TL_stats.TL_getMessageStats) request;
+        if (request instanceof TLMethod_stats_getMessageStats) {
+            TLMethod_stats_getMessageStats req =
+                    (TLMethod_stats_getMessageStats) request;
             messageStats(req.channel == null ? null
                     : FlashBridge.uuidForLong(req.channel.channel_id),
                     req.msg_id, cb);
@@ -1027,7 +1010,7 @@ final class FlashChats {
             }
             FlashBridge.loadChats(ids, chats -> {
                 TLGen_messages_Chats res =
-                        new TLGen_messages_Chats();
+                        new TLGen_messages_Chats_chats();
                 res.chats.addAll(chats);
                 FlashBridge.ok(cb, res);
             });
@@ -1063,10 +1046,8 @@ final class FlashChats {
                     });
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_account
-                .getSavedMusicByID) {
-            savedMusicById((org.telegram.tgnet.tl.TL_account
-                    .getSavedMusicByID) request, cb);
+        if (request instanceof TLMethod_users_getSavedMusicByID) {
+            savedMusicById((TLMethod_users_getSavedMusicByID) request, cb);
             return true;
         }
         if (request instanceof TLMethod_messages_getDialogFilters) {
@@ -1396,25 +1377,25 @@ final class FlashChats {
             importContacts(req.contacts, cb);
             return true;
         }
-        if (request instanceof TL_stars.updatePaidMessagesPrice) {
+        if (request instanceof TLMethod_channels_updatePaidMessagesPrice) {
             // Channel Direct Messages save (PostSuggestionsEditActivity).
             // Was unhandled -> FLASH_UNSUPPORTED -> generic
             // "An error occurred." banner over a correct-looking screen,
             // and nothing persisted.
-            TL_stars.updatePaidMessagesPrice req =
-                    (TL_stars.updatePaidMessagesPrice) request;
+            TLMethod_channels_updatePaidMessagesPrice req =
+                    (TLMethod_channels_updatePaidMessagesPrice) request;
             setDirectMessages(channelId(req.channel),
                     req.suggestions_allowed,
                     req.send_paid_messages_stars, cb);
             return true;
         }
-        if (request instanceof TL_stats.TL_getBroadcastStats
-                || request instanceof TL_stats.TL_getMegagroupStats) {
+        if (request instanceof TLMethod_stats_getBroadcastStats
+                || request instanceof TLMethod_stats_getMegagroupStats) {
             boolean broadcast = request
-                    instanceof TL_stats.TL_getBroadcastStats;
+                    instanceof TLMethod_stats_getBroadcastStats;
             TLGen_InputChannel channel = broadcast
-                    ? ((TL_stats.TL_getBroadcastStats) request).channel
-                    : ((TL_stats.TL_getMegagroupStats) request).channel;
+                    ? ((TLMethod_stats_getBroadcastStats) request).channel
+                    : ((TLMethod_stats_getMegagroupStats) request).channel;
             chatStats(channelId(channel), broadcast, cb);
             return true;
         }
@@ -1490,7 +1471,7 @@ final class FlashChats {
         }
         if (request instanceof TLMethod_messages_searchStickers) {
             TLGen_messages_FoundStickerSets res =
-                    new TLGen_messages_FoundStickerSets();
+                    new TLGen_messages_FoundStickerSets_foundStickerSets();
             res.hash = 1;
             FlashBridge.ok(cb, res);
             return true;
@@ -1790,19 +1771,19 @@ final class FlashChats {
             // Categories are local (EmojiData.dataColored) in this
             // client; answer a stable non-empty hash so the picker
             // does not treat groups as permanently loading/empty.
-            TLGen_messages_EmojiGroups res = new TLGen_messages_EmojiGroups();
+            TLGen_messages_EmojiGroups res = new TLGen_messages_EmojiGroups_emojiGroups();
             res.hash = 47;
             FlashBridge.ok(cb, res);
             return true;
         }
-        if (request instanceof org.telegram.tgnet.tl.TL_account.getDefaultEmojiStatuses
-                || request instanceof org.telegram.tgnet.tl.TL_account.getDefaultProfilePhotoEmojis
-                || request instanceof org.telegram.tgnet.tl.TL_account.getDefaultGroupPhotoEmojis) {
+        if (request instanceof TLMethod_account_getDefaultEmojiStatuses
+                || request instanceof TLMethod_account_getDefaultProfilePhotoEmojis
+                || request instanceof TLMethod_account_getDefaultGroupPhotoEmojis) {
             // Standard set as default statuses/profile/group emoji:
             // empty list left those original pickers with only Flash
             // custom packs (or blank).
-            org.telegram.tgnet.tl.TL_account.TL_emojiStatuses statuses =
-                    new org.telegram.tgnet.tl.TL_account.TL_emojiStatuses();
+            TLGen_account_EmojiStatuses_emojiStatuses statuses =
+                    new TLGen_account_EmojiStatuses_emojiStatuses();
             statuses.hash = 47;
             String[] standard = standardReactions();
             for (int i = 0; i < standard.length; i++) {
@@ -1878,7 +1859,7 @@ final class FlashChats {
             // FLASH_ERROR, which surfaced as "An error occurred." when
             // the emoji/effects panel opened in a group/channel.
             TLGen_messages_AvailableEffects res =
-                    new TLGen_messages_AvailableEffects();
+                    new TLGen_messages_AvailableEffects_availableEffects();
             res.hash = 1;
             FlashBridge.ok(cb, res);
             return true;
@@ -1966,7 +1947,7 @@ final class FlashChats {
         }
         if (request instanceof TLMethod_messages_getScheduledHistory
                 || request instanceof TLMethod_messages_getScheduledMessages) {
-            FlashBridge.ok(cb, new TLGen_messages_Messages());
+            FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
             return true;
         }
         if (request instanceof TLMethod_messages_getSavedHistory) {
@@ -1996,7 +1977,7 @@ final class FlashChats {
                                                  TLGen_Peer selfPeer) {
                         if (selfChatId == null || wantUuid == null) {
                             FlashBridge.ok(cb,
-                                    new TLGen_messages_Messages());
+                                    new TLGen_messages_Messages_messages());
                             return;
                         }
                         FlashBridge.client().select("messages",
@@ -2006,7 +1987,7 @@ final class FlashChats {
                                 new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
                                 TLGen_messages_Messages res =
-                                        new TLGen_messages_Messages();
+                                        new TLGen_messages_Messages_messages();
                                 for (int i = 0; i < rows.length()
                                         && res.messages.size() < limit; i++) {
                                     JSONObject msg = rows.optJSONObject(i);
@@ -2027,12 +2008,12 @@ final class FlashChats {
                             }
                             @Override public void onError(int c, String m) {
                                 FlashBridge.ok(cb,
-                                        new TLGen_messages_Messages());
+                                        new TLGen_messages_Messages_messages());
                             }
                         });
                     }
                     @Override public void onError() {
-                        FlashBridge.ok(cb, new TLGen_messages_Messages());
+                        FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
                     }
                 });
             }
@@ -3238,10 +3219,8 @@ final class FlashChats {
                                         rows.optJSONObject(0));
                                 TLGen_Updates_updates res =
                                         new TLGen_Updates_updates();
-                                org.telegram.tgnet.tl.TL_update
-                                        .TL_updateChatParticipantRank update =
-                                        new org.telegram.tgnet.tl.TL_update
-                                                .TL_updateChatParticipantRank();
+                                TLGen_Update_updateChatParticipantRank update =
+                                        new TLGen_Update_updateChatParticipantRank();
                                 update.chat_id = FlashBridge.longId(chatId);
                                 update.user_id =
                                         FlashBridge.longId(authorId);
@@ -3309,8 +3288,7 @@ final class FlashChats {
                                                         single(chatId),
                                                         chats -> {
                                                     TLGen_Updates_updates res =
-                                                            new TLRPC
-                                                                    .TL_updates();
+                                                            new TLGen_Updates_updates();
                                                     res.chats.addAll(chats);
                                                     FlashBridge.ok(cb, res);
                                                 });
@@ -4436,7 +4414,7 @@ final class FlashChats {
                             if (row != null) ids.add(row.optString("chat_id"));
                         }
                         if (ids.isEmpty()) {
-                            FlashBridge.ok(cb, new TLGen_messages_Chats());
+                            FlashBridge.ok(cb, new TLGen_messages_Chats_chats());
                             return;
                         }
                         FlashBridge.client().select("chats",
@@ -4446,7 +4424,7 @@ final class FlashChats {
                                 new FlashSupabaseClient.Callback<JSONArray>() {
                                     @Override public void onSuccess(JSONArray chats) {
                                         TLGen_messages_Chats res =
-                                                new TLGen_messages_Chats();
+                                                new TLGen_messages_Chats_chats();
                                         for (int i = 0; i < chats.length(); i++) {
                                             JSONObject chat = chats.optJSONObject(i);
                                             if (chat != null) {
@@ -4458,12 +4436,12 @@ final class FlashChats {
                                     }
                                     @Override public void onError(int c, String m) {
                                         FlashBridge.ok(cb,
-                                                new TLGen_messages_Chats());
+                                                new TLGen_messages_Chats_chats());
                                     }
                                 });
                     }
                     @Override public void onError(int code, String msg) {
-                        FlashBridge.ok(cb, new TLGen_messages_Chats());
+                        FlashBridge.ok(cb, new TLGen_messages_Chats_chats());
                     }
                 });
     }
@@ -4481,7 +4459,7 @@ final class FlashChats {
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
                                 TLGen_messages_Chats res =
-                                        new TLGen_messages_Chats();
+                                        new TLGen_messages_Chats_chats();
                                 for (int i = 0; i < rows.length(); i++) {
                                     JSONObject chat =
                                             rows.optJSONObject(i);
@@ -4510,7 +4488,7 @@ final class FlashChats {
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
                         TLGen_messages_Chats res =
-                                new TLGen_messages_Chats();
+                                new TLGen_messages_Chats_chats();
                         for (int i = 0; i < rows.length(); i++) {
                             JSONObject chat = rows.optJSONObject(i);
                             if (chat != null) {
@@ -4520,7 +4498,7 @@ final class FlashChats {
                         FlashBridge.ok(cb, res);
                     }
                     @Override public void onError(int code, String msg) {
-                        FlashBridge.ok(cb, new TLGen_messages_Chats());
+                        FlashBridge.ok(cb, new TLGen_messages_Chats_chats());
                     }
                 });
     }
@@ -4885,9 +4863,8 @@ final class FlashChats {
         FlashBridge.loadChats(ids, chats -> {
             TLGen_Updates_updates res = new TLGen_Updates_updates();
             res.chats.addAll(chats);
-            org.telegram.tgnet.tl.TL_update.TL_updatePinnedForumTopics update =
-                    new org.telegram.tgnet.tl.TL_update
-                            .TL_updatePinnedForumTopics();
+            TLGen_Update_updatePinnedForumTopics update =
+                    new TLGen_Update_updatePinnedForumTopics();
             TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
             peer.channel_id = FlashBridge.longId(chatId);
             update.peer = peer;
@@ -4997,7 +4974,7 @@ final class FlashChats {
                                     RequestDelegate cb) {
         FlashBridge.peerIds(peer, (authorId, chatId, peerTl) -> {
             if (chatId == null) {
-                FlashBridge.ok(cb, new TLGen_messages_Messages());
+                FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
                 return;
             }
             try {
@@ -5018,11 +4995,11 @@ final class FlashChats {
                             }
                             @Override public void onError(int code, String msg) {
                                 FlashBridge.ok(cb,
-                                        new TLGen_messages_Messages());
+                                        new TLGen_messages_Messages_messages());
                             }
                         });
             } catch (Exception e) {
-                FlashBridge.ok(cb, new TLGen_messages_Messages());
+                FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
             }
         });
     }
@@ -5454,16 +5431,13 @@ final class FlashChats {
         try {
             switch (action) {
                 case "participant_join":
-                    return new TLRPC
-                            .TL_channelAdminLogEventActionParticipantJoin();
+                    return new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionParticipantJoin();
                 case "participant_leave":
-                    return new TLRPC
-                            .TL_channelAdminLogEventActionParticipantLeave();
+                    return new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionParticipantLeave();
                 case "participant_kick":
                 case "participant_toggle_ban": {
                     TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionParticipantToggleBan a =
-                            new TLRPC
-                            .TL_channelAdminLogEventActionParticipantToggleBan();
+                            new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionParticipantToggleBan();
                     a.prev_participant = logParticipant(target,
                             detail.optJSONObject("prev_rights"), false);
                     a.new_participant = logParticipant(target,
@@ -5472,8 +5446,7 @@ final class FlashChats {
                 }
                 case "participant_toggle_admin": {
                     TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionParticipantToggleAdmin a =
-                            new TLRPC
-                            .TL_channelAdminLogEventActionParticipantToggleAdmin();
+                            new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionParticipantToggleAdmin();
                     a.prev_participant = logParticipantRole(target,
                             detail.optString("prev_role", "member"),
                             detail.optJSONObject("prev_rights"));
@@ -5484,8 +5457,7 @@ final class FlashChats {
                 }
                 case "participant_edit_rank": {
                     TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionParticipantEditRank a =
-                            new TLRPC
-                            .TL_channelAdminLogEventActionParticipantEditRank();
+                            new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionParticipantEditRank();
                     a.user_id = targetLong;
                     a.prev_rank = detail.optString("prev_title", "");
                     a.new_rank = detail.optString("new_title", "");
@@ -5507,8 +5479,7 @@ final class FlashChats {
                 }
                 case "change_username": {
                     TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionChangeUsername a =
-                            new TLRPC
-                            .TL_channelAdminLogEventActionChangeUsername();
+                            new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionChangeUsername();
                     a.prev_value = detail.optString("prev_username", "");
                     a.new_value = detail.optString("new_username", "");
                     return a;
@@ -5517,21 +5488,18 @@ final class FlashChats {
                     return new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionChangePhoto();
                 case "toggle_slow_mode": {
                     TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionToggleSlowMode a =
-                            new TLRPC
-                            .TL_channelAdminLogEventActionToggleSlowMode();
+                            new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionToggleSlowMode();
                     a.new_value = detail.optInt("slow_mode", 0);
                     return a;
                 }
                 case "toggle_signatures": {
                     TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionToggleSignatures a =
-                            new TLRPC
-                            .TL_channelAdminLogEventActionToggleSignatures();
+                            new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionToggleSignatures();
                     a.new_value = detail.optBoolean("signatures", false);
                     return a;
                 }
                 case "change_linked_chat":
-                    return new TLRPC
-                            .TL_channelAdminLogEventActionChangeLinkedChat();
+                    return new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionChangeLinkedChat();
                 case "toggle_forum": {
                     TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionToggleForum a =
                             new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionToggleForum();
@@ -5540,14 +5508,12 @@ final class FlashChats {
                 }
                 case "toggle_autotranslation": {
                     TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionToggleAutotranslation a =
-                            new TLRPC
-                            .TL_channelAdminLogEventActionToggleAutotranslation();
+                            new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionToggleAutotranslation();
                     a.new_value = true;
                     return a;
                 }
                 case "change_available_reactions":
-                    return new TLRPC
-                            .TL_channelAdminLogEventActionChangeAvailableReactions();
+                    return new TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionChangeAvailableReactions();
                 default:
                     return null;
             }
@@ -5592,7 +5558,7 @@ final class FlashChats {
     /** Per-post stats from real views/forwards counters. */
     private static void messageStats(String chatId, int msgId,
                                      RequestDelegate cb) {
-        TL_stats.TL_messageStats res = new TL_stats.TL_messageStats();
+        TLGen_stats_MessageStats res = new TLGen_stats_MessageStats();
         if (chatId == null) {
             res.views_graph = graphError();
             res.reactions_by_emotion_graph = graphError();
@@ -6610,8 +6576,7 @@ final class FlashChats {
                                                 // root seq (v45).
                                                 TLGen_InputReplyTo_inputReplyToMessage
                                                         topicReply =
-                                                        new TLRPC
-                                                                .TL_inputReplyToMessage();
+                                                        new TLGen_InputReplyTo_inputReplyToMessage();
                                                 topicReply.reply_to_msg_id =
                                                         req.top_msg_id;
                                                 topicReply.top_msg_id =
@@ -6860,7 +6825,7 @@ final class FlashChats {
                 && !savedReactions.isEmpty();
         if (q.isEmpty() && !filtered && topMsgId == 0 && !tagged
                 && savedPeer == null) {
-            FlashBridge.ok(cb, new TLGen_messages_Messages());
+            FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
             return;
         }
         if (filter instanceof TLGen_MessagesFilter_inputMessagesFilterMyMentions
@@ -6887,7 +6852,7 @@ final class FlashChats {
                             savedPeer, cb);
                 }
                 @Override public void onError() {
-                    FlashBridge.ok(cb, new TLGen_messages_Messages());
+                    FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
                 }
             });
             return;
@@ -6909,7 +6874,7 @@ final class FlashChats {
                                              int offsetId,
                                              RequestDelegate cb) {
         if (chatId == null) {
-            FlashBridge.ok(cb, new TLGen_messages_Messages());
+            FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
             return;
         }
         int pageLimit = limit > 0 ? Math.min(limit, 100) : 40;
@@ -6929,7 +6894,7 @@ final class FlashChats {
                 int total = ids.size();
                 if (ids.isEmpty()) {
                     TLGen_messages_Messages empty =
-                            new TLGen_messages_Messages();
+                            new TLGen_messages_Messages_messages();
                     empty.count = 0;
                     FlashBridge.ok(cb, empty);
                     return;
@@ -6953,7 +6918,7 @@ final class FlashChats {
                     }
                     @Override public void onError(int code, String msg) {
                         TLGen_messages_Messages empty =
-                                new TLGen_messages_Messages();
+                                new TLGen_messages_Messages_messages();
                         empty.count = 0;
                         FlashBridge.ok(cb, empty);
                     }
@@ -6961,7 +6926,7 @@ final class FlashChats {
             }
             @Override public void onError(int code, String msg) {
                 TLGen_messages_Messages empty =
-                        new TLGen_messages_Messages();
+                        new TLGen_messages_Messages_messages();
                 empty.count = 0;
                 FlashBridge.ok(cb, empty);
             }
@@ -7113,7 +7078,7 @@ final class FlashChats {
                     }
                     if (ids.isEmpty()) {
                         TLGen_messages_Messages empty =
-                                new TLGen_messages_Messages();
+                                new TLGen_messages_Messages_messages();
                         empty.count = 0;
                         FlashBridge.ok(cb, empty);
                         return;
@@ -7124,7 +7089,7 @@ final class FlashChats {
                 }
                 @Override public void onError(int code, String msg) {
                     TLGen_messages_Messages empty =
-                            new TLGen_messages_Messages();
+                            new TLGen_messages_Messages_messages();
                     empty.count = 0;
                     FlashBridge.ok(cb, empty);
                 }
@@ -7215,7 +7180,7 @@ final class FlashChats {
                         FlashBridge.client().getUserId());
                 if (peerUuid == null) {
                     TLGen_messages_Messages empty =
-                            new TLGen_messages_Messages();
+                            new TLGen_messages_Messages_messages();
                     empty.count = 0;
                     FlashBridge.ok(cb, empty);
                     return;
@@ -7284,7 +7249,7 @@ final class FlashChats {
                                 maxDate, cb);
                     } else {
                         TLGen_messages_Messages empty =
-                                new TLGen_messages_Messages();
+                                new TLGen_messages_Messages_messages();
                         empty.count = 0;
                         FlashBridge.ok(cb, empty);
                     }
@@ -7292,7 +7257,7 @@ final class FlashChats {
             });
         } catch (Exception e) {
             TLGen_messages_Messages empty =
-                    new TLGen_messages_Messages();
+                    new TLGen_messages_Messages_messages();
             empty.count = 0;
             FlashBridge.ok(cb, empty);
         }
@@ -7414,7 +7379,7 @@ final class FlashChats {
                                     @Override public void onError(
                                             int c, String m) {
                                         FlashBridge.ok(cb,
-                                                new TLGen_messages_Messages());
+                                                new TLGen_messages_Messages_messages());
                                     }
                                 });
                     }
@@ -7432,7 +7397,7 @@ final class FlashChats {
         int limit = req.limit > 0 ? Math.min(req.limit, 100) : 50;
         FlashBridge.peerIds(req.peer, (authorId, chatId, peerTl) -> {
             if (chatId == null || req.msg_id == 0) {
-                FlashBridge.ok(cb, new TLGen_messages_Messages());
+                FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
                 return;
             }
             try {
@@ -7478,7 +7443,7 @@ final class FlashChats {
         String rootUuid = req.msg_id == 0 ? null
                 : FlashBridge.uuidForInt(req.msg_id);
         if (rootUuid == null) {
-            FlashBridge.ok(cb, new TLGen_messages_Messages());
+            FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
             return;
         }
         FlashBridge.client().select("messages",
@@ -7490,7 +7455,7 @@ final class FlashChats {
                         buildMessagesResult(rows, cb, true);
                     }
                     @Override public void onError(int code, String msg) {
-                        FlashBridge.ok(cb, new TLGen_messages_Messages());
+                        FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
                     }
                 });
     }
@@ -7510,7 +7475,7 @@ final class FlashChats {
             }
         }
         if (ids.isEmpty()) {
-            FlashBridge.ok(cb, new TLGen_messages_Messages());
+            FlashBridge.ok(cb, new TLGen_messages_Messages_messages());
             return;
         }
         FlashBridge.client().select("messages",
@@ -7584,7 +7549,7 @@ final class FlashChats {
             // (wrong search count, paging stopped early).
             TLGen_messages_Messages res = total > sorted.size()
                     ? new TLGen_messages_Messages_messagesSlice()
-                    : new TLGen_messages_Messages();
+                    : new TLGen_messages_Messages_messages();
             if (chatsHolder[0] != null) res.chats.addAll(chatsHolder[0]);
             if (usersHolder[0] != null) res.users.addAll(usersHolder[0]);
             String me = FlashBridge.client().getUserId();
@@ -7706,7 +7671,7 @@ final class FlashChats {
                         // contact status) on entry.
                         FlashBridge.loadProfilesExisting(ids, users -> {
                             TLGen_contacts_Contacts res =
-                                    new TLGen_contacts_Contacts();
+                                    new TLGen_contacts_Contacts_contacts();
                             for (TLGen_User user : users) {
                                 user.contact = true;
                                 String nickname = nicknames.get(
@@ -7728,7 +7693,7 @@ final class FlashChats {
                         });
                     }
                     @Override public void onError(int code, String msg) {
-                        FlashBridge.ok(cb, new TLGen_contacts_Contacts());
+                        FlashBridge.ok(cb, new TLGen_contacts_Contacts_contacts());
                     }
                 });
     }
@@ -7960,7 +7925,7 @@ final class FlashChats {
                                 });
                     }
                     @Override public void onError(int code, String msg) {
-                        FlashBridge.ok(cb, new TLGen_contacts_Blocked());
+                        FlashBridge.ok(cb, new TLGen_contacts_Blocked_blocked());
                     }
                 });
     }
@@ -7969,7 +7934,7 @@ final class FlashChats {
                                     RequestDelegate cb) {
         FlashBridge.loadProfilesExisting(ids, users -> {
             TLGen_contacts_Blocked res =
-                    new TLGen_contacts_Blocked();
+                    new TLGen_contacts_Blocked_blocked();
             for (TLGen_User user : users) {
                 TLGen_PeerBlocked blocked =
                         new TLGen_PeerBlocked();
@@ -7984,7 +7949,7 @@ final class FlashChats {
         });
     }
 
-    private static void importContacts(ArrayList<TLGen_InputPhoneContact> contacts,
+    private static void importContacts(ArrayList<TLGen_InputContact> contacts,
                                        RequestDelegate cb) {
         // Device-contact sync against our own server: resolve_phone is
         // privacy-gated server-side (everyone / contacts / self), matched
@@ -8001,13 +7966,13 @@ final class FlashChats {
     }
 
     private static void importContactAt(
-            ArrayList<TLGen_InputPhoneContact> contacts, int index,
+            ArrayList<TLGen_InputContact> contacts, int index,
             TLGen_contacts_ImportedContacts res, RequestDelegate cb) {
         if (index >= contacts.size()) {
             FlashBridge.ok(cb, res);
             return;
         }
-        TLGen_InputPhoneContact contact = contacts.get(index);
+        TLGen_InputContact contact = contacts.get(index);
         java.util.concurrent.atomic.AtomicBoolean advanced =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
         Runnable next = () -> {
@@ -8457,7 +8422,7 @@ final class FlashChats {
         FlashBridge.peerIds(input, (authorId, chatId, peer) -> {
             TLGen_messages_PeerSettings res =
                     new TLGen_messages_PeerSettings();
-            TLGen_PeerSettings settings = new TLGen_PeerSettings();
+            TLGen_PeerSettings settings = new TLGen_PeerSettings_peerSettings();
             res.settings = settings;
             String me = FlashBridge.client().getUserId();
             if (authorId == null || authorId.equals(me)) {
@@ -8603,7 +8568,7 @@ final class FlashChats {
         for (java.util.Map.Entry<String, JSONObject> e
                 : topByKey.entrySet()) {
             String key = e.getKey();
-            TLGen_SavedDialog saved = new TLGen_SavedDialog();
+            TLGen_SavedDialog saved = new TLGen_SavedDialog_savedDialog();
             if (key.startsWith("chat:")) {
                 String type = key.split(":")[1];
                 String chatUuid = key.substring(key.lastIndexOf(':') + 1);
@@ -8840,7 +8805,7 @@ final class FlashChats {
                 : input == null ? null : FlashBridge.uuidForLong(input.user_id);
         String me = FlashBridge.client().getUserId();
         if (otherId == null || me == null || otherId.equals(me)) {
-            FlashBridge.ok(cb, new TLGen_messages_Chats());
+            FlashBridge.ok(cb, new TLGen_messages_Chats_chats());
             return;
         }
         // Their memberships and mine are independent: read them in
@@ -8907,7 +8872,7 @@ final class FlashChats {
                 final int pageLimit = Math.max(1,
                         Math.min(limit <= 0 ? 100 : limit, 100));
                 final int to = Math.min(visible.size(), from + pageLimit);
-                TLGen_messages_Chats res = new TLGen_messages_Chats();
+                TLGen_messages_Chats res = new TLGen_messages_Chats_chats();
                 res.chats.addAll(visible.subList(from, to));
                 res.count = visible.size();
                 FlashBridge.ok(cb, res);
@@ -9081,25 +9046,25 @@ final class FlashChats {
         }
     }
 
-    private static TL_stats.TL_statsAbsValueAndPrev absValue(double v) {
-        TL_stats.TL_statsAbsValueAndPrev value =
-                new TL_stats.TL_statsAbsValueAndPrev();
+    private static TLGen_StatsAbsValueAndPrev absValue(double v) {
+        TLGen_StatsAbsValueAndPrev value =
+                new TLGen_StatsAbsValueAndPrev();
         value.current = v;
         value.previous = v;
         return value;
     }
 
-    private static TL_stats.StatsGraph graphError() {
+    private static TLGen_StatsGraph graphError() {
         // Original screen treats statsGraphError as "no chart" and
         // skips it; an empty-columns graph crashed chart parsing and
         // left Loading stats forever (2026-12-27).
-        TL_stats.TL_statsGraphError graph =
-                new TL_stats.TL_statsGraphError();
+        TLGen_StatsGraph_statsGraphError graph =
+                new TLGen_StatsGraph_statsGraphError();
         graph.error = "NO_DATA";
         return graph;
     }
 
-    private static TL_stats.StatsGraph dailyGraph(
+    private static TLGen_StatsGraph dailyGraph(
             java.util.TreeMap<Long, Long> byDay, String name) {
         if (byDay.isEmpty()) return graphError();
         StringBuilder x = new StringBuilder("[\"x\"");
@@ -9108,7 +9073,7 @@ final class FlashChats {
             x.append(',').append(e.getKey() * 1000L);
             y.append(',').append(e.getValue());
         }
-        TL_stats.TL_statsGraph graph = new TL_stats.TL_statsGraph();
+        TLGen_StatsGraph_statsGraph graph = new TLGen_StatsGraph_statsGraph();
         graph.json = new TLGen_DataJSON();
         graph.json.data = "{\"columns\":[" + x + "]," + y
                 + "],\"types\":{\"x\":\"x\",\"y0\":\"line\"},"
@@ -9191,8 +9156,8 @@ final class FlashChats {
                                    JSONArray members, JSONArray messages,
                                    RequestDelegate cb) {
         int now = (int) (System.currentTimeMillis() / 1000);
-        TL_stats.TL_statsDateRangeDays period =
-                new TL_stats.TL_statsDateRangeDays();
+        TLGen_StatsDateRangeDays period =
+                new TLGen_StatsDateRangeDays();
         period.min_date = now - 7 * 86400;
         period.max_date = now;
         long views = 0, forwards = 0;
@@ -9238,8 +9203,8 @@ final class FlashChats {
             }
         }
         if (broadcast) {
-            TL_stats.TL_broadcastStats stats =
-                    new TL_stats.TL_broadcastStats();
+            TLGen_stats_BroadcastStats stats =
+                    new TLGen_stats_BroadcastStats();
             stats.period = period;
             stats.followers = absValue(members.length());
             stats.views_per_post = absValue((double) views / posts);
@@ -9248,8 +9213,8 @@ final class FlashChats {
             stats.views_per_story = absValue(0);
             stats.shares_per_story = absValue(0);
             stats.reactions_per_story = absValue(0);
-            TL_stats.TL_statsPercentValue notifications =
-                    new TL_stats.TL_statsPercentValue();
+            TLGen_StatsPercentValue notifications =
+                    new TLGen_StatsPercentValue();
             int muted = 0;
             for (int i = 0; i < members.length(); i++) {
                 JSONObject member = members.optJSONObject(i);
@@ -9280,8 +9245,8 @@ final class FlashChats {
                 // the screen can always attach the loaded message.
                 int msgId = FlashBridge.messageIdOf(msg);
                 if (msgId <= 0 || !seenPostIds.add(msgId)) continue;
-                TL_stats.TL_postInteractionCountersMessage counter =
-                        new TL_stats.TL_postInteractionCountersMessage();
+                TLGen_PostInteractionCounters_postInteractionCountersMessage counter =
+                        new TLGen_PostInteractionCounters_postInteractionCountersMessage();
                 counter.msg_id = msgId;
                 counter.views = (int) msg.optLong("views_count", 0);
                 counter.forwards =
@@ -9290,8 +9255,8 @@ final class FlashChats {
             }
             FlashBridge.ok(cb, stats);
         } else {
-            TL_stats.TL_megagroupStats stats =
-                    new TL_stats.TL_megagroupStats();
+            TLGen_stats_MegagroupStats stats =
+                    new TLGen_stats_MegagroupStats();
             stats.period = period;
             stats.members = absValue(members.length());
             stats.messages = absValue(messages.length());
@@ -9317,7 +9282,7 @@ final class FlashChats {
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
                         TLGen_messages_Chats res =
-                                new TLGen_messages_Chats();
+                                new TLGen_messages_Chats_chats();
                         for (int i = 0; i < rows.length(); i++) {
                             JSONObject row = rows.optJSONObject(i);
                             if (row == null || (chatId != null
@@ -9331,7 +9296,7 @@ final class FlashChats {
                         FlashBridge.ok(cb, res);
                     }
                     @Override public void onError(int c, String m) {
-                        FlashBridge.ok(cb, new TLGen_messages_Chats());
+                        FlashBridge.ok(cb, new TLGen_messages_Chats_chats());
                     }
                 });
     }
@@ -10130,8 +10095,7 @@ final class FlashChats {
                                             for (TLGen_MessagesFilter filter
                                                     : req.filters) {
                                                 TLGen_messages_SearchCounter
-                                                        counter = new TLRPC
-                                                        .TL_messages_searchCounter();
+                                                        counter = new TLGen_messages_SearchCounter();
                                                 counter.filter = filter;
                                                 String key =
                                                         mediaCountKey(filter);
@@ -10240,7 +10204,7 @@ final class FlashChats {
      *  owner's saved music (same flash_saved_music RPC + privacy as
      *  getSavedMusic), filtered to the asked document ids. */
     private static void savedMusicById(
-            org.telegram.tgnet.tl.TL_account.getSavedMusicByID req,
+            TLMethod_users_getSavedMusicByID req,
             RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
         String owner = req.id == null

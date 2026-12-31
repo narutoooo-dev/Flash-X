@@ -80,7 +80,9 @@ type Update {
     constructor updateManagedBot#4880ed9a
     constructor updateMessageExtendedMedia#d5a41724
     constructor updateMessageID#4e90bfd6
-    constructor updateMessagePoll#d64c522b
+    constructor updateMessagePoll#d64c522b {
+        public flags
+    }
     constructor updateMessagePollVote#7699f014
     constructor updateMessageReactions#1e297bfa {
         custom boolean updateUnreadState = true
@@ -106,7 +108,9 @@ type Update {
     constructor updatePeerHistoryTTL#bb9bb9a5
     constructor updatePeerLocated#b4afcfb0
     constructor updatePeerSettings#6a7e7366
-    constructor updatePeerWallpaper#ae3f101d
+    constructor updatePeerWallpaper#ae3f101d {
+        public flags
+    }
     constructor updatePendingJoinRequests#7063c3db
     constructor updatePhoneCall#ab0f6b1e
     constructor updatePhoneCallSignalingData#2661bf09
@@ -114,7 +118,9 @@ type Update {
     constructor updatePinnedDialogs#fa0f3ca2
     constructor updatePinnedForumTopic#683b2c52
     constructor updatePinnedForumTopics#def143d0
-    constructor updatePinnedMessages#ed85eab5
+    constructor updatePinnedMessages#ed85eab5 {
+        public flags
+    }
     constructor updatePinnedSavedDialogs#686c85a6 {
         init order = new ArrayList<>()
     }
@@ -240,6 +246,7 @@ type BotApp {
 
 type BotCommand {
     constructor botCommand#9852d6d2 {
+        public flags
         upgrade botCommand#c27ac8c7
     }
 }
@@ -326,6 +333,7 @@ type BotInlineResult {
     }
 
     constructor botInlineResult#11965f3a {
+        public flags
         manual title, description, url, thumb, content
         custom long query_id
     }
@@ -1330,6 +1338,7 @@ type LangPackString {
     constructor langPackString#cad181f6
     constructor langPackStringDeleted#2979eeb2
     constructor langPackStringPluralized#6c47ac9f {
+        public flags
         manual zero_value, one_value, two_value, few_value, many_value
     }
 }
@@ -2525,6 +2534,7 @@ type account.EmojiStatuses {
 
 type account.Password {
     constructor account.password#957b50fb {
+        public flags
         manual hint, email_unconfirmed_pattern, login_email_pattern
         flag flags.2 = has_password
         upgrade account.password#185b184f
@@ -2712,6 +2722,7 @@ type help.AppConfig {
 
 type help.AppUpdate {
     constructor help.appUpdate#ccbbce30 {
+        public flags
         manual document, url, sticker
     }
 
@@ -3293,6 +3304,7 @@ constructor account.passwordInputSettings#c23727c9 {
     manual email, new_secure_settings
 }
 constructor account.passwordSettings#9a5c33e5 {
+    public flags
     manual email, secure_settings
 }
 constructor account.privacyRules#50a04e45
@@ -3335,6 +3347,7 @@ constructor availableEffect#93c3e27e {
     public flags
 }
 constructor availableReaction#c077ec01 {
+    public flags
     custom int positionInList
 }
 constructor bankCardOpenUrl#f568028a
@@ -3356,6 +3369,7 @@ constructor businessBotRecipients#b88cf373 {
     init exclude_users = new ArrayList<>()
 }
 constructor businessChatLink#b4ae666f {
+    public flags
     init entities = new ArrayList<>()
     manual title
 }
@@ -3373,7 +3387,9 @@ constructor businessRecipients#21108ff7 {
     init users = new ArrayList<>()
 }
 constructor businessWeeklyOpen#120b1ab9
-constructor businessWorkHours#8c92b098
+constructor businessWorkHours#8c92b098 {
+    public flags
+}
 constructor channelAdminLogEvent#1fad68cd
 constructor channelAdminLogEventsFilter#ea107ae4
 constructor channels.adminLogResults#ed8af74d
@@ -3436,7 +3452,9 @@ constructor emojiURL#a575739d
 constructor exportedContactToken#41bf109b
 constructor exportedMessageLink#5dab1af4
 constructor exportedStoryLink#3fc9053b
-constructor factCheck#b89bfccf
+constructor factCheck#b89bfccf {
+    public flags
+}
 constructor feed.forYouFeed#bea16ebd {
     public flags
 }
@@ -3582,6 +3600,7 @@ constructor messages.affectedMessages#84d19185
 constructor messages.archivedStickers#4fcba9c8
 constructor messages.botApp#eb50adf5
 constructor messages.botCallbackAnswer#36585ea4 {
+    public flags
     manual message, url
 }
 constructor messages.botWidgetQueryAnswer#95b73023
@@ -3592,7 +3611,9 @@ constructor messages.checkedHistoryImportPeer#a24de717
 constructor messages.composedMessageWithAI#90d7adfa
 constructor messages.composedRichMessageWithAI#4c4537c8
 constructor messages.dialogFilters#2ad93719
-constructor messages.discussionMessage#a6341782
+constructor messages.discussionMessage#a6341782 {
+    public flags
+}
 constructor messages.emojiGameOutcome#da2ad647
 constructor messages.exportedChatInvites#bdc62dcc
 constructor messages.forumTopics#a9ce6e95 {
@@ -3605,6 +3626,7 @@ constructor messages.inactiveChats#a927fec5
 constructor messages.invitedUsers#7f5defa6
 constructor messages.messageEditData#26b5dde6
 constructor messages.messageReactionsList#31bd492d {
+    public flags
     manual next_offset
 }
 constructor messages.messageViews#b6c4f543
@@ -3627,6 +3649,7 @@ constructor messages.webPage#fd5e12bd
 constructor messages.webPagePreview#8c9a88ac
 constructor missingInvitee#628c9224
 constructor myBoost#c448415c {
+    public flags
     manual peer
 }
 constructor nearestDc#8e1a1775
@@ -3698,8 +3721,11 @@ constructor phone.phoneCall#ec82e140
 constructor photos.photo#20212ca8
 constructor popularContact#5ce14175
 constructor postAddress#1e8caaeb
-constructor premium.boostsList#86f8613c
+constructor premium.boostsList#86f8613c {
+    public flags
+}
 constructor premium.boostsStatus#4959427a {
+    public flags
     init prepaid_giveaways = new ArrayList<>()
 }
 constructor premium.myBoosts#9ae228e2
@@ -3780,7 +3806,9 @@ constructor starsGiveawayOption#94ce852a {
     custom boolean missingStorePrice
 }
 constructor starsGiveawayWinnersOption#54236209
-constructor starsRating#1b0e4f07
+constructor starsRating#1b0e4f07 {
+    public flags
+}
 constructor starsRevenueStatus#febe5491 {
     init current_balance = new TL_stars.TL_starsAmount()
     init available_balance = new TL_stars.TL_starsAmount()
@@ -3809,12 +3837,15 @@ constructor stickerKeyword#fcfeb29c
 constructor stickerPack#12b299d4
 constructor stickers.suggestedShortName#85fea03f
 constructor stories.canSendStoryCount#c387c04e
-constructor stories.foundStories#e2de7737
+constructor stories.foundStories#e2de7737 {
+    public flags
+}
 constructor stories.peerStories#cae68768
 constructor stories.stories#63c3dd0a {
     init pinned_to_top = new ArrayList<>()
 }
 constructor stories.storyReactionsList#aa5f789c {
+    public flags
     manual next_offset
 }
 constructor stories.storyViews#de9eed1d

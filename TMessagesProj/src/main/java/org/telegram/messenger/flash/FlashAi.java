@@ -1,12 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_feed;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.util.ArrayList;
 
@@ -157,7 +159,7 @@ final class FlashAi {
                 });
     }
 
-    static void translateFeed(TL_feed.TL_feed_translatePosts req,
+    static void translateFeed(TLMethod_feed_translatePosts req,
                               RequestDelegate cb) {
         // Feed posts carry no resolvable text mapping yet; honest gate
         // instead of translating the wrong posts.
@@ -175,8 +177,8 @@ final class FlashAi {
             postFunction("translate", body,
                     new FlashSupabaseClient.Callback<JSONObject>() {
                         @Override public void onSuccess(JSONObject json) {
-                            TLGen_messages_TranslateResult res =
-                                    new TLGen_messages_TranslateResult();
+                            TLGen_messages_TranslatedText res =
+                                    new TLGen_messages_TranslatedText();
                             JSONArray out = json.optJSONArray("texts");
                             for (int i = 0; i < texts.size(); i++) {
                                 TLRPC.TL_textWithEntities item =

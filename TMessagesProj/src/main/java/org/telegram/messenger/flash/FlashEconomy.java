@@ -10,13 +10,9 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
-import org.telegram.tgnet.tl.TL_feed;
-import org.telegram.tgnet.tl.TL_stats;
-import org.telegram.tgnet.tl.TL_payments;
 import org.telegram.tgnet.tl.TL_phone;
 import org.telegram.tgnet.tl.TL_stars;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tgnet.TLEnumObject;
 import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
@@ -44,7 +40,7 @@ public final class FlashEconomy {
             earningsWithdraw(cb);
             return true;
         }
-        if (request instanceof TL_account.getTmpPassword) {
+        if (request instanceof TLMethod_account_getTmpPassword) {
             // Internal earnings withdraw is authorised by the live
             // server session itself; there is no separate 2FA
             // password on this server, so the original password
@@ -52,7 +48,7 @@ public final class FlashEconomy {
             // (2026-12-26: tap did nothing). Issue the temporary
             // token the original flow expects; the withdraw RPC
             // re-checks the session and balance atomically.
-            TL_account.tmpPassword res = new TL_account.tmpPassword();
+            TLGen_account_TmpPassword res = new TLGen_account_TmpPassword();
             res.tmp_password = new byte[16];
             new java.security.SecureRandom().nextBytes(res.tmp_password);
             res.valid_until = (int) (System.currentTimeMillis() / 1000) + 300;
@@ -90,15 +86,15 @@ public final class FlashEconomy {
             earningsWithdraw(cb);
             return true;
         }
-        if (request instanceof TL_stars.TL_payments_getStarsTopupOptions) {
+        if (request instanceof TLMethod_payments_getStarsTopupOptions) {
             // Real-money Stars plans from our server (v22). Until the owner
             // enables a provider + plans in Admin, list_payment_plans
             // returns configured=false and no plans, so the original
             // screen honestly shows no purchasable options.
             paymentPlans("stars", (configured, provider, plans) -> {
-                org.telegram.tgnet.Vector<TL_stars.TL_starsTopupOption> options =
+                org.telegram.tgnet.Vector<TLGen_StarsTopupOption> options =
                         new org.telegram.tgnet.Vector<>(
-                                TL_stars.TL_starsTopupOption::TLdeserialize);
+                                TLGen_StarsTopupOption::TLdeserialize);
                 // Admin Stars prices always show in the original
                 // screen; checkout itself is gated by the provider
                 // (Vodafone Cash wallet set in Admin / Kashier).
@@ -108,8 +104,8 @@ public final class FlashEconomy {
                     long stars = plan.optLong("stars_amount", 0);
                     long amount = plan.optLong("amount_minor", 0);
                     if (stars <= 0 || amount <= 0) continue;
-                    TL_stars.TL_starsTopupOption option =
-                            new TL_stars.TL_starsTopupOption();
+                    TLGen_StarsTopupOption option =
+                            new TLGen_StarsTopupOption();
                     option.stars = stars;
                     option.currency = plan.optString("currency", "EGP");
                     option.amount = amount;
@@ -120,24 +116,24 @@ public final class FlashEconomy {
             });
             return true;
         }
-        if (request instanceof TL_stars.TL_payments_getStarsGiftOptions) {
+        if (request instanceof TLMethod_payments_getStarsGiftOptions) {
             // Packages/prices come from Admin config (payment_plans)
             // and load whether or not a checkout provider is enabled;
             // checkout itself stays gated in paymentForm below. This
             // used to return an empty vector unless `configured`, so
             // the original Gift Stars sheet skeleton never loaded.
             paymentPlans("stars", (configured, provider, plans) -> {
-                org.telegram.tgnet.Vector<TL_stars.TL_starsGiftOption> options =
+                org.telegram.tgnet.Vector<TLGen_StarsGiftOption> options =
                         new org.telegram.tgnet.Vector<>(
-                                TL_stars.TL_starsGiftOption::TLdeserialize);
+                                TLGen_StarsGiftOption::TLdeserialize);
                 for (int i = 0; i < plans.length(); i++) {
                     JSONObject plan = plans.optJSONObject(i);
                     if (plan == null) continue;
                     long stars = plan.optLong("stars_amount", 0);
                     long amount = plan.optLong("amount_minor", 0);
                     if (stars <= 0 || amount <= 0) continue;
-                    TL_stars.TL_starsGiftOption option =
-                            new TL_stars.TL_starsGiftOption();
+                    TLGen_StarsGiftOption option =
+                            new TLGen_StarsGiftOption();
                     option.stars = stars;
                     option.currency = plan.optString("currency", "EGP");
                     option.amount = amount;
@@ -148,12 +144,12 @@ public final class FlashEconomy {
             });
             return true;
         }
-        if (request instanceof TL_stars.TL_payments_getStarsGiveawayOptions) {
+        if (request instanceof TLMethod_payments_getStarsGiveawayOptions) {
             // Stars-prize giveaways are not sold on our server (v1 is
             // Premium prizes only); honest empty list.
-            org.telegram.tgnet.Vector<TL_stars.TL_starsGiveawayWinnersOption> empty =
+            org.telegram.tgnet.Vector<TLGen_StarsGiveawayWinnersOption> empty =
                     new org.telegram.tgnet.Vector<>(
-                            TL_stars.TL_starsGiveawayWinnersOption::TLdeserialize);
+                            TLGen_StarsGiveawayWinnersOption::TLdeserialize);
             FlashBridge.ok(cb, empty);
             return true;
         }
@@ -195,16 +191,16 @@ public final class FlashEconomy {
             starGifts(((TLMethod_payments_getStarGifts) request).hash, cb);
             return true;
         }
-        if (request instanceof TL_stars.getSavedStarGifts) {
-            savedStarGifts((TL_stars.getSavedStarGifts) request, cb);
+        if (request instanceof TLMethod_payments_getSavedStarGifts) {
+            savedStarGifts((TLMethod_payments_getSavedStarGifts) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.getSavedStarGift) {
-            savedStarGiftByInputs((TL_stars.getSavedStarGift) request, cb);
+        if (request instanceof TLMethod_payments_getSavedStarGift) {
+            savedStarGiftByInputs((TLMethod_payments_getSavedStarGift) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.getUniqueStarGift) {
-            uniqueStarGift((TL_stars.getUniqueStarGift) request, cb);
+        if (request instanceof TLMethod_payments_getUniqueStarGift) {
+            uniqueStarGift((TLMethod_payments_getUniqueStarGift) request, cb);
             return true;
         }
         if (request instanceof TLMethod_payments_getResaleStarGifts) {
@@ -222,97 +218,96 @@ public final class FlashEconomy {
                     (TLMethod_payments_updateStarGiftPrice) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.toggleStarGiftsPinnedToTop) {
-            pinGifts((TL_stars.toggleStarGiftsPinnedToTop) request, cb);
+        if (request instanceof TLMethod_payments_toggleStarGiftsPinnedToTop) {
+            pinGifts((TLMethod_payments_toggleStarGiftsPinnedToTop) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.toggleChatStarGiftNotifications) {
+        if (request instanceof TLMethod_payments_toggleChatStarGiftNotifications) {
             chatGiftNotifications(
-                    (TL_stars.toggleChatStarGiftNotifications) request, cb);
+                    (TLMethod_payments_toggleChatStarGiftNotifications) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.getStarGiftUpgradeAttributes) {
+        if (request instanceof TLMethod_payments_getStarGiftUpgradeAttributes) {
             upgradeAttributes(
-                    (TL_stars.getStarGiftUpgradeAttributes) request, cb);
+                    (TLMethod_payments_getStarGiftUpgradeAttributes) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.getUniqueStarGiftValueInfo) {
+        if (request instanceof TLMethod_payments_getUniqueStarGiftValueInfo) {
             uniqueGiftValueInfo(
-                    (TL_stars.getUniqueStarGiftValueInfo) request, cb);
+                    (TLMethod_payments_getUniqueStarGiftValueInfo) request, cb);
             return true;
         }
-        if (request instanceof TL_payments.TL_sendStarGiftOffer
-                || request instanceof TL_payments.TL_resolveStarGiftOffer) {
+        if (request instanceof TLMethod_payments_sendStarGiftOffer
+                || request instanceof TLMethod_payments_resolveStarGiftOffer) {
             // Gift offers are deferred: the internal marketplace is
             // fixed-price only, so the original offer sheet gets an
             // honest refusal instead of a fake success.
             FlashBridge.err(cb, 403, "STARGIFT_OFFER_UNAVAILABLE");
             return true;
         }
-        if (request instanceof TL_payments.TL_getStarGiftActiveAuctions) {
+        if (request instanceof TLMethod_payments_getStarGiftActiveAuctions) {
             // No auction gifts in the exact 12-gift catalog: honest
             // empty list so the original auctions tab finishes loading.
             FlashBridge.ok(cb,
-                    new TL_payments.TL_starGiftActiveAuctions());
+                    new TLGen_payments_StarGiftActiveAuctions_starGiftActiveAuctions());
             return true;
         }
-        if (request instanceof TL_payments.TL_getStarGiftAuctionState
-                || request instanceof TL_payments
-                        .TL_getStarGiftAuctionAcquiredGifts) {
+        if (request instanceof TLMethod_payments_getStarGiftAuctionState
+                || request instanceof TLMethod_payments_getStarGiftAuctionAcquiredGifts) {
             FlashBridge.err(cb, 400, "STARGIFT_AUCTION_UNAVAILABLE");
             return true;
         }
-        if (request instanceof TL_stars.displayStarGift) {
+        if (request instanceof TLMethod_payments_displayStarGift) {
             // Wallet hosting is the on-chain (TON) surface; our gifts
             // live on the profile already. Honest error, never fake.
             FlashBridge.err(cb, 403, "STARGIFT_WALLET_UNSUPPORTED");
             return true;
         }
-        if (request instanceof TL_stars.getStarGiftCollections) {
-            giftCollections((TL_stars.getStarGiftCollections) request, cb);
+        if (request instanceof TLMethod_payments_getStarGiftCollections) {
+            giftCollections((TLMethod_payments_getStarGiftCollections) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.createStarGiftCollection) {
+        if (request instanceof TLMethod_payments_createStarGiftCollection) {
             createGiftCollection(
-                    (TL_stars.createStarGiftCollection) request, cb);
+                    (TLMethod_payments_createStarGiftCollection) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.updateStarGiftCollection) {
+        if (request instanceof TLMethod_payments_updateStarGiftCollection) {
             updateGiftCollection(
-                    (TL_stars.updateStarGiftCollection) request, cb);
+                    (TLMethod_payments_updateStarGiftCollection) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.deleteStarGiftCollection) {
+        if (request instanceof TLMethod_payments_deleteStarGiftCollection) {
             deleteGiftCollection(
-                    (TL_stars.deleteStarGiftCollection) request, cb);
+                    (TLMethod_payments_deleteStarGiftCollection) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.reorderStarGiftCollections) {
+        if (request instanceof TLMethod_payments_reorderStarGiftCollections) {
             reorderGiftCollections(
-                    (TL_stars.reorderStarGiftCollections) request, cb);
+                    (TLMethod_payments_reorderStarGiftCollections) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.getCraftStarGifts) {
-            craftStarGifts((TL_stars.getCraftStarGifts) request, cb);
+        if (request instanceof TLMethod_payments_getCraftStarGifts) {
+            craftStarGifts((TLMethod_payments_getCraftStarGifts) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.craftStarGift) {
-            craftStarGift((TL_stars.craftStarGift) request, cb);
+        if (request instanceof TLMethod_payments_craftStarGift) {
+            craftStarGift((TLMethod_payments_craftStarGift) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.checkCanSendGift) {
-            checkCanSendGift((TL_stars.checkCanSendGift) request, cb);
+        if (request instanceof TLMethod_payments_checkCanSendGift) {
+            checkCanSendGift((TLMethod_payments_checkCanSendGift) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.getStarGiftUpgradePreview) {
-            upgradePreview((TL_stars.getStarGiftUpgradePreview) request, cb);
+        if (request instanceof TLMethod_payments_getStarGiftUpgradePreview) {
+            upgradePreview((TLMethod_payments_getStarGiftUpgradePreview) request, cb);
             return true;
         }
-        if (request instanceof TL_stars.saveStarGift
-                || request instanceof TL_stars.convertStarGift
-                || request instanceof TL_stars.deleteStarGift
-                || request instanceof TL_stars.transferStarGift
-                || request instanceof TL_stars.upgradeStarGift) {
+        if (request instanceof TLMethod_payments_saveStarGift
+                || request instanceof TLMethod_payments_convertStarGift
+                || request instanceof TLMethod_payments_deleteStarGift
+                || request instanceof TLMethod_payments_transferStarGift
+                || request instanceof TLMethod_payments_upgradeStarGift) {
             giftAction(request, cb);
             return true;
         }
@@ -382,7 +377,7 @@ public final class FlashEconomy {
                             TLGen_payments_StarsRevenueStats res =
                                     new TLGen_payments_StarsRevenueStats();
                             res.revenue_graph =
-                                    new TL_stats.TL_statsGraphError();
+                                    new TLGen_StatsGraph_statsGraphError();
                             TLGen_StarsRevenueStatus st =
                                     new TLGen_StarsRevenueStatus();
                             long available = o == null ? 0
@@ -547,10 +542,10 @@ public final class FlashEconomy {
         }
     }
 
-    private static TL_stars.StarsTransactionPeer peerForKind(String kind) {
+    private static TLGen_StarsTransactionPeer peerForKind(String kind) {
         if (kind == null) kind = "";
         if (kind.contains("ads")) {
-            return new TL_stars.TL_starsTransactionPeerAds();
+            return new TLGen_StarsTransactionPeer_starsTransactionPeerAds();
         }
         if (kind.contains("earnings_withdraw")
                 || kind.contains("admin")
@@ -558,9 +553,9 @@ public final class FlashEconomy {
                 || kind.contains("adjust")) {
             // Internal Flash X credit/debit: original Premium-bot
             // platform icon + title, never '?' / In-App Purchase.
-            return new TL_stars.TL_starsTransactionPeerPremiumBot();
+            return new TLGen_StarsTransactionPeer_starsTransactionPeerPremiumBot();
         }
-        return new TL_stars.TL_starsTransactionPeerPremiumBot();
+        return new TLGen_StarsTransactionPeer_starsTransactionPeerPremiumBot();
     }
 
     /** GRAM wallet ledger for the Monetization GRAM tab. */
@@ -571,7 +566,7 @@ public final class FlashEconomy {
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             TLGen_payments_StarsStatus res =
-                                    new TLGen_payments_StarsStatus();
+                                    new TLGen_payments_StarsStatus_starsStatus();
                             res.balance = tonAmount(0);
                             res.next_offset = "";
                             JSONArray history = null;
@@ -613,7 +608,7 @@ public final class FlashEconomy {
                         }
                         @Override public void onError(int code, String msg) {
                             TLGen_payments_StarsStatus res =
-                                    new TLGen_payments_StarsStatus();
+                                    new TLGen_payments_StarsStatus_starsStatus();
                             res.balance = tonAmount(0);
                             res.next_offset = "";
                             FlashBridge.ok(cb, res);
@@ -621,7 +616,7 @@ public final class FlashEconomy {
                     });
         } catch (Exception e) {
             TLGen_payments_StarsStatus res =
-                    new TLGen_payments_StarsStatus();
+                    new TLGen_payments_StarsStatus_starsStatus();
             res.balance = tonAmount(0);
             res.next_offset = "";
             FlashBridge.ok(cb, res);
@@ -647,7 +642,7 @@ public final class FlashEconomy {
                                 } catch (Exception ignored) {}
                             }
                             TLGen_payments_StarsStatus res =
-                                    new TLGen_payments_StarsStatus();
+                                    new TLGen_payments_StarsStatus_starsStatus();
                             res.balance = tonAmount(o == null ? 0
                                     : Math.max(0, o.optLong(
                                             "available_nano", 0)));
@@ -656,7 +651,7 @@ public final class FlashEconomy {
                         }
                         @Override public void onError(int code, String msg) {
                             TLGen_payments_StarsStatus res =
-                                    new TLGen_payments_StarsStatus();
+                                    new TLGen_payments_StarsStatus_starsStatus();
                             res.balance = tonAmount(0);
                             res.flags |= 1 << 3;
                             FlashBridge.ok(cb, res);
@@ -664,7 +659,7 @@ public final class FlashEconomy {
                     });
         } catch (Exception e) {
             TLGen_payments_StarsStatus res =
-                    new TLGen_payments_StarsStatus();
+                    new TLGen_payments_StarsStatus_starsStatus();
             res.balance = tonAmount(0);
             res.flags |= 1 << 3;
             FlashBridge.ok(cb, res);
@@ -694,7 +689,7 @@ public final class FlashEconomy {
                                 }
                             } catch (Exception ignored) {}
                             TLGen_payments_StarsStatus res =
-                                    new TLGen_payments_StarsStatus();
+                                    new TLGen_payments_StarsStatus_starsStatus();
                             res.balance = TL_stars.StarsAmount.ofStars(
                                     res0 == null ? 0
                                             : res0.optLong("balance", 0));
@@ -742,7 +737,7 @@ public final class FlashEconomy {
                         }
                         @Override public void onError(int code, String msg) {
                             TLGen_payments_StarsStatus res =
-                                    new TLGen_payments_StarsStatus();
+                                    new TLGen_payments_StarsStatus_starsStatus();
                             res.balance = TL_stars.StarsAmount.ofStars(0);
                             res.next_offset = "";
                             FlashBridge.ok(cb, res);
@@ -750,7 +745,7 @@ public final class FlashEconomy {
                     });
         } catch (Exception e) {
             TLGen_payments_StarsStatus res =
-                    new TLGen_payments_StarsStatus();
+                    new TLGen_payments_StarsStatus_starsStatus();
             res.balance = TL_stars.StarsAmount.ofStars(0);
             res.next_offset = "";
             FlashBridge.ok(cb, res);
@@ -1234,9 +1229,9 @@ public final class FlashEconomy {
     }
 
     /** One owned gift row (+ its catalog row) as an original SavedStarGift. */
-    private static TL_stars.TL_savedStarGift toSavedGift(JSONObject row) {
+    private static TLGen_SavedStarGift_savedStarGift toSavedGift(JSONObject row) {
         JSONObject catalog = row.optJSONObject("gifts_catalog");
-        TL_stars.TL_savedStarGift saved = new TL_stars.TL_savedStarGift();
+        TLGen_SavedStarGift_savedStarGift saved = new TLGen_SavedStarGift_savedStarGift();
         saved.date = (int) FlashBridge.epochSeconds(
                 row.optString("created_at", null));
         boolean collectible = !row.isNull("serial_number");
@@ -1470,7 +1465,7 @@ public final class FlashEconomy {
     }
 
     /** Original getSavedStarGifts category of one owned row. */
-    private static boolean savedGiftExcluded(TL_stars.getSavedStarGifts req,
+    private static boolean savedGiftExcluded(TLMethod_payments_getSavedStarGifts req,
                                              JSONObject row) {
         if (req == null) return false;
         JSONObject catalog = row.optJSONObject("gifts_catalog");
@@ -1516,7 +1511,7 @@ public final class FlashEconomy {
         return new String[]{me, null};
     }
 
-    private static void savedStarGifts(TL_stars.getSavedStarGifts req,
+    private static void savedStarGifts(TLMethod_payments_getSavedStarGifts req,
                                        RequestDelegate cb) {
         // Memberships, collection order, the ownership rows and the
         // channel notify opt-in are independent reads: fire them in
@@ -1707,7 +1702,7 @@ public final class FlashEconomy {
 
 
     private static void joinSavedStarGifts(
-            TL_stars.getSavedStarGifts req, RequestDelegate cb,
+            TLMethod_payments_getSavedStarGifts req, RequestDelegate cb,
             java.util.HashMap<String, ArrayList<Integer>> memberships,
             ArrayList<String> collectionOrderIn, JSONArray rowsIn,
             boolean chatPeer, boolean[] chatNotify, String failure) {
@@ -1718,8 +1713,8 @@ public final class FlashEconomy {
         }
         JSONArray rows = rowsIn == null ? new JSONArray() : rowsIn;
         ArrayList<String> collectionOrder = collectionOrderIn;
-        TL_stars.TL_payments_savedStarGifts res =
-                new TL_stars.TL_payments_savedStarGifts();
+        TLGen_payments_SavedStarGifts res =
+                new TLGen_payments_SavedStarGifts();
         ArrayList<String> fromIds = new ArrayList<>();
         ArrayList<JSONObject> pageRowObjects = new ArrayList<>();
         for (int i = 0; i < rows.length(); i++) {
@@ -1732,7 +1727,7 @@ public final class FlashEconomy {
                     && !collectionOrder.contains(ownershipId)) {
                 continue;
             }
-            TL_stars.TL_savedStarGift savedGift;
+            TLGen_SavedStarGift_savedStarGift savedGift;
             try {
                 savedGift = toSavedGift(row);
             } catch (Throwable e) {
@@ -1773,7 +1768,7 @@ public final class FlashEconomy {
                         Long.compare(giftValue(res.gifts.get(b)),
                                 giftValue(res.gifts.get(a))));
             }
-            ArrayList<TL_stars.SavedStarGift> sortedGifts = new ArrayList<>();
+            ArrayList<TLGen_SavedStarGift> sortedGifts = new ArrayList<>();
             ArrayList<JSONObject> sortedRows = new ArrayList<>();
             ArrayList<String> sortedFrom = new ArrayList<>();
             for (int at : order) {
@@ -1804,7 +1799,7 @@ public final class FlashEconomy {
         final int pageLimit = Math.max(1, Math.min(
                 req == null || req.limit <= 0 ? 30 : req.limit, 100));
         final int to = Math.min(total, from + pageLimit);
-        ArrayList<TL_stars.SavedStarGift> page =
+        ArrayList<TLGen_SavedStarGift> page =
                 new ArrayList<>(res.gifts.subList(from, to));
         res.gifts.clear();
         res.gifts.addAll(page);
@@ -1864,7 +1859,7 @@ public final class FlashEconomy {
         }
         }
 
-    private static long giftValue(TL_stars.SavedStarGift saved) {
+    private static long giftValue(TLGen_SavedStarGift saved) {
         if (saved == null || saved.gift == null) return 0;
         if (saved.gift instanceof TL_stars.TL_starGiftUnique) {
             TL_stars.TL_starGiftUnique unique =
@@ -1878,12 +1873,12 @@ public final class FlashEconomy {
     }
 
     /** getSavedStarGift: the exact owned rows behind the given inputs. */
-    private static void savedStarGiftByInputs(TL_stars.getSavedStarGift req,
+    private static void savedStarGiftByInputs(TLMethod_payments_getSavedStarGift req,
                                               RequestDelegate cb) {
         ArrayList<String> uuids = new ArrayList<>();
         resolveOwnerships(req.stargift, 0, uuids, () -> {
             if (uuids.isEmpty()) {
-                FlashBridge.ok(cb, new TL_stars.TL_payments_savedStarGifts());
+                FlashBridge.ok(cb, new TLGen_payments_SavedStarGifts());
                 return;
             }
             StringBuilder in = new StringBuilder();
@@ -1896,8 +1891,8 @@ public final class FlashEconomy {
                             + "&select=*,gifts_catalog(*),gift_craft_models(*)",
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            TL_stars.TL_payments_savedStarGifts res =
-                                    new TL_stars.TL_payments_savedStarGifts();
+                            TLGen_payments_SavedStarGifts res =
+                                    new TLGen_payments_SavedStarGifts();
                             for (int i = 0; i < rows.length(); i++) {
                                 JSONObject row = rows.optJSONObject(i);
                                 if (row != null) res.gifts.add(toSavedGift(row));
@@ -1907,14 +1902,14 @@ public final class FlashEconomy {
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.ok(cb,
-                                    new TL_stars.TL_payments_savedStarGifts());
+                                    new TLGen_payments_SavedStarGifts());
                         }
                     });
         });
     }
 
     /** getUniqueStarGift by "<catalog slug>-<serial>". */
-    private static void uniqueStarGift(TL_stars.getUniqueStarGift req,
+    private static void uniqueStarGift(TLMethod_payments_getUniqueStarGift req,
                                        RequestDelegate cb) {
         String[] parts = parseUniqueSlug(req.slug);
         if (parts == null) {
@@ -1935,8 +1930,8 @@ public final class FlashEconomy {
                             FlashBridge.err(cb, 400, "STARGIFT_NOT_FOUND");
                             return;
                         }
-                        TL_stars.TL_payments_uniqueStarGift res =
-                                new TL_stars.TL_payments_uniqueStarGift();
+                        TLGen_payments_UniqueStarGift res =
+                                new TLGen_payments_UniqueStarGift();
                         res.gift = toUniqueGift(row, catalog);
                         FlashBridge.ok(cb, res);
                     }
@@ -1947,19 +1942,19 @@ public final class FlashEconomy {
     }
 
     /** Upgrade preview: sample model + the catalog upgrade price. */
-    private static void upgradePreview(TL_stars.getStarGiftUpgradePreview req,
+    private static void upgradePreview(TLMethod_payments_getStarGiftUpgradePreview req,
                                        RequestDelegate cb) {
         String giftUuid = FlashBridge.uuidForLong(req.gift_id);
         if (giftUuid == null) {
-            FlashBridge.ok(cb, new TL_stars.starGiftUpgradePreview());
+            FlashBridge.ok(cb, new TLGen_payments_StarGiftUpgradePreview());
             return;
         }
         FlashBridge.client().select("gifts_catalog",
                 "id=eq." + giftUuid + "&select=*",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        TL_stars.starGiftUpgradePreview res =
-                                new TL_stars.starGiftUpgradePreview();
+                        TLGen_payments_StarGiftUpgradePreview res =
+                                new TLGen_payments_StarGiftUpgradePreview();
                         JSONObject row = rows.length() > 0
                                 ? rows.optJSONObject(0) : null;
                         if (row != null && !row.isNull("upgrade_stars")) {
@@ -1993,8 +1988,8 @@ public final class FlashEconomy {
                             pattern.document = model.document;
                             pattern.rarity = rarity;
                             res.sample_attributes.add(pattern);
-                            TL_stars.StarGiftUpgradePrice price =
-                                    new TL_stars.StarGiftUpgradePrice();
+                            TLGen_StarGiftUpgradePrice price =
+                                    new TLGen_StarGiftUpgradePrice();
                             price.date = (int) (System.currentTimeMillis()
                                     / 1000);
                             price.upgrade_stars =
@@ -2005,7 +2000,7 @@ public final class FlashEconomy {
                     }
                     @Override public void onError(int code, String msg) {
                         FlashBridge.ok(cb,
-                                new TL_stars.starGiftUpgradePreview());
+                                new TLGen_payments_StarGiftUpgradePreview());
                     }
                 });
     }
@@ -2475,7 +2470,7 @@ public final class FlashEconomy {
         });
     }
 
-    private static void pinGifts(TL_stars.toggleStarGiftsPinnedToTop req,
+    private static void pinGifts(TLMethod_payments_toggleStarGiftsPinnedToTop req,
                                  RequestDelegate cb) {
         String[] peer = giftPeer(req.peer);
         ArrayList<String> uuids = new ArrayList<>();
@@ -2497,7 +2492,7 @@ public final class FlashEconomy {
     }
 
     private static void chatGiftNotifications(
-            TL_stars.toggleChatStarGiftNotifications req,
+            TLMethod_payments_toggleChatStarGiftNotifications req,
             RequestDelegate cb) {
         String[] peer = giftPeer(req.peer);
         if (peer[1] == null) {
@@ -2515,7 +2510,7 @@ public final class FlashEconomy {
 
     /** Upgrade attribute set (model/backdrop/pattern) for previews. */
     private static void upgradeAttributes(
-            TL_stars.getStarGiftUpgradeAttributes req,
+            TLMethod_payments_getStarGiftUpgradeAttributes req,
             RequestDelegate cb) {
         String giftUuid = FlashBridge.uuidForLong(req.gift_id);
         if (giftUuid == null) {
@@ -2551,7 +2546,7 @@ public final class FlashEconomy {
 
     /** Floor/average from our own resale listings, in Stars. */
     private static void uniqueGiftValueInfo(
-            TL_stars.getUniqueStarGiftValueInfo req,
+            TLMethod_payments_getUniqueStarGiftValueInfo req,
             RequestDelegate cb) {
         String[] parts = parseUniqueSlug(req.slug);
         if (parts == null) {
@@ -2589,9 +2584,8 @@ public final class FlashEconomy {
                                 new FlashSupabaseClient.Callback<JSONArray>() {
                                     @Override public void onSuccess(
                                             JSONArray rows) {
-                                        TL_stars.UniqueStarGiftValueInfo res =
-                                                new TL_stars
-                                                        .UniqueStarGiftValueInfo();
+                                        TLGen_payments_UniqueStarGiftValueInfo res =
+                                                new TLGen_payments_UniqueStarGiftValueInfo();
                                         res.currency = "XTR";
                                         long floor = 0;
                                         long sum = 0;
@@ -2634,11 +2628,11 @@ public final class FlashEconomy {
                 });
     }
 
-    private static void checkCanSendGift(TL_stars.checkCanSendGift req,
+    private static void checkCanSendGift(TLMethod_payments_checkCanSendGift req,
                                          RequestDelegate cb) {
         String giftUuid = FlashBridge.uuidForLong(req.gift_id);
         if (giftUuid == null) {
-            FlashBridge.ok(cb, new TL_stars.checkCanSendGiftResultOk());
+            FlashBridge.ok(cb, new TLGen_payments_CheckCanSendGiftResult_checkCanSendGiftResultOk());
             return;
         }
         FlashBridge.client().select("gifts_catalog",
@@ -2656,11 +2650,10 @@ public final class FlashEconomy {
                                                     0));
                         if (ok) {
                             FlashBridge.ok(cb,
-                                    new TL_stars.checkCanSendGiftResultOk());
+                                    new TLGen_payments_CheckCanSendGiftResult_checkCanSendGiftResultOk());
                         } else {
-                            TL_stars.checkCanSendGiftResultFail fail =
-                                    new TL_stars
-                                            .checkCanSendGiftResultFail();
+                            TLGen_payments_CheckCanSendGiftResult_checkCanSendGiftResultFail fail =
+                                    new TLGen_payments_CheckCanSendGiftResult_checkCanSendGiftResultFail();
                             fail.reason = new TLRPC.TL_textWithEntities();
                             fail.reason.text = "STARGIFT_UNAVAILABLE";
                             FlashBridge.ok(cb, fail);
@@ -2668,7 +2661,7 @@ public final class FlashEconomy {
                     }
                     @Override public void onError(int code, String msg) {
                         FlashBridge.ok(cb,
-                                new TL_stars.checkCanSendGiftResultOk());
+                                new TLGen_payments_CheckCanSendGiftResult_checkCanSendGiftResultOk());
                     }
                 });
     }
@@ -2872,8 +2865,8 @@ public final class FlashEconomy {
                                         messageUuid,
                                         FlashBridge.client().getUserId(),
                                         peer, null);
-                        TL_update.TL_updateNewMessage update =
-                                new TL_update.TL_updateNewMessage();
+                        TLGen_Update_updateNewMessage update =
+                                new TLGen_Update_updateNewMessage();
                         update.message = message;
                         update.pts = 1;
                         update.pts_count = 1;
@@ -3096,10 +3089,10 @@ public final class FlashEconomy {
         return args;
     }
 
-    private static TL_stars.TL_starGiftCollection toCollection(
+    private static TLGen_StarGiftCollection toCollection(
             JSONObject row) {
-        TL_stars.TL_starGiftCollection collection =
-                new TL_stars.TL_starGiftCollection();
+        TLGen_StarGiftCollection collection =
+                new TLGen_StarGiftCollection();
         collection.collection_id = row.optInt("collection_id", 0);
         collection.title = row.optString("title", "");
         collection.gifts_count = row.optInt("gifts_count", 0);
@@ -3121,15 +3114,15 @@ public final class FlashEconomy {
     }
 
     private static void giftCollections(
-            TL_stars.getStarGiftCollections req, RequestDelegate cb) {
+            TLMethod_payments_getStarGiftCollections req, RequestDelegate cb) {
         try {
             String[] peer = giftPeer(req.peer);
             FlashBridge.client().rpc("flash_gift_collections",
                     collectionPeerArgs(peer),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            TL_stars.TL_starGiftCollections res =
-                                    new TL_stars.TL_starGiftCollections();
+                            TLGen_payments_StarGiftCollections_starGiftCollections res =
+                                    new TLGen_payments_StarGiftCollections_starGiftCollections();
                             for (int i = 0; i < rows.length(); i++) {
                                 JSONObject row = rows.optJSONObject(i);
                                 if (row != null) {
@@ -3178,7 +3171,7 @@ public final class FlashEconomy {
     }
 
     private static void createGiftCollection(
-            TL_stars.createStarGiftCollection req, RequestDelegate cb) {
+            TLMethod_payments_createStarGiftCollection req, RequestDelegate cb) {
         String[] peer = giftPeer(req.peer);
         ArrayList<String> ownerships = new ArrayList<>();
         resolveOwnerships(req.stargift, 0, ownerships, () -> {
@@ -3196,7 +3189,7 @@ public final class FlashEconomy {
     }
 
     private static void updateGiftCollection(
-            TL_stars.updateStarGiftCollection req, RequestDelegate cb) {
+            TLMethod_payments_updateStarGiftCollection req, RequestDelegate cb) {
         String[] peer = giftPeer(req.peer);
         ArrayList<String> add = new ArrayList<>();
         ArrayList<String> delete = new ArrayList<>();
@@ -3229,7 +3222,7 @@ public final class FlashEconomy {
     }
 
     private static void deleteGiftCollection(
-            TL_stars.deleteStarGiftCollection req, RequestDelegate cb) {
+            TLMethod_payments_deleteStarGiftCollection req, RequestDelegate cb) {
         try {
             String[] peer = giftPeer(req.peer);
             JSONObject args = collectionPeerArgs(peer);
@@ -3250,7 +3243,7 @@ public final class FlashEconomy {
     }
 
     private static void reorderGiftCollections(
-            TL_stars.reorderStarGiftCollections req, RequestDelegate cb) {
+            TLMethod_payments_reorderStarGiftCollections req, RequestDelegate cb) {
         try {
             String[] peer = giftPeer(req.peer);
             JSONObject args = collectionPeerArgs(peer);
@@ -3276,11 +3269,11 @@ public final class FlashEconomy {
 
 
     /** getCraftStarGifts: my eligible unique copies of one collection. */
-    private static void craftStarGifts(TL_stars.getCraftStarGifts req,
+    private static void craftStarGifts(TLMethod_payments_getCraftStarGifts req,
                                        RequestDelegate cb) {
         String giftUuid = FlashBridge.uuidForLong(req.gift_id);
         if (giftUuid == null) {
-            FlashBridge.ok(cb, new TL_stars.TL_payments_savedStarGifts());
+            FlashBridge.ok(cb, new TLGen_payments_SavedStarGifts());
             return;
         }
         try {
@@ -3288,8 +3281,8 @@ public final class FlashEconomy {
             FlashBridge.client().rpc("flash_craft_gifts", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            TL_stars.TL_payments_savedStarGifts res =
-                                    new TL_stars.TL_payments_savedStarGifts();
+                            TLGen_payments_SavedStarGifts res =
+                                    new TLGen_payments_SavedStarGifts();
                             // RPC returns one jsonb array row.
                             JSONArray list = rows.length() > 0
                                     && rows.optJSONArray(0) != null
@@ -3305,11 +3298,11 @@ public final class FlashEconomy {
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.ok(cb,
-                                    new TL_stars.TL_payments_savedStarGifts());
+                                    new TLGen_payments_SavedStarGifts());
                         }
                     });
         } catch (Exception e) {
-            FlashBridge.ok(cb, new TL_stars.TL_payments_savedStarGifts());
+            FlashBridge.ok(cb, new TLGen_payments_SavedStarGifts());
         }
     }
 
@@ -3320,7 +3313,7 @@ public final class FlashEconomy {
      * the crafted gift service message; failure returns empty Updates,
      * which the original sheet renders as "Crafting Failed".
      */
-    private static void craftStarGift(TL_stars.craftStarGift req,
+    private static void craftStarGift(TLMethod_payments_craftStarGift req,
                                       RequestDelegate cb) {
         ArrayList<String> uuids = new ArrayList<>();
         resolveOwnerships(req.stargift, 0, uuids, () -> {
@@ -3373,24 +3366,24 @@ public final class FlashEconomy {
             final TLGen_InputSavedStarGift input;
             final String fn;
             final boolean boolResult;
-            if (request instanceof TL_stars.saveStarGift) {
-                input = ((TL_stars.saveStarGift) request).stargift;
+            if (request instanceof TLMethod_payments_saveStarGift) {
+                input = ((TLMethod_payments_saveStarGift) request).stargift;
                 fn = "set_gift_displayed";
                 boolResult = true;
-            } else if (request instanceof TL_stars.convertStarGift) {
-                input = ((TL_stars.convertStarGift) request).stargift;
+            } else if (request instanceof TLMethod_payments_convertStarGift) {
+                input = ((TLMethod_payments_convertStarGift) request).stargift;
                 fn = "convert_gift";
                 boolResult = true;
-            } else if (request instanceof TL_stars.deleteStarGift) {
-                input = ((TL_stars.deleteStarGift) request).stargift;
+            } else if (request instanceof TLMethod_payments_deleteStarGift) {
+                input = ((TLMethod_payments_deleteStarGift) request).stargift;
                 fn = "delete_gift";
                 boolResult = true;
-            } else if (request instanceof TL_stars.upgradeStarGift) {
-                input = ((TL_stars.upgradeStarGift) request).stargift;
+            } else if (request instanceof TLMethod_payments_upgradeStarGift) {
+                input = ((TLMethod_payments_upgradeStarGift) request).stargift;
                 fn = "upgrade_gift";
                 boolResult = false;
-            } else if (request instanceof TL_stars.transferStarGift) {
-                input = ((TL_stars.transferStarGift) request).stargift;
+            } else if (request instanceof TLMethod_payments_transferStarGift) {
+                input = ((TLMethod_payments_transferStarGift) request).stargift;
                 fn = "transfer_gift_v2";
                 boolResult = false;
             } else {
@@ -3405,12 +3398,12 @@ public final class FlashEconomy {
                 try {
                     JSONObject args = new JSONObject()
                             .put("p_ownership", own);
-                    if (request instanceof TL_stars.saveStarGift) {
+                    if (request instanceof TLMethod_payments_saveStarGift) {
                         args.put("p_displayed",
-                                !((TL_stars.saveStarGift) request).unsave);
-                    } else if (request instanceof TL_stars.transferStarGift) {
-                        TL_stars.transferStarGift req =
-                                (TL_stars.transferStarGift) request;
+                                !((TLMethod_payments_saveStarGift) request).unsave);
+                    } else if (request instanceof TLMethod_payments_transferStarGift) {
+                        TLMethod_payments_transferStarGift req =
+                                (TLMethod_payments_transferStarGift) request;
                         String[] to = giftPeer(req.to_id);
                         if (to[0] == null && to[1] == null) {
                             FlashBridge.err(cb, 400, "PEER_ID_INVALID");
@@ -3603,7 +3596,7 @@ public final class FlashEconomy {
                 : result.optString("ownership_id", null);
         giftUpdates(own, result, updates -> {
             TLGen_payments_PaymentResult payment =
-                    new TLGen_payments_PaymentResult();
+                    new TLGen_payments_PaymentResult_paymentResult();
             payment.updates = updates;
             FlashBridge.ok(cb, payment);
         });
@@ -3977,7 +3970,7 @@ public final class FlashEconomy {
                                 return;
                             }
                             TLGen_payments_PaymentResult result =
-                                    new TLGen_payments_PaymentResult();
+                                    new TLGen_payments_PaymentResult_paymentResult();
                             result.updates = new TLGen_Updates_updates();
                             FlashBridge.ok(cb, result);
                         }
@@ -4148,7 +4141,7 @@ public final class FlashEconomy {
                                 return;
                             }
                             TLGen_payments_PaymentForm form =
-                                    new TLGen_payments_PaymentForm();
+                                    new TLGen_payments_PaymentForm_paymentForm();
                             form.form_id = FlashBridge.longId(
                                     result.optString("order_id", ""));
                             form.title = plan.optString("title", "Flash X");
@@ -4214,7 +4207,7 @@ public final class FlashEconomy {
                                     java.util.Locale.US, "%.2f",
                                     plan.optLong("amount_minor", 0) / 100.0);
                             TLGen_payments_PaymentForm form =
-                                    new TLGen_payments_PaymentForm();
+                                    new TLGen_payments_PaymentForm_paymentForm();
                             form.form_id = FlashBridge.longId(
                                     order.optString("id", ""));
                             form.title = plan.optString("title", "Flash X");
@@ -4468,7 +4461,7 @@ public final class FlashEconomy {
                                          RequestDelegate cb) {
         String botUuid = req.bot == null ? null : FlashBridge.uuidForLong(req.bot.user_id);
         if (botUuid == null) {
-            TLGen_messages_BotResults empty = new TLGen_messages_BotResults();
+            TLGen_messages_BotResults empty = new TLGen_messages_BotResults_botResults();
             empty.query_id = 0;
             FlashBridge.ok(cb, empty);
             return;
@@ -4484,7 +4477,7 @@ public final class FlashEconomy {
                         }
                         if (username.isEmpty()) {
                             TLGen_messages_BotResults empty =
-                                    new TLGen_messages_BotResults();
+                                    new TLGen_messages_BotResults_botResults();
                             empty.query_id = 0;
                             FlashBridge.ok(cb, empty);
                             return;
@@ -4501,7 +4494,7 @@ public final class FlashEconomy {
                                                     : row.optString("query_id", "");
                                             if (qid.isEmpty()) {
                                                 TLGen_messages_BotResults res =
-                                                        new TLGen_messages_BotResults();
+                                                        new TLGen_messages_BotResults_botResults();
                                                 res.query_id = 0;
                                                 FlashBridge.ok(cb, res);
                                             } else {
@@ -4510,7 +4503,7 @@ public final class FlashEconomy {
                                         }
                                         @Override public void onError(int code, String msg) {
                                             TLGen_messages_BotResults res =
-                                                    new TLGen_messages_BotResults();
+                                                    new TLGen_messages_BotResults_botResults();
                                             res.query_id = 0;
                                             FlashBridge.ok(cb, res);
                                         }
@@ -4520,7 +4513,7 @@ public final class FlashEconomy {
                         }
                     }
                     @Override public void onError(int code, String msg) {
-                        TLGen_messages_BotResults empty = new TLGen_messages_BotResults();
+                        TLGen_messages_BotResults empty = new TLGen_messages_BotResults_botResults();
                         empty.query_id = 0;
                         FlashBridge.ok(cb, empty);
                     }
@@ -4652,7 +4645,7 @@ public final class FlashEconomy {
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
                         TLGen_messages_BotResults res =
-                                new TLGen_messages_BotResults();
+                                new TLGen_messages_BotResults_botResults();
                         res.query_id = ("gif:" + q + ":" + pageOffset)
                                 .hashCode() & 0x7fffffffL;
                         res.cache_time = 300;
@@ -4700,8 +4693,8 @@ public final class FlashEconomy {
                                 INLINE_RESULTS.put(FlashBridge.currentAccount() + ":" + res.query_id + ":"
                                         + row.optString("id"), cached);
                             } catch (Exception ignored) {}
-                            TLGen_BotInlineResult result =
-                                    new TLGen_BotInlineResult();
+                            TLGen_BotInlineResult_botInlineResult result =
+                                    new TLGen_BotInlineResult_botInlineResult();
                             result.id = row.optString("id");
                             result.type = "gif";
                             result.query_id = res.query_id;
@@ -4755,7 +4748,7 @@ public final class FlashEconomy {
                         // empty page in original shape, never an
                         // error banner in the GIF tab.
                         TLGen_messages_BotResults res =
-                                new TLGen_messages_BotResults();
+                                new TLGen_messages_BotResults_botResults();
                         res.query_id = 0;
                         res.gallery = true;
                         FlashBridge.ok(cb, res);
@@ -4795,7 +4788,7 @@ public final class FlashEconomy {
                                 return;
                             }
                             TLGen_messages_BotResults res =
-                                    new TLGen_messages_BotResults();
+                                    new TLGen_messages_BotResults_botResults();
                             res.query_id = qid.hashCode() & 0x7fffffffL;
                             res.cache_time = row == null ? 0
                                     : row.optInt("cache_time", 0);
@@ -4820,8 +4813,8 @@ public final class FlashEconomy {
                                                                 String.valueOf(i)),
                                                 cached);
                                     } catch (Exception ignored) {}
-                                    TLGen_BotInlineResult result =
-                                            new TLGen_BotInlineResult();
+                                    TLGen_BotInlineResult_botInlineResult result =
+                                            new TLGen_BotInlineResult_botInlineResult();
                                     result.id = item.optString("id",
                                             String.valueOf(i));
                                     result.type = item.optString("type",
@@ -4856,7 +4849,7 @@ public final class FlashEconomy {
                         }
                         @Override public void onError(int code, String msg) {
                             TLGen_messages_BotResults res =
-                                    new TLGen_messages_BotResults();
+                                    new TLGen_messages_BotResults_botResults();
                             res.query_id = 0;
                             FlashBridge.ok(cb, res);
                         }
@@ -4871,7 +4864,7 @@ public final class FlashEconomy {
     // points for existing callers (FlashExtra feed translation,
     // FlashBridge realtime call_signals).
 
-    static void translateFeed(TL_feed.TL_feed_translatePosts req, RequestDelegate cb) {
+    static void translateFeed(TLMethod_feed_translatePosts req, RequestDelegate cb) {
         FlashAi.translateFeed(req, cb);
     }
 
@@ -5039,7 +5032,7 @@ public final class FlashEconomy {
                 return;
             }
             TLGen_payments_PaymentForm form =
-                    new TLGen_payments_PaymentForm();
+                    new TLGen_payments_PaymentForm_paymentForm();
             form.form_id = newFormId();
             form.title = "سحب Premium في القناة";
             form.description = "سيُحجز " + (perSlot * winners)
@@ -5263,7 +5256,7 @@ public final class FlashEconomy {
                 info.optString("created_at", null));
         if ("active".equals(status)) {
             TLGen_payments_GiveawayInfo result =
-                    new TLGen_payments_GiveawayInfo();
+                    new TLGen_payments_GiveawayInfo_giveawayInfo();
             result.start_date = start;
             String myStatus = info.isNull("my_status") ? null
                     : info.optString("my_status", null);

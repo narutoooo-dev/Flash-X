@@ -1,12 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -22,11 +24,11 @@ public final class FlashStories {
 
     public static boolean handle(Object object, RequestDelegate cb) {
         try {
-            if (object instanceof TL_stories.TL_stories_activateStealthMode) {
+            if (object instanceof TLMethod_stories_activateStealthMode) {
                 // Original Premium stealth: past views (5 min) removed,
                 // future views (25 min) not recorded server-side.
-                TL_stories.TL_stories_activateStealthMode req =
-                        (TL_stories.TL_stories_activateStealthMode) object;
+                TLMethod_stories_activateStealthMode req =
+                        (TLMethod_stories_activateStealthMode) object;
                 try {
                     JSONObject args = new JSONObject()
                             .put("p_past", req.past)
@@ -43,93 +45,93 @@ public final class FlashStories {
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
                 }
-            } else if (object instanceof TL_stories.TL_stats_getStoryStats) {
-                TL_stories.TL_stats_getStoryStats req =
-                        (TL_stories.TL_stats_getStoryStats) object;
+            } else if (object instanceof TLMethod_stats_getStoryStats) {
+                TLMethod_stats_getStoryStats req =
+                        (TLMethod_stats_getStoryStats) object;
                 storyStats(req.peer, req.id, cb);
-            } else if (object instanceof TL_stories.TL_stories_getAllStories) {
+            } else if (object instanceof TLMethod_stories_getAllStories) {
                 loadAll(cb);
-            } else if (object instanceof TL_stories.TL_stories_getPeerStories) {
-                loadPeer(((TL_stories.TL_stories_getPeerStories) object).peer, cb, false);
-            } else if (object instanceof TL_stories.TL_stories_canSendStory) {
-                canSendStory(((TL_stories.TL_stories_canSendStory) object).peer, cb);
-            } else if (object instanceof TL_stories.TL_stories_sendStory) {
-                send((TL_stories.TL_stories_sendStory) object, cb);
-            } else if (object instanceof TL_stories.TL_stories_readStories) {
-                TL_stories.TL_stories_readStories req =
-                        (TL_stories.TL_stories_readStories) object;
+            } else if (object instanceof TLMethod_stories_getPeerStories) {
+                loadPeer(((TLMethod_stories_getPeerStories) object).peer, cb, false);
+            } else if (object instanceof TLMethod_stories_canSendStory) {
+                canSendStory(((TLMethod_stories_canSendStory) object).peer, cb);
+            } else if (object instanceof TLMethod_stories_sendStory) {
+                send((TLMethod_stories_sendStory) object, cb);
+            } else if (object instanceof TLMethod_stories_readStories) {
+                TLMethod_stories_readStories req =
+                        (TLMethod_stories_readStories) object;
                 read(req.peer, req.max_id, cb);
-            } else if (object instanceof TL_stories.TL_stories_incrementStoryViews) {
-                TL_stories.TL_stories_incrementStoryViews req =
-                        (TL_stories.TL_stories_incrementStoryViews) object;
+            } else if (object instanceof TLMethod_stories_incrementStoryViews) {
+                TLMethod_stories_incrementStoryViews req =
+                        (TLMethod_stories_incrementStoryViews) object;
                 incrementViews(req.peer, req.id, cb);
-            } else if (object instanceof TL_stories.TL_stories_getStoriesViews) {
-                TL_stories.TL_stories_getStoriesViews req =
-                        (TL_stories.TL_stories_getStoriesViews) object;
+            } else if (object instanceof TLMethod_stories_getStoriesViews) {
+                TLMethod_stories_getStoriesViews req =
+                        (TLMethod_stories_getStoriesViews) object;
                 views(req.peer, req.id, cb);
-            } else if (object instanceof TL_stories.TL_stories_getStoryViewsList) {
-                TL_stories.TL_stories_getStoryViewsList req =
-                        (TL_stories.TL_stories_getStoryViewsList) object;
+            } else if (object instanceof TLMethod_stories_getStoryViewsList) {
+                TLMethod_stories_getStoryViewsList req =
+                        (TLMethod_stories_getStoryViewsList) object;
                 viewsList(req, cb);
-            } else if (object instanceof TL_stories.TL_stories_sendReaction) {
-                TL_stories.TL_stories_sendReaction req =
-                        (TL_stories.TL_stories_sendReaction) object;
+            } else if (object instanceof TLMethod_stories_sendReaction) {
+                TLMethod_stories_sendReaction req =
+                        (TLMethod_stories_sendReaction) object;
                 react(req.peer, req.story_id, req.reaction, cb);
-            } else if (object instanceof TL_stories.TL_stories_deleteStories) {
-                TL_stories.TL_stories_deleteStories req =
-                        (TL_stories.TL_stories_deleteStories) object;
+            } else if (object instanceof TLMethod_stories_deleteStories) {
+                TLMethod_stories_deleteStories req =
+                        (TLMethod_stories_deleteStories) object;
                 delete(req.peer, req.id, cb);
-            } else if (object instanceof TL_stories.TL_stories_editStory) {
-                edit((TL_stories.TL_stories_editStory) object, cb);
-            } else if (object instanceof TL_stories.TL_stories_getStoriesByID) {
-                TL_stories.TL_stories_getStoriesByID req =
-                        (TL_stories.TL_stories_getStoriesByID) object;
+            } else if (object instanceof TLMethod_stories_editStory) {
+                edit((TLMethod_stories_editStory) object, cb);
+            } else if (object instanceof TLMethod_stories_getStoriesByID) {
+                TLMethod_stories_getStoriesByID req =
+                        (TLMethod_stories_getStoriesByID) object;
                 byId(req.peer, req.id, cb);
-            } else if (object instanceof TL_stories.TL_stories_getPinnedStories) {
-                TL_stories.TL_stories_getPinnedStories req =
-                        (TL_stories.TL_stories_getPinnedStories) object;
+            } else if (object instanceof TLMethod_stories_getPinnedStories) {
+                TLMethod_stories_getPinnedStories req =
+                        (TLMethod_stories_getPinnedStories) object;
                 list(req.peer, true, false, req.offset_id, req.limit, cb);
-            } else if (object instanceof TL_stories.TL_stories_getStoriesArchive) {
-                TL_stories.TL_stories_getStoriesArchive req =
-                        (TL_stories.TL_stories_getStoriesArchive) object;
+            } else if (object instanceof TLMethod_stories_getStoriesArchive) {
+                TLMethod_stories_getStoriesArchive req =
+                        (TLMethod_stories_getStoriesArchive) object;
                 list(req.peer, false, true, req.offset_id, req.limit, cb);
-            } else if (object instanceof TL_stories.togglePinned) {
-                TL_stories.togglePinned req = (TL_stories.togglePinned) object;
+            } else if (object instanceof TLMethod_stories_togglePinned) {
+                TLMethod_stories_togglePinned req = (TLMethod_stories_togglePinned) object;
                 togglePinned(req.peer, req.id, req.pinned, cb);
-            } else if (object instanceof TL_stories.TL_togglePinnedToTop) {
+            } else if (object instanceof TLMethod_stories_togglePinnedToTop) {
                 FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-            } else if (object instanceof TL_stories.TL_stories_togglePeerStoriesHidden) {
-                TL_stories.TL_stories_togglePeerStoriesHidden req =
-                        (TL_stories.TL_stories_togglePeerStoriesHidden) object;
+            } else if (object instanceof TLMethod_stories_togglePeerStoriesHidden) {
+                TLMethod_stories_togglePeerStoriesHidden req =
+                        (TLMethod_stories_togglePeerStoriesHidden) object;
                 toggleHidden(req.peer, req.hidden, cb);
-            } else if (object instanceof TL_stories.TL_stories_getAllReadPeerStories) {
+            } else if (object instanceof TLMethod_stories_getAllReadPeerStories) {
                 FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-            } else if (object instanceof TL_stories.TL_stories_exportStoryLink) {
-                TL_stories.TL_exportedStoryLink res = new TL_stories.TL_exportedStoryLink();
+            } else if (object instanceof TLMethod_stories_exportStoryLink) {
+                TLGen_ExportedStoryLink res = new TLGen_ExportedStoryLink();
                 res.link = FlashBridge.profileLinkBase() + "s/"
-                        + ((TL_stories.TL_stories_exportStoryLink) object).id;
+                        + ((TLMethod_stories_exportStoryLink) object).id;
                 FlashBridge.ok(cb, res);
-            } else if (object instanceof TL_stories.TL_getAlbums) {
-                getAlbums(((TL_stories.TL_getAlbums) object).peer, cb);
-            } else if (object instanceof TL_stories.TL_createAlbum) {
-                TL_stories.TL_createAlbum req =
-                        (TL_stories.TL_createAlbum) object;
+            } else if (object instanceof TLMethod_stories_getAlbums) {
+                getAlbums(((TLMethod_stories_getAlbums) object).peer, cb);
+            } else if (object instanceof TLMethod_stories_createAlbum) {
+                TLMethod_stories_createAlbum req =
+                        (TLMethod_stories_createAlbum) object;
                 createAlbum(req.peer, req.title, req.stories, cb);
-            } else if (object instanceof TL_stories.TL_updateAlbum) {
-                updateAlbum((TL_stories.TL_updateAlbum) object, cb);
-            } else if (object instanceof TL_stories.TL_deleteAlbum) {
-                TL_stories.TL_deleteAlbum req =
-                        (TL_stories.TL_deleteAlbum) object;
+            } else if (object instanceof TLMethod_stories_updateAlbum) {
+                updateAlbum((TLMethod_stories_updateAlbum) object, cb);
+            } else if (object instanceof TLMethod_stories_deleteAlbum) {
+                TLMethod_stories_deleteAlbum req =
+                        (TLMethod_stories_deleteAlbum) object;
                 deleteAlbum(req.album_id, cb);
-            } else if (object instanceof TL_stories.TL_reorderAlbums) {
-                TL_stories.TL_reorderAlbums req =
-                        (TL_stories.TL_reorderAlbums) object;
+            } else if (object instanceof TLMethod_stories_reorderAlbums) {
+                TLMethod_stories_reorderAlbums req =
+                        (TLMethod_stories_reorderAlbums) object;
                 reorderAlbums(req.peer, req.order, cb);
-            } else if (object instanceof TL_stories.TL_stories_getAlbumStories) {
-                TL_stories.TL_stories_getAlbumStories req =
-                        (TL_stories.TL_stories_getAlbumStories) object;
+            } else if (object instanceof TLMethod_stories_getAlbumStories) {
+                TLMethod_stories_getAlbumStories req =
+                        (TLMethod_stories_getAlbumStories) object;
                 albumStories(req.album_id, req.offset, req.limit, cb);
-            } else if (object instanceof TL_stories.TL_stories_getChatsToSend) {
+            } else if (object instanceof TLMethod_stories_getChatsToSend) {
                 // Chats I can post a story as (owner/admin): the original
                 // story-creation peer picker was always empty, so channel
                 // stories could never be created from the original screen.
@@ -148,7 +150,7 @@ public final class FlashStories {
                                 }
                                 FlashBridge.loadChats(ids, chats -> {
                                     TLGen_messages_Chats res =
-                                            new TLGen_messages_Chats();
+                                            new TLGen_messages_Chats_chats();
                                     for (TLGen_Chat chat : chats) {
                                         if (chat.title != null
                                                 && !chat.title.isEmpty()) {
@@ -161,7 +163,7 @@ public final class FlashStories {
                             }
                             @Override public void onError(int code, String msg) {
                                 FlashBridge.ok(cb,
-                                        new TLGen_messages_Chats());
+                                        new TLGen_messages_Chats_chats());
                             }
                         });
             } else {
@@ -201,16 +203,16 @@ public final class FlashStories {
                                             "is_banned", false)
                                         || !FlashBridge.selfProfile().optBoolean(
                                             "restrict_can_send", true));
-                            TL_stories.canSendStoryCount res =
-                                    new TL_stories.canSendStoryCount();
+                            TLGen_stories_CanSendStoryCount res =
+                                    new TLGen_stories_CanSendStoryCount();
                             int limit = premium ? 100 : 50;
                             res.count_remains = banned ? 0
                                     : Math.max(0, limit - rows.length());
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int code, String msg) {
-                            TL_stories.canSendStoryCount res =
-                                    new TL_stories.canSendStoryCount();
+                            TLGen_stories_CanSendStoryCount res =
+                                    new TLGen_stories_CanSendStoryCount();
                             res.count_remains = 50;
                             FlashBridge.ok(cb, res);
                         }
@@ -236,10 +238,10 @@ public final class FlashStories {
     // every viewer. Stored in caption_entities/media_areas columns (v32),
     // with a media-json fallback so a client built before the migration
     // still posts instead of failing on an unknown column.
-    static JSONArray mediaAreasJson(ArrayList<TL_stories.MediaArea> areas) {
+    static JSONArray mediaAreasJson(ArrayList<TLGen_MediaArea> areas) {
         JSONArray result = new JSONArray();
         if (areas == null) return result;
-        for (TL_stories.MediaArea area : areas) {
+        for (TLGen_MediaArea area : areas) {
             try {
                 JSONObject row = new JSONObject();
                 if (area.coordinates != null) {
@@ -251,15 +253,15 @@ public final class FlashStories {
                        .put("radius", area.coordinates.radius);
                 }
                 row.put("dark", area.dark).put("flipped", area.flipped);
-                if (area instanceof TL_stories.TL_mediaAreaUrl) {
+                if (area instanceof TLGen_MediaArea_mediaAreaUrl) {
                     row.put("type", "url")
-                       .put("url", ((TL_stories.TL_mediaAreaUrl) area).url);
-                } else if (area instanceof TL_stories.TL_mediaAreaSuggestedReaction) {
+                       .put("url", ((TLGen_MediaArea_mediaAreaUrl) area).url);
+                } else if (area instanceof TLGen_MediaArea_mediaAreaSuggestedReaction) {
                     row.put("type", "reaction")
                        .put("reaction", reactionString(area.reaction));
-                } else if (area instanceof TL_stories.TL_mediaAreaVenue) {
-                    TL_stories.TL_mediaAreaVenue venue =
-                            (TL_stories.TL_mediaAreaVenue) area;
+                } else if (area instanceof TLGen_MediaArea_mediaAreaVenue) {
+                    TLGen_MediaArea_mediaAreaVenue venue =
+                            (TLGen_MediaArea_mediaAreaVenue) area;
                     row.put("type", "venue")
                        .put("title", venue.title == null ? "" : venue.title)
                        .put("address", venue.address == null ? "" : venue.address)
@@ -269,9 +271,9 @@ public final class FlashStories {
                     if (venue.geo != null) {
                         row.put("lat", venue.geo.lat).put("long", venue.geo._long);
                     }
-                } else if (area instanceof TL_stories.TL_mediaAreaGeoPoint) {
-                    TL_stories.TL_mediaAreaGeoPoint geo =
-                            (TL_stories.TL_mediaAreaGeoPoint) area;
+                } else if (area instanceof TLGen_MediaArea_mediaAreaGeoPoint) {
+                    TLGen_MediaArea_mediaAreaGeoPoint geo =
+                            (TLGen_MediaArea_mediaAreaGeoPoint) area;
                     row.put("type", "geo");
                     if (geo.geo != null) {
                         row.put("lat", geo.geo.lat).put("long", geo.geo._long);
@@ -282,17 +284,17 @@ public final class FlashStories {
                            .put("city", geo.address.city)
                            .put("street", geo.address.street);
                     }
-                } else if (area instanceof TL_stories.TL_inputMediaAreaChannelPost) {
-                    TL_stories.TL_inputMediaAreaChannelPost post =
-                            (TL_stories.TL_inputMediaAreaChannelPost) area;
+                } else if (area instanceof TLGen_MediaArea_inputMediaAreaChannelPost) {
+                    TLGen_MediaArea_inputMediaAreaChannelPost post =
+                            (TLGen_MediaArea_inputMediaAreaChannelPost) area;
                     row.put("type", "channel_post").put("msg_id", post.msg_id);
                     if (post.channel != null) {
                         String uuid = FlashBridge.uuidForLong(post.channel.channel_id);
                         if (uuid != null) row.put("chat_id", uuid);
                     }
-                } else if (area instanceof TL_stories.TL_mediaAreaChannelPost) {
-                    TL_stories.TL_mediaAreaChannelPost post =
-                            (TL_stories.TL_mediaAreaChannelPost) area;
+                } else if (area instanceof TLGen_MediaArea_mediaAreaChannelPost) {
+                    TLGen_MediaArea_mediaAreaChannelPost post =
+                            (TLGen_MediaArea_mediaAreaChannelPost) area;
                     row.put("type", "channel_post").put("msg_id", post.msg_id);
                     String uuid = FlashBridge.uuidForLong(post.channel_id);
                     if (uuid != null) row.put("chat_id", uuid);
@@ -301,15 +303,15 @@ public final class FlashStories {
                             (TL_stories.TL_mediaAreaWeather2) area;
                     row.put("type", "weather").put("emoji", weather.emoji)
                        .put("temperature_c", weather.temperature_c);
-                } else if (area instanceof TL_stories.TL_mediaAreaWeather) {
-                    TL_stories.TL_mediaAreaWeather weather =
-                            (TL_stories.TL_mediaAreaWeather) area;
+                } else if (area instanceof TLGen_MediaArea_mediaAreaWeather) {
+                    TLGen_MediaArea_mediaAreaWeather weather =
+                            (TLGen_MediaArea_mediaAreaWeather) area;
                     row.put("type", "weather").put("emoji", weather.emoji)
                        .put("temperature_c", weather.temperature_c)
                        .put("color", weather.color);
-                } else if (area instanceof TL_stories.TL_mediaAreaStarGift) {
+                } else if (area instanceof TLGen_MediaArea_mediaAreaStarGift) {
                     row.put("type", "star_gift")
-                       .put("slug", ((TL_stories.TL_mediaAreaStarGift) area).slug);
+                       .put("slug", ((TLGen_MediaArea_mediaAreaStarGift) area).slug);
                 } else {
                     continue;
                 }
@@ -319,28 +321,28 @@ public final class FlashStories {
         return result;
     }
 
-    private static TL_stories.MediaArea mediaArea(JSONObject row) {
+    private static TLGen_MediaArea mediaArea(JSONObject row) {
         if (row == null) return null;
         String type = row.optString("type", "");
-        TL_stories.MediaArea area;
+        TLGen_MediaArea area;
         switch (type) {
             case "url": {
-                TL_stories.TL_mediaAreaUrl url = new TL_stories.TL_mediaAreaUrl();
+                TLGen_MediaArea_mediaAreaUrl url = new TLGen_MediaArea_mediaAreaUrl();
                 url.url = row.optString("url", "");
                 if (url.url.isEmpty()) return null;
                 area = url;
                 break;
             }
             case "reaction": {
-                TL_stories.TL_mediaAreaSuggestedReaction reaction =
-                        new TL_stories.TL_mediaAreaSuggestedReaction();
+                TLGen_MediaArea_mediaAreaSuggestedReaction reaction =
+                        new TLGen_MediaArea_mediaAreaSuggestedReaction();
                 reaction.reaction = reactionObject(row.optString("reaction", ""));
                 area = reaction;
                 break;
             }
             case "venue": {
-                TL_stories.TL_mediaAreaVenue venue =
-                        new TL_stories.TL_mediaAreaVenue();
+                TLGen_MediaArea_mediaAreaVenue venue =
+                        new TLGen_MediaArea_mediaAreaVenue();
                 venue.title = row.optString("title", "");
                 venue.address = row.optString("address", "");
                 venue.provider = row.optString("provider", "");
@@ -355,8 +357,8 @@ public final class FlashStories {
                 break;
             }
             case "geo": {
-                TL_stories.TL_mediaAreaGeoPoint geo =
-                        new TL_stories.TL_mediaAreaGeoPoint();
+                TLGen_MediaArea_mediaAreaGeoPoint geo =
+                        new TLGen_MediaArea_mediaAreaGeoPoint();
                 TLGen_GeoPoint_geoPoint point = new TLGen_GeoPoint_geoPoint();
                 point.lat = row.optDouble("lat", 0);
                 point._long = row.optDouble("long", 0);
@@ -377,8 +379,8 @@ public final class FlashStories {
                 break;
             }
             case "channel_post": {
-                TL_stories.TL_mediaAreaChannelPost post =
-                        new TL_stories.TL_mediaAreaChannelPost();
+                TLGen_MediaArea_mediaAreaChannelPost post =
+                        new TLGen_MediaArea_mediaAreaChannelPost();
                 post.channel_id = FlashBridge.longId(row.optString("chat_id", ""));
                 post.msg_id = row.optInt("msg_id", 0);
                 if (post.channel_id == 0) return null;
@@ -386,8 +388,8 @@ public final class FlashStories {
                 break;
             }
             case "weather": {
-                TL_stories.TL_mediaAreaWeather weather =
-                        new TL_stories.TL_mediaAreaWeather();
+                TLGen_MediaArea_mediaAreaWeather weather =
+                        new TLGen_MediaArea_mediaAreaWeather();
                 weather.emoji = row.optString("emoji", "");
                 weather.temperature_c = row.optDouble("temperature_c", 0);
                 weather.color = row.optInt("color", 0);
@@ -395,8 +397,8 @@ public final class FlashStories {
                 break;
             }
             case "star_gift": {
-                TL_stories.TL_mediaAreaStarGift gift =
-                        new TL_stories.TL_mediaAreaStarGift();
+                TLGen_MediaArea_mediaAreaStarGift gift =
+                        new TLGen_MediaArea_mediaAreaStarGift();
                 gift.slug = row.optString("slug", "");
                 area = gift;
                 break;
@@ -404,8 +406,8 @@ public final class FlashStories {
             default:
                 return null;
         }
-        TL_stories.TL_mediaAreaCoordinates coordinates =
-                new TL_stories.TL_mediaAreaCoordinates();
+        TLGen_MediaAreaCoordinates_mediaAreaCoordinates coordinates =
+                new TLGen_MediaAreaCoordinates_mediaAreaCoordinates();
         coordinates.x = row.optDouble("x", 50);
         coordinates.y = row.optDouble("y", 50);
         coordinates.w = row.optDouble("w", 20);
@@ -416,8 +418,9 @@ public final class FlashStories {
         area.coordinates = coordinates;
         area.dark = row.optBoolean("dark", false);
         area.flipped = row.optBoolean("flipped", false);
-        if (area.dark) area.flags |= 1;
-        if (area.flipped) area.flags |= 2;
+        // No area.flags: TLGen_MediaArea has no shared flags word;
+        // mediaAreaSuggestedReaction's writer sets bits 0/1 from
+        // dark/flipped itself.
         return area;
     }
 
@@ -570,14 +573,14 @@ public final class FlashStories {
                 if (buildPending.decrementAndGet() > 0) return;
                 ArrayList<TLGen_User> users = usersHolder[0];
                 ArrayList<TLGen_Chat> chatList = chatsHolder[0];
-                    TL_stories.TL_stories_allStories res =
-                            new TL_stories.TL_stories_allStories();
+                    TLGen_stories_AllStories_allStories res =
+                            new TLGen_stories_AllStories_allStories();
                     res.users.addAll(users);
                     res.chats.addAll(chatList);
                     int count = 0;
                     for (Map.Entry<String, ArrayList<JSONObject>> entry : byAuthor.entrySet()) {
-                        TL_stories.TL_peerStories peerStories =
-                                new TL_stories.TL_peerStories();
+                        TLGen_PeerStories_peerStories peerStories =
+                                new TLGen_PeerStories_peerStories();
                         JSONObject first = entry.getValue().get(0);
                         String chatId = first.optString("chat_id", "");
                         boolean channelStory = !chatId.isEmpty()
@@ -754,7 +757,7 @@ public final class FlashStories {
         }
         if (areas != null) {
             for (int i = 0; i < areas.length(); i++) {
-                TL_stories.MediaArea area = mediaArea(areas.optJSONObject(i));
+                TLGen_MediaArea area = mediaArea(areas.optJSONObject(i));
                 if (area != null) item.media_areas.add(area);
             }
         }
@@ -828,8 +831,8 @@ public final class FlashStories {
         return new TLGen_PrivacyRule_privacyValueAllowAll();
     }
 
-    private static TL_stories.TL_storyViews viewsObject(String storyId) {
-        TL_stories.TL_storyViews views = new TL_stories.TL_storyViews();
+    private static TLGen_StoryViews_storyViews viewsObject(String storyId) {
+        TLGen_StoryViews_storyViews views = new TLGen_StoryViews_storyViews();
         ArrayList<JSONObject> rows = viewCache().get(storyId);
         if (rows != null) {
             views.views_count = rows.size();
@@ -900,10 +903,10 @@ public final class FlashStories {
                                 ArrayList<String> authors = new ArrayList<>();
                                 if (authorId != null) authors.add(authorId);
                                 FlashBridge.loadProfiles(authors, users -> {
-                                    TL_stories.TL_stories_peerStories res =
-                                            new TL_stories.TL_stories_peerStories();
-                                    TL_stories.TL_peerStories peerStories =
-                                            new TL_stories.TL_peerStories();
+                                    TLGen_stories_PeerStories res =
+                                            new TLGen_stories_PeerStories();
+                                    TLGen_PeerStories_peerStories peerStories =
+                                            new TLGen_PeerStories_peerStories();
                                     peerStories.peer = peer;
                                     // select() is newest-first; the viewer
                                     // plays oldest-first.
@@ -937,7 +940,7 @@ public final class FlashStories {
                 // Unresolvable peer (id mapping missing): an honest
                 // empty end state, not author_id=eq.null rows that
                 // read as a load that never settles.
-                FlashBridge.ok(cb, new TL_stories.TL_stories_stories());
+                FlashBridge.ok(cb, new TLGen_stories_Stories());
                 return;
             }
             String filter = chatId != null ? "chat_id=eq." + chatId
@@ -976,8 +979,8 @@ public final class FlashStories {
                                 // grid forever (2026-12-28,
                                 // 13.4.24). Skip a bad row, always
                                 // answer exactly once.
-                                TL_stories.TL_stories_stories res =
-                                        new TL_stories.TL_stories_stories();
+                                TLGen_stories_Stories res =
+                                        new TLGen_stories_Stories();
                                 for (int i = page.length() - 1; i >= 0; i--) {
                                     JSONObject row = page.optJSONObject(i);
                                     if (row == null) continue;
@@ -1009,7 +1012,7 @@ public final class FlashStories {
             }
         }
         if (uuids.isEmpty()) {
-            FlashBridge.ok(cb, new TL_stories.TL_stories_stories());
+            FlashBridge.ok(cb, new TLGen_stories_Stories());
             return;
         }
         FlashBridge.client().select("stories",
@@ -1017,8 +1020,8 @@ public final class FlashStories {
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
                         loadViewsAndReactions(rows, () -> {
-                            TL_stories.TL_stories_stories res =
-                                    new TL_stories.TL_stories_stories();
+                            TLGen_stories_Stories res =
+                                    new TLGen_stories_Stories();
                             Set<String> authors = new HashSet<>();
                             for (int i = 0; i < rows.length(); i++) {
                                 JSONObject row = rows.optJSONObject(i);
@@ -1076,7 +1079,7 @@ public final class FlashStories {
         return privacy;
     }
 
-    private static void send(TL_stories.TL_stories_sendStory req, RequestDelegate cb) {
+    private static void send(TLMethod_stories_sendStory req, RequestDelegate cb) {
         peerIds(req.peer, (authorId, chatId, peer) -> {
             String me = FlashBridge.client().getUserId();
             if (me == null) {
@@ -1124,7 +1127,7 @@ public final class FlashStories {
         viewCache().clear();
         reactionCache().clear();
         TLGen_Updates_updates updates = new TLGen_Updates_updates();
-        TL_stories.TL_updateStory update = new TL_stories.TL_updateStory();
+        TLGen_Update_updateStory update = new TLGen_Update_updateStory();
         update.peer = peer;
         update.story = toStory(story);
         updates.updates.add(update);
@@ -1148,7 +1151,7 @@ public final class FlashStories {
         }
     }
 
-    private static void uploadAndInsert(TL_stories.TL_stories_sendStory req,
+    private static void uploadAndInsert(TLMethod_stories_sendStory req,
                                         String chatId, TLGen_Peer peer,
                                         RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
@@ -1193,7 +1196,7 @@ public final class FlashStories {
     }
 
     private static void insertStory(JSONObject row,
-                                    TL_stories.TL_stories_sendStory req,
+                                    TLMethod_stories_sendStory req,
                                     String chatId, TLGen_Peer peer,
                                     RequestDelegate cb,
                                     boolean allowColumnFallback) {
@@ -1264,7 +1267,7 @@ public final class FlashStories {
                 });
     }
 
-    private static void edit(TL_stories.TL_stories_editStory req, RequestDelegate cb) {
+    private static void edit(TLMethod_stories_editStory req, RequestDelegate cb) {
         String storyId = FlashBridge.uuidForInt(req.id);
         if (storyId == null) { FlashBridge.err(cb, 400, "STORY_ID_INVALID"); return; }
         // TL flags: 1 media, 2 caption+entities, 4 privacy rules,
@@ -1307,8 +1310,8 @@ public final class FlashStories {
                                         return;
                                     }
                                     TLGen_Updates_updates updates = new TLGen_Updates_updates();
-                                    TL_stories.TL_updateStory update =
-                                            new TL_stories.TL_updateStory();
+                                    TLGen_Update_updateStory update =
+                                            new TLGen_Update_updateStory();
                                     update.peer = peer;
                                     update.story = toStory(story);
                                     updates.updates.add(update);
@@ -1362,8 +1365,8 @@ public final class FlashStories {
                             return;
                         }
                         TLGen_Updates_updates updates = new TLGen_Updates_updates();
-                        TL_stories.TL_updateStory update =
-                                new TL_stories.TL_updateStory();
+                        TLGen_Update_updateStory update =
+                                new TLGen_Update_updateStory();
                         update.peer = peer;
                         update.story = toStory(story);
                         updates.updates.add(update);
@@ -1452,7 +1455,7 @@ public final class FlashStories {
             }
         }
         if (uuids.isEmpty()) {
-            FlashBridge.ok(cb, new TL_stories.TL_stories_storyViews());
+            FlashBridge.ok(cb, new TLGen_stories_StoryViews());
             return;
         }
         FlashBridge.client().select("stories",
@@ -1460,8 +1463,8 @@ public final class FlashStories {
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
                         loadViewsAndReactions(rows, () -> {
-                            TL_stories.TL_stories_storyViews res =
-                                    new TL_stories.TL_stories_storyViews();
+                            TLGen_stories_StoryViews res =
+                                    new TLGen_stories_StoryViews();
                             Set<String> viewers = new HashSet<>();
                             for (String uuid : uuids) {
                                 res.views.add(viewsObject(uuid));
@@ -1484,11 +1487,11 @@ public final class FlashStories {
                 });
     }
 
-    private static void viewsList(TL_stories.TL_stories_getStoryViewsList req,
+    private static void viewsList(TLMethod_stories_getStoryViewsList req,
                                   RequestDelegate cb) {
         String storyId = FlashBridge.uuidForInt(req.id);
         if (storyId == null) {
-            FlashBridge.ok(cb, new TL_stories.TL_storyViewsList());
+            FlashBridge.ok(cb, new TLGen_stories_StoryViewsList_storyViewsList());
             return;
         }
         // Fetch the full set (bounded) and page locally: the old code
@@ -1518,7 +1521,7 @@ public final class FlashStories {
                 });
     }
 
-    private static void buildViewsList(TL_stories.TL_stories_getStoryViewsList req,
+    private static void buildViewsList(TLMethod_stories_getStoryViewsList req,
                                        JSONArray rows, JSONArray reactions,
                                        RequestDelegate cb) {
         Map<String, JSONObject> reactionByUser = new LinkedHashMap<>();
@@ -1526,7 +1529,7 @@ public final class FlashStories {
             JSONObject row = reactions.optJSONObject(i);
             if (row != null) reactionByUser.put(row.optString("user_id"), row);
         }
-        ArrayList<TL_stories.TL_storyView> entries = new ArrayList<>();
+        ArrayList<TLGen_StoryView_storyView> entries = new ArrayList<>();
         Set<String> viewers = new HashSet<>();
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < rows.length(); i++) {
@@ -1535,7 +1538,7 @@ public final class FlashStories {
             String viewer = row.optString("user_id", row.optString("viewer_id"));
             if (viewer.isEmpty() || !seen.add(viewer)) continue;
             viewers.add(viewer);
-            TL_stories.TL_storyView view = new TL_stories.TL_storyView();
+            TLGen_StoryView_storyView view = new TLGen_StoryView_storyView();
             view.user_id = FlashBridge.longId(viewer);
             view.date = (int) FlashBridge.epochSeconds(
                     row.optString("viewed_at", null));
@@ -1549,7 +1552,7 @@ public final class FlashStories {
         for (Map.Entry<String, JSONObject> entry : reactionByUser.entrySet()) {
             if (seen.contains(entry.getKey())) continue;
             viewers.add(entry.getKey());
-            TL_stories.TL_storyView view = new TL_stories.TL_storyView();
+            TLGen_StoryView_storyView view = new TLGen_StoryView_storyView();
             view.user_id = FlashBridge.longId(entry.getKey());
             view.date = (int) FlashBridge.epochSeconds(
                     entry.getValue().optString("created_at", null));
@@ -1568,7 +1571,7 @@ public final class FlashStories {
                         req.offset == null ? "0" : req.offset));
             } catch (Exception ignored) {}
             int limit = Math.max(1, Math.min(req.limit <= 0 ? 50 : req.limit, 100));
-            TL_stories.TL_storyViewsList res = new TL_stories.TL_storyViewsList();
+            TLGen_stories_StoryViewsList_storyViewsList res = new TLGen_stories_StoryViewsList_storyViewsList();
             res.count = entries.size();
             res.views_count = rows.length();
             res.reactions_count = reactions.length();
@@ -1775,8 +1778,8 @@ public final class FlashStories {
         return result;
     }
 
-    private static TL_stories.TL_storyAlbum toAlbum(JSONObject row) {
-        TL_stories.TL_storyAlbum album = new TL_stories.TL_storyAlbum();
+    private static TLGen_StoryAlbum toAlbum(JSONObject row) {
+        TLGen_StoryAlbum album = new TLGen_StoryAlbum();
         album.album_id = (int) row.optLong("album_id", 0);
         album.title = row.optString("title", "");
         JSONObject cover = row.optJSONObject("cover_media");
@@ -1817,8 +1820,8 @@ public final class FlashStories {
                 FlashBridge.client().rpc("flash_story_albums_list", args,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
-                                TL_stories.TL_albums res =
-                                        new TL_stories.TL_albums();
+                                TLGen_stories_Albums_albums res =
+                                        new TLGen_stories_Albums_albums();
                                 res.albums = new ArrayList<>();
                                 for (int i = 0; i < rows.length(); i++) {
                                     JSONObject row = rows.optJSONObject(i);
@@ -1831,8 +1834,8 @@ public final class FlashStories {
                             @Override public void onError(int code, String msg) {
                                 // Albums are a profile decoration load:
                                 // an empty list, never an error banner.
-                                TL_stories.TL_albums res =
-                                        new TL_stories.TL_albums();
+                                TLGen_stories_Albums_albums res =
+                                        new TLGen_stories_Albums_albums();
                                 res.albums = new ArrayList<>();
                                 FlashBridge.ok(cb, res);
                             }
@@ -1874,7 +1877,7 @@ public final class FlashStories {
         });
     }
 
-    private static void updateAlbum(TL_stories.TL_updateAlbum req,
+    private static void updateAlbum(TLMethod_stories_updateAlbum req,
                                     RequestDelegate cb) {
         try {
             JSONObject args = new JSONObject()
@@ -1969,8 +1972,8 @@ public final class FlashStories {
                             if (stories == null) stories = new JSONArray();
                             final JSONArray page = stories;
                             loadViewsAndReactions(page, () -> {
-                                TL_stories.TL_stories_stories res =
-                                        new TL_stories.TL_stories_stories();
+                                TLGen_stories_Stories res =
+                                        new TLGen_stories_Stories();
                                 Set<String> authors = new HashSet<>();
                                 for (int i = 0; i < page.length(); i++) {
                                     JSONObject row = page.optJSONObject(i);
@@ -1996,7 +1999,7 @@ public final class FlashStories {
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.ok(cb,
-                                    new TL_stories.TL_stories_stories());
+                                    new TLGen_stories_Stories());
                         }
                     });
         } catch (Exception e) {
@@ -2084,7 +2087,7 @@ public final class FlashStories {
             String authorId = row.optString("author_id", "");
             if (storyId.isEmpty() || authorId.isEmpty()) return;
             TLGen_Updates_updates updates = new TLGen_Updates_updates();
-            TL_stories.TL_updateStory update = new TL_stories.TL_updateStory();
+            TLGen_Update_updateStory update = new TLGen_Update_updateStory();
             TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = FlashBridge.longId(authorId);
             update.peer = peer;
@@ -2112,7 +2115,7 @@ public final class FlashStories {
         }
         if ("stories".equals(table)) {
             TLGen_Updates_updates updates = new TLGen_Updates_updates();
-            TL_stories.TL_updateStory update = new TL_stories.TL_updateStory();
+            TLGen_Update_updateStory update = new TLGen_Update_updateStory();
             String chatId = row.optString("chat_id", "");
             if (!chatId.isEmpty() && !"null".equals(chatId)) {
                 TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
@@ -2156,8 +2159,8 @@ public final class FlashStories {
     /** Per-story stats from real story_views (original stats screen). */
     private static void storyStats(TLGen_InputPeer peer, int storyId,
                                    RequestDelegate cb) {
-        TL_stories.TL_stats_storyStats res =
-                new TL_stories.TL_stats_storyStats();
+        TLGen_stats_StoryStats res =
+                new TLGen_stats_StoryStats();
         String storyUuid = FlashBridge.uuidForInt(storyId);
         FlashBridge.client().select("story_views",
                 (storyUuid == null ? "" : "story_id=eq." + storyUuid + "&")
@@ -2191,19 +2194,19 @@ public final class FlashStories {
         });
     }
 
-    private static org.telegram.tgnet.tl.TL_stats.StatsGraph
+    private static TLGen_StatsGraph
             statsGraphError() {
-        org.telegram.tgnet.tl.TL_stats.TL_statsGraphError error =
-                new org.telegram.tgnet.tl.TL_stats.TL_statsGraphError();
+        TLGen_StatsGraph_statsGraphError error =
+                new TLGen_StatsGraph_statsGraphError();
         error.error = "No data";
         return error;
     }
 
-    private static org.telegram.tgnet.tl.TL_stats.StatsGraph
+    private static TLGen_StatsGraph
             statsDailyGraph(java.util.TreeMap<Long, Long> byDay,
                             String name) {
-        org.telegram.tgnet.tl.TL_stats.TL_statsGraph graph =
-                new org.telegram.tgnet.tl.TL_stats.TL_statsGraph();
+        TLGen_StatsGraph_statsGraph graph =
+                new TLGen_StatsGraph_statsGraph();
         StringBuilder x = new StringBuilder("[\"x\"");
         StringBuilder y = new StringBuilder("[\"y0\"");
         for (java.util.Map.Entry<Long, Long> e : byDay.entrySet()) {

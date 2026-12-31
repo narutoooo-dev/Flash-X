@@ -137,7 +137,9 @@ method account.updateEmojiStatus#fbd3de6b
 method account.updateNotifySettings#84be5b93
 method account.updatePasswordSettings#a59b102f
 method account.updatePersonalChannel#d94305e0
-method account.updateProfile#78515775
+method account.updateProfile#78515775 {
+    public flags
+}
 method account.updateStatus#6628562c
 method account.updateTheme#2bf40ccc
 method account.updateUsername#3e0bdd7c
@@ -232,7 +234,9 @@ method bots.requestWebViewButton#31a2a35e
 method bots.sendCustomRequest#aa2769ed
 method bots.setBotBroadcastDefaultAdminRights#788464e1
 method bots.setBotGroupDefaultAdminRights#925ec9ea
-method bots.setBotInfo#b8dc973e
+method bots.setBotInfo#b8dc973e {
+    public flags
+}
 method bots.setBotMenuButton#4504d54f
 method bots.setBotSettings#7cc0c0ca
 method bots.setCustomVerification#f4946757
@@ -614,7 +618,9 @@ method messages.getSavedDialogs#1e91fc99
 method messages.getSavedDialogsByID#6f6f9c96
 method messages.getSavedGifs#5cf09635
 method messages.getSavedHistory#998ab009
-method messages.getSavedReactionTags#3637e05b
+method messages.getSavedReactionTags#3637e05b {
+    public flags
+}
 method messages.getScheduledHistory#f516760b
 method messages.getScheduledMessages#bdbb0464
 method messages.getSearchCounters#1bbcf300 {
@@ -802,7 +808,9 @@ method messages.updateDialogFilter#1ad4a04a
 method messages.updateDialogFiltersOrder#c563c1e4
 method messages.updatePinnedForumTopic#175df251
 method messages.updatePinnedMessage#d2aaf7ec
-method messages.updateSavedReactionTag#60297dec
+method messages.updateSavedReactionTag#60297dec {
+    public flags
+}
 method messages.uploadEncryptedFile#5057c497
 method messages.uploadImportedMedia#2a862092
 method messages.uploadMedia#14967978

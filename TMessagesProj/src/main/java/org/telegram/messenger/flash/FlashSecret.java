@@ -1,5 +1,7 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
@@ -14,7 +16,7 @@ import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -171,7 +173,7 @@ public final class FlashSecret {
     }
 
     private static void dhConfig(RequestDelegate cb) {
-        TLGen_messages_DhConfig res = new TLGen_messages_DhConfig();
+        TLGen_messages_DhConfig res = new TLGen_messages_DhConfig_dhConfig();
         res.g = DH_G;
         res.p = hexDecode(DH_PRIME_HEX);
         res.version = DH_VERSION;
@@ -389,7 +391,7 @@ public final class FlashSecret {
                     FlashBridge.ok(cb, res);
                 } else {
                     TLGen_messages_SentEncryptedMessage res =
-                            new TLGen_messages_SentEncryptedMessage();
+                            new TLGen_messages_SentEncryptedMessage_sentEncryptedMessage();
                     res.date = date;
                     FlashBridge.ok(cb, res);
                 }
@@ -559,7 +561,7 @@ public final class FlashSecret {
             long newCursor = after;
             boolean deferred = false;
             if (messages != null) {
-                ArrayList<TL_update.TL_updateNewEncryptedMessage> batch =
+                ArrayList<TLGen_Update_updateNewEncryptedMessage> batch =
                         new ArrayList<>();
                 for (int i = 0; i < messages.length(); i++) {
                     JSONObject row = messages.optJSONObject(i);
@@ -591,7 +593,7 @@ public final class FlashSecret {
                         newCursor = Math.max(newCursor, qts);
                         continue;
                     }
-                    TL_update.TL_updateNewEncryptedMessage update =
+                    TLGen_Update_updateNewEncryptedMessage update =
                             messageUpdate(row);
                     if (update == null) {
                         // Poisoned ciphertext row: skip it alone,
@@ -764,8 +766,8 @@ public final class FlashSecret {
                                        TLGen_User_user peerUser) {
         TLRPC.EncryptedChat chat = chatFromRow(row, me);
         if (chat == null) return;
-        TL_update.TL_updateEncryption update =
-                new TL_update.TL_updateEncryption();
+        TLGen_Update_updateEncryption update =
+                new TLGen_Update_updateEncryption();
         update.chat = chat;
         update.date = (int) row.optLong("date",
                 System.currentTimeMillis() / 1000);
@@ -834,7 +836,7 @@ public final class FlashSecret {
             dialog.last_message_date = (int) (last > 0 ? last
                     : row.optLong("date", 0));
             TLGen_messages_Dialogs dialogs =
-                    new TLGen_messages_Dialogs();
+                    new TLGen_messages_Dialogs_dialogs();
             dialogs.dialogs.add(dialog);
             if (peerUser != null) dialogs.users.add(peerUser);
             MessagesStorage.getInstance(FlashBridge.currentAccount())
@@ -871,7 +873,7 @@ public final class FlashSecret {
         }
     }
 
-    private static TL_update.TL_updateNewEncryptedMessage messageUpdate(
+    private static TLGen_Update_updateNewEncryptedMessage messageUpdate(
             JSONObject row) {
         byte[] bytes = hexDecode(row.optString("data", null));
         if (bytes == null || bytes.length < 24) return null;
@@ -880,7 +882,7 @@ public final class FlashSecret {
             message = new TLGen_EncryptedMessage_encryptedMessageService();
         } else {
             TLGen_EncryptedMessage full =
-                    new TLGen_EncryptedMessage();
+                    new TLGen_EncryptedMessage_encryptedMessage();
             JSONObject file = row.optJSONObject("file");
             full.file = file == null
                     ? new TLGen_EncryptedFile_encryptedFileEmpty()
@@ -891,8 +893,8 @@ public final class FlashSecret {
         message.chat_id = (int) row.optLong("chat_id", 0);
         message.date = (int) row.optLong("date", 0);
         message.bytes = bytes;
-        TL_update.TL_updateNewEncryptedMessage update =
-                new TL_update.TL_updateNewEncryptedMessage();
+        TLGen_Update_updateNewEncryptedMessage update =
+                new TLGen_Update_updateNewEncryptedMessage();
         update.message = message;
         long qts = row.optLong("qts", 0);
         update.qts = qts > Integer.MAX_VALUE
@@ -910,8 +912,8 @@ public final class FlashSecret {
         } catch (Exception e) {
             return;
         }
-        TL_update.TL_updateEncryptedChatTyping update =
-                new TL_update.TL_updateEncryptedChatTyping();
+        TLGen_Update_updateEncryptedChatTyping update =
+                new TLGen_Update_updateEncryptedChatTyping();
         update.chat_id = chatId;
         TLGen_Updates_updates updates = new TLGen_Updates_updates();
         updates.updates.add(update);
@@ -924,8 +926,8 @@ public final class FlashSecret {
         Integer pushed = readPushedMax[FlashBridge.currentAccount()].get(chatId);
         if (pushed != null && pushed >= maxDate) return;
         readPushedMax[FlashBridge.currentAccount()].put(chatId, maxDate);
-        TL_update.TL_updateEncryptedMessagesRead update =
-                new TL_update.TL_updateEncryptedMessagesRead();
+        TLGen_Update_updateEncryptedMessagesRead update =
+                new TLGen_Update_updateEncryptedMessagesRead();
         update.chat_id = chatId;
         update.max_date = maxDate;
         update.date = (int) (System.currentTimeMillis() / 1000);

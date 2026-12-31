@@ -1,11 +1,12 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stats;
 import org.telegram.tgnet.tl.TL_stories;
 
 import java.util.ArrayList;
@@ -28,17 +29,17 @@ public final class FlashBoosts {
 
     public static boolean handle(Object object, RequestDelegate cb) {
         try {
-            if (object instanceof TL_stories.TL_premium_getMyBoosts) {
+            if (object instanceof TLMethod_premium_getMyBoosts) {
                 myBoosts(cb);
-            } else if (object instanceof TL_stories.TL_premium_getBoostsStatus) {
-                status(((TL_stories.TL_premium_getBoostsStatus) object).peer, cb);
-            } else if (object instanceof TL_stories.TL_premium_applyBoost) {
-                TL_stories.TL_premium_applyBoost req =
-                        (TL_stories.TL_premium_applyBoost) object;
+            } else if (object instanceof TLMethod_premium_getBoostsStatus) {
+                status(((TLMethod_premium_getBoostsStatus) object).peer, cb);
+            } else if (object instanceof TLMethod_premium_applyBoost) {
+                TLMethod_premium_applyBoost req =
+                        (TLMethod_premium_applyBoost) object;
                 apply(req.peer, req.slots, cb);
-            } else if (object instanceof TL_stories.TL_premium_getBoostsList) {
-                TL_stories.TL_premium_getBoostsList req =
-                        (TL_stories.TL_premium_getBoostsList) object;
+            } else if (object instanceof TLMethod_premium_getBoostsList) {
+                TLMethod_premium_getBoostsList req =
+                        (TLMethod_premium_getBoostsList) object;
                 list(req, cb);
             } else {
                 return false;
@@ -101,15 +102,15 @@ public final class FlashBoosts {
         }
     }
 
-    private static TL_stories.TL_premium_myBoosts toMyBoosts(JSONObject row) {
-        TL_stories.TL_premium_myBoosts res =
-                new TL_stories.TL_premium_myBoosts();
+    private static TLGen_premium_MyBoosts toMyBoosts(JSONObject row) {
+        TLGen_premium_MyBoosts res =
+                new TLGen_premium_MyBoosts();
         JSONArray boosts = row.optJSONArray("my_boosts");
         if (boosts == null) return res;
         for (int i = 0; i < boosts.length(); i++) {
             JSONObject b = boosts.optJSONObject(i);
             if (b == null) continue;
-            TL_stories.TL_myBoost boost = new TL_stories.TL_myBoost();
+            TLGen_MyBoost boost = new TLGen_MyBoost();
             boost.slot = b.optInt("slot", i + 1);
             String chatId = FlashBridge.cleanText(b.optString("chat_id", null));
             if (chatId != null) {
@@ -153,8 +154,8 @@ public final class FlashBoosts {
         try {
             rpc("flash_boost_status",
                     new JSONObject().put("p_chat", chatId), cb, row -> {
-                        TL_stories.TL_premium_boostsStatus res =
-                                new TL_stories.TL_premium_boostsStatus();
+                        TLGen_premium_BoostsStatus res =
+                                new TLGen_premium_BoostsStatus();
                         res.level = row.optInt("level", 0);
                         res.current_level_boosts =
                                 row.optInt("current_level_boosts", 0);
@@ -178,8 +179,8 @@ public final class FlashBoosts {
                         JSONObject audience =
                                 row.optJSONObject("premium_audience");
                         if (audience != null) {
-                            TL_stats.TL_statsPercentValue value =
-                                    new TL_stats.TL_statsPercentValue();
+                            TLGen_StatsPercentValue value =
+                                    new TLGen_StatsPercentValue();
                             value.part = audience.optDouble("part", 0);
                             value.total = audience.optDouble("total", 0);
                             res.premium_audience = value;
@@ -228,7 +229,7 @@ public final class FlashBoosts {
         }
     }
 
-    private static void list(TL_stories.TL_premium_getBoostsList req,
+    private static void list(TLMethod_premium_getBoostsList req,
                              RequestDelegate cb) {
         String chatId = chatUuid(req.peer);
         if (chatId == null) {
@@ -246,8 +247,8 @@ public final class FlashBoosts {
                     .put("p_chat", chatId).put("p_offset", offset)
                     .put("p_limit", req.limit > 0 ? req.limit : 50)
                     .put("p_gifts", req.gifts), cb, row -> {
-                        TL_stories.TL_premium_boostsList res =
-                                new TL_stories.TL_premium_boostsList();
+                        TLGen_premium_BoostsList res =
+                                new TLGen_premium_BoostsList();
                         res.count = row.optInt("count", 0);
                         String next = FlashBridge.cleanText(
                                 row.optString("next_offset", null));

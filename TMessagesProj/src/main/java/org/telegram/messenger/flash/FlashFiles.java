@@ -1,11 +1,14 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.io.ByteArrayOutputStream;
 import java.net.URLDecoder;
@@ -1026,7 +1029,7 @@ public final class FlashFiles {
 
     private static void answerDownload(RequestDelegate cb, byte[] bytes) {
         TLGen_upload_File_file result = new TLGen_upload_File_file();
-        result.type = new TLRPC.TL_storage_filePartial();
+        result.type = TLGen_storage_FileType.filePartial;
         result.mtime = (int) (System.currentTimeMillis() / 1000);
         result.dc_id = 1;
         try {

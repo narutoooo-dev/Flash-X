@@ -1,5 +1,7 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -11,7 +13,6 @@ import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_update;
 import org.telegram.tgnet.tl.TL_wallet;
 
 import java.nio.charset.StandardCharsets;
@@ -417,10 +418,10 @@ public final class FlashWallet {
         }
     }
 
-    private static TL_wallet.TL_walletState stateOf(int account,
+    private static TLGen_WalletState_walletState stateOf(int account,
                                                     JSONObject me) {
         rememberMe(account, me);
-        TL_wallet.TL_walletState state = new TL_wallet.TL_walletState();
+        TLGen_WalletState_walletState state = new TLGen_WalletState_walletState();
         state.address = me.optString("address", "");
         state.public_key = publicKeyFor(state.address);
         state.balance = me.optLong("balance", 0);
@@ -439,8 +440,8 @@ public final class FlashWallet {
     public static boolean handle(TLObject object, RequestDelegate cb,
                                  int account) {
         final int s = slot(account);
-        if (object instanceof TL_wallet.getState
-                || object instanceof TL_wallet.replaceWallet) {
+        if (object instanceof TLMethod_wallet_getState
+                || object instanceof TLMethod_wallet_replaceWallet) {
             if (freshState[s] != null) {
                 JSONObject fresh = freshState[s];
                 freshState[s] = null;
@@ -454,8 +455,8 @@ public final class FlashWallet {
                 if (address != null && !address.isEmpty()) {
                     balances[s] = prefs.getLong(s + "_balance", 0);
                     balanceKnown[s] = true;
-                    TL_wallet.TL_walletState cached =
-                            new TL_wallet.TL_walletState();
+                    TLGen_WalletState_walletState cached =
+                            new TLGen_WalletState_walletState();
                     cached.address = address;
                     cached.public_key = publicKeyFor(address);
                     cached.balance = balances[s];
@@ -503,51 +504,51 @@ public final class FlashWallet {
                     });
             return true;
         }
-        if (object instanceof TL_wallet.getTransactions
-                || object instanceof TL_wallet.getTransactionsByIDs
-                || object instanceof TL_wallet.getTransactionsByMsgHash) {
+        if (object instanceof TLMethod_wallet_getTransactions
+                || object instanceof TLMethod_wallet_getTransactionsByIDs
+                || object instanceof TLMethod_wallet_getTransactionsByMsgHash) {
             history(s, cb);
             return true;
         }
-        if (object instanceof TL_wallet.getUserAddresses) {
-            TL_wallet.getUserAddresses req = (TL_wallet.getUserAddresses) object;
+        if (object instanceof TLMethod_wallet_getUserAddresses) {
+            TLMethod_wallet_getUserAddresses req = (TLMethod_wallet_getUserAddresses) object;
             userAddresses(s, req, cb);
             return true;
         }
-        if (object instanceof TL_wallet.getCurrencyRates) {
+        if (object instanceof TLMethod_payments_getCurrencyRates) {
             // No external price feed: honest empty rates, balance stays in
             // internal units on the original card.
-            FlashBridge.ok(cb, new TL_wallet.currencyRates());
+            FlashBridge.ok(cb, new TLGen_payments_CurrencyRates());
             return true;
         }
-        if (object instanceof TL_wallet.getExistingWaltBalance) {
-            TL_wallet.existingBalance res = new TL_wallet.existingBalance();
+        if (object instanceof TLMethod_wallet_getExistingWaltBalance) {
+            TLGen_wallet_ExistingBalance res = new TLGen_wallet_ExistingBalance();
             res.has_balance = false;
             FlashBridge.ok(cb, res);
             return true;
         }
-        if (object instanceof TL_wallet.getGaslessInfo) {
+        if (object instanceof TLMethod_wallet_getGaslessInfo) {
             TLGen_Updates_updates updates = new TLGen_Updates_updates();
-            TL_update.TL_updateWalletGaslessInfo info =
-                    new TL_update.TL_updateWalletGaslessInfo();
+            TLGen_Update_updateWalletGaslessInfo info =
+                    new TLGen_Update_updateWalletGaslessInfo();
             info.available = false;
             info.left = 0;
             updates.updates.add(info);
             FlashBridge.ok(cb, updates);
             return true;
         }
-        if (object instanceof TL_wallet.sendTransfer) {
+        if (object instanceof TLMethod_wallet_sendTransfer) {
             // Signed on-chain payloads never leave this app; internal sends
             // go through transfer() from GramWallet's original send flow.
             FlashBridge.err(cb, 400, "WALLET_INTERNAL_ONLY");
             return true;
         }
-        if (object instanceof TL_wallet.exportSecretPhrase
-                || object instanceof TL_wallet.fetchEncryptedSecretPhrasePart
-                || object instanceof TL_wallet.getBackupHolderDcs
-                || object instanceof TL_wallet.enableBackup
-                || object instanceof TL_wallet.disableBackup
-                || object instanceof TL_wallet.getProofChallenge) {
+        if (object instanceof TLMethod_wallet_exportSecretPhrase
+                || object instanceof TLMethod_wallet_fetchEncryptedSecretPhrasePart
+                || object instanceof TLMethod_wallet_getBackupHolderDcs
+                || object instanceof TLMethod_wallet_enableBackup
+                || object instanceof TLMethod_wallet_disableBackup
+                || object instanceof TLMethod_wallet_getProofChallenge) {
             // Internal ledger wallet has no secret phrase/backup to
             // export or rotate. Refuse specifically (mapped to Fusha
             // in BulletinFactory) instead of falling through to
@@ -560,10 +561,10 @@ public final class FlashWallet {
         return false;
     }
 
-    private static TL_wallet.walletTransactions buildTransactions(
+    private static TLGen_wallet_Transactions buildTransactions(
             int s, JSONArray list, long balance) {
-        TL_wallet.walletTransactions res =
-                new TL_wallet.walletTransactions();
+        TLGen_wallet_Transactions res =
+                new TLGen_wallet_Transactions();
         res.balance = balance;
         for (int i = 0; i < list.length(); i++) {
             JSONObject row = list.optJSONObject(i);
@@ -721,10 +722,10 @@ public final class FlashWallet {
     }
 
     private static void userAddresses(int account,
-                                      TL_wallet.getUserAddresses req,
+                                      TLMethod_wallet_getUserAddresses req,
                                       RequestDelegate cb) {
         final int s = slot(account);
-        TL_wallet.userAddresses res = new TL_wallet.userAddresses();
+        TLGen_wallet_UserAddresses res = new TLGen_wallet_UserAddresses();
         // Direct flash:<uuid> address resolution (Send Money by
         // address / QR): answer from the address itself, no native
         // TON public-key lookup that can never succeed for it.
@@ -732,8 +733,8 @@ public final class FlashWallet {
             for (String address : req.addresses) {
                 String uuid = uuidOfAddress(address);
                 if (uuid == null) continue;
-                TL_wallet.walletUserAddress a =
-                        new TL_wallet.walletUserAddress();
+                TLGen_WalletUserAddress a =
+                        new TLGen_WalletUserAddress();
                 a.user_id = FlashBridge.longId(uuid);
                 a.address = address;
                 a.public_key = publicKeyFor(address);
@@ -778,8 +779,8 @@ public final class FlashWallet {
                                 JSONObject peer = rows.length() > 0
                                         ? rows.optJSONObject(0) : null;
                                 if (peer != null) {
-                                    TL_wallet.walletUserAddress a =
-                                            new TL_wallet.walletUserAddress();
+                                    TLGen_WalletUserAddress a =
+                                            new TLGen_WalletUserAddress();
                                     a.user_id = numeric;
                                     a.address = peer.optString("address",
                                             "flash:" + uuid);

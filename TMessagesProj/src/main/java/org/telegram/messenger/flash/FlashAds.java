@@ -1,5 +1,7 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.LocaleController;
@@ -144,7 +146,7 @@ public final class FlashAds {
                                     ? "إعلان Flash Ads على خادمنا. يظهر في القنوات العامة فقط، ولا يُستهدف به أي محادثة خاصة."
                                     : "A Flash Ads message on our server. It appears in public channels only; private chats are never targeted.";
                             TLGen_messages_SponsoredMessages res =
-                                    new TLGen_messages_SponsoredMessages();
+                                    new TLGen_messages_SponsoredMessages_sponsoredMessages();
                             res.posts_between = o.optInt("posts_between", 10);
                             res.flags |= 1;
                             res.messages.add(msg);
@@ -227,8 +229,7 @@ public final class FlashAds {
             FlashBridge.client().rpc("flash_ads_report", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC
-                                    .TL_channels_sponsoredMessageReportResultReported());
+                            FlashBridge.ok(cb, new TLGen_channels_SponsoredMessageReportResult_sponsoredMessageReportResultReported());
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 500, "ADS_REPORT_FAILED");

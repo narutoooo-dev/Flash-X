@@ -1,5 +1,7 @@
 package org.telegram.messenger.flash;
 
+import org.telegram.tlgen.*;
+
 import android.net.Uri;
 import android.text.TextUtils;
 
@@ -8,9 +10,9 @@ import org.json.JSONObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_bots;
 import org.telegram.tgnet.tl.TL_keyboard;
+import org.telegram.tgnet.TLEnumObject;
 
 import java.lang.reflect.Field;
 import java.util.UUID;
@@ -140,36 +142,36 @@ final class FlashMiniApp {
                     r.random_id, cb);
             return true;
         }
-        if (req instanceof TL_bots.canSendMessage) {
-            canSend(botUuid(((TL_bots.canSendMessage) req).bot), cb);
+        if (req instanceof TLMethod_bots_canSendMessage) {
+            canSend(botUuid(((TLMethod_bots_canSendMessage) req).bot), cb);
             return true;
         }
-        if (req instanceof TL_bots.allowSendMessage) {
-            allowSend(botUuid(((TL_bots.allowSendMessage) req).bot), cb);
+        if (req instanceof TLMethod_bots_allowSendMessage) {
+            allowSend(botUuid(((TLMethod_bots_allowSendMessage) req).bot), cb);
             return true;
         }
-        if (req instanceof TL_bots.invokeWebViewCustomMethod) {
-            TL_bots.invokeWebViewCustomMethod r =
-                    (TL_bots.invokeWebViewCustomMethod) req;
+        if (req instanceof TLMethod_bots_invokeWebViewCustomMethod) {
+            TLMethod_bots_invokeWebViewCustomMethod r =
+                    (TLMethod_bots_invokeWebViewCustomMethod) req;
             customMethod(botUuid(r.bot), r.custom_method,
                     r.params == null ? null : r.params.data, cb);
             return true;
         }
-        if (req instanceof TL_bots.getBotMenuButton) {
+        if (req instanceof TLMethod_bots_getBotMenuButton) {
             getMenuButton(botUuid(
-                    ((TL_bots.getBotMenuButton) req).user_id), cb);
+                    ((TLMethod_bots_getBotMenuButton) req).user_id), cb);
             return true;
         }
-        if (req instanceof TL_bots.setBotMenuButton) {
-            TL_bots.setBotMenuButton r = (TL_bots.setBotMenuButton) req;
+        if (req instanceof TLMethod_bots_setBotMenuButton) {
+            TLMethod_bots_setBotMenuButton r = (TLMethod_bots_setBotMenuButton) req;
             setMenuButton(botUuid(r.user_id), r.button, cb);
             return true;
         }
-        if (req instanceof TL_bots.getRequestedWebViewButton) {
+        if (req instanceof TLMethod_bots_getRequestedWebViewButton) {
             // web_app_request_chat: server mints the requested-peer
             // button; without it the bridge event fails closed.
-            TL_bots.getRequestedWebViewButton r =
-                    (TL_bots.getRequestedWebViewButton) req;
+            TLMethod_bots_getRequestedWebViewButton r =
+                    (TLMethod_bots_getRequestedWebViewButton) req;
             requestedButton(botUuid(r.bot), r.webapp_req_id, cb);
             return true;
         }
@@ -277,7 +279,7 @@ final class FlashMiniApp {
     private static void answer(RequestDelegate cb, String url,
             long queryId, boolean sameOrigin, boolean fullsize,
             boolean fullscreen, String themeParams) {
-        TLGen_WebViewResultUrl result = new TLGen_WebViewResultUrl();
+        TLGen_WebViewResult result = new TLGen_WebViewResult();
         result.query_id = queryId != 0 ? queryId : newQueryId();
         result.url = withBridgeParams(url, themeParams);
         result.same_origin = sameOrigin;
@@ -384,7 +386,7 @@ final class FlashMiniApp {
         result.inactive = row.optBoolean("inactive", false);
         result.request_write_access =
                 row.optBoolean("request_write_access", false);
-        TLGen_BotApp app = new TLGen_BotApp();
+        TLGen_BotApp app = new TLGen_BotApp_botApp();
         String appUuid = row.optString("app_id", "");
         app.id = appUuid.isEmpty() ? 0 : FlashBridge.longId(appUuid);
         app.access_hash = app.id;
@@ -400,7 +402,7 @@ final class FlashMiniApp {
     /** Merge has_main_app + app_settings into getFullBot's answer.
      *  Failure is silent: the profile must render exactly as before. */
     static void enrichBotInfo(String botId, TLGen_users_UserFull res,
-            TLGen_UserFull_userFull full, TL_bots.TL_botInfo info, Runnable done) {
+            TLGen_UserFull_userFull full, TLGen_BotInfo_botInfo info, Runnable done) {
         if (botId == null) { done.run(); return; }
         try {
             FlashBridge.client().rpc("flash_miniapp_bot_info",
@@ -662,17 +664,17 @@ final class FlashMiniApp {
                                 : menu.optString("type", "default");
                         if ("commands".equals(type)) {
                             FlashBridge.ok(cb,
-                                    new TL_bots.TL_botMenuButtonCommands());
+                                    new TLGen_BotMenuButton_botMenuButtonCommands());
                         } else if ("web_app".equals(type)
                                 && isHttps(menu.optString("url", ""))) {
-                            TL_bots.TL_botMenuButton button =
-                                    new TL_bots.TL_botMenuButton();
+                            TLGen_BotMenuButton_botMenuButton button =
+                                    new TLGen_BotMenuButton_botMenuButton();
                             button.text = menu.optString("text", "Menu");
                             button.url = menu.optString("url", "");
                             FlashBridge.ok(cb, button);
                         } else {
                             FlashBridge.ok(cb,
-                                    new TL_bots.TL_botMenuButtonDefault());
+                                    new TLGen_BotMenuButton_botMenuButtonDefault());
                         }
                     }
                     @Override public void onError(int code, String msg) {
@@ -682,7 +684,7 @@ final class FlashMiniApp {
     }
 
     private static void setMenuButton(String botId,
-            TL_bots.BotMenuButton button, RequestDelegate cb) {
+            TLGen_BotMenuButton button, RequestDelegate cb) {
         if (botId == null || button == null) {
             FlashBridge.err(cb, 400, "BOT_INVALID");
             return;
@@ -690,12 +692,12 @@ final class FlashMiniApp {
         String type = "default";
         String text = null;
         String url = null;
-        if (button instanceof TL_bots.TL_botMenuButtonCommands) {
+        if (button instanceof TLGen_BotMenuButton_botMenuButtonCommands) {
             type = "commands";
-        } else if (button instanceof TL_bots.TL_botMenuButton) {
+        } else if (button instanceof TLGen_BotMenuButton_botMenuButton) {
             type = "web_app";
-            text = ((TL_bots.TL_botMenuButton) button).text;
-            url = ((TL_bots.TL_botMenuButton) button).url;
+            text = ((TLGen_BotMenuButton_botMenuButton) button).text;
+            url = ((TLGen_BotMenuButton_botMenuButton) button).url;
             if (!isHttps(url) || TextUtils.isEmpty(text)) {
                 FlashBridge.err(cb, 400, "BOT_MENU_BUTTON_INVALID");
                 return;
@@ -758,7 +760,7 @@ final class FlashMiniApp {
     }
 
     /** {botUuid, appUuid, shortName} from either InputBotApp form. */
-    private static String[] appRef(TLRPC.InputBotApp app) {
+    private static String[] appRef(TLGen_InputBotApp app) {
         String[] out = new String[3];
         if (app instanceof TLGen_InputBotApp_inputBotAppID) {
             out[1] = FlashBridge.uuidForLong(
