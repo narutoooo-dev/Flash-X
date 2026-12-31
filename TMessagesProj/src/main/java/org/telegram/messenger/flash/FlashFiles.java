@@ -1031,7 +1031,7 @@ public final class FlashFiles {
         TLGen_upload_File_file result = new TLGen_upload_File_file();
         result.type = TLGen_storage_FileType.filePartial;
         result.mtime = (int) (System.currentTimeMillis() / 1000);
-        result.dc_id = 1;
+        // upload.file has no dc_id in 13.5.0.
         try {
             NativeByteBuffer buffer = new NativeByteBuffer(bytes.length);
             buffer.writeBytes(bytes);

@@ -2979,7 +2979,9 @@ public final class FlashEconomy {
             action.gift = gift;
             action.name_hidden = own.optBoolean("name_hidden", false);
             action.saved = own.optBoolean("is_displayed", true);
-            action.transferred = transferred;
+            // messageActionStarGift has no transferred flag in 13.5.0
+            // (only the Unique action does); from_id/peer below carry
+            // the transfer parties for the original tile.
             action.can_upgrade = !catalog.isNull("upgrade_stars");
             if (!catalog.isNull("convert_stars")) {
                 action.convert_stars = catalog.optLong("convert_stars", 0);
@@ -3595,7 +3597,7 @@ public final class FlashEconomy {
         String own = result == null ? null
                 : result.optString("ownership_id", null);
         giftUpdates(own, result, updates -> {
-            TLGen_payments_PaymentResult payment =
+            TLGen_payments_PaymentResult_paymentResult payment =
                     new TLGen_payments_PaymentResult_paymentResult();
             payment.updates = updates;
             FlashBridge.ok(cb, payment);
@@ -3969,7 +3971,7 @@ public final class FlashEconomy {
                                         "INVOICE_UNAVAILABLE");
                                 return;
                             }
-                            TLGen_payments_PaymentResult result =
+                            TLGen_payments_PaymentResult_paymentResult result =
                                     new TLGen_payments_PaymentResult_paymentResult();
                             result.updates = new TLGen_Updates_updates();
                             FlashBridge.ok(cb, result);
@@ -5255,7 +5257,7 @@ public final class FlashEconomy {
         int start = (int) FlashBridge.epochSeconds(
                 info.optString("created_at", null));
         if ("active".equals(status)) {
-            TLGen_payments_GiveawayInfo result =
+            TLGen_payments_GiveawayInfo_giveawayInfo result =
                     new TLGen_payments_GiveawayInfo_giveawayInfo();
             result.start_date = start;
             String myStatus = info.isNull("my_status") ? null

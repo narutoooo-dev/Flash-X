@@ -367,8 +367,7 @@ public final class FlashExtra {
                             for (int i = 0; i < rows.length(); i++) {
                                 JSONObject row = rows.optJSONObject(i);
                                 if (row == null) continue;
-                                TLGen_auth_Authorization_authorization auth =
-                                        new TLGen_auth_Authorization_authorization();
+                                TLGen_Authorization auth = new TLGen_Authorization();
                                 auth.current = row.optBoolean("current", false);
                                 hasCurrent |= auth.current;
                                 auth.official_app = true;
@@ -404,8 +403,7 @@ public final class FlashExtra {
                                 // Registration may still be in flight on a
                                 // fresh login: never show an empty Devices
                                 // screen for the device in hand.
-                                TLGen_auth_Authorization_authorization auth =
-                                        new TLGen_auth_Authorization_authorization();
+                                TLGen_Authorization auth = new TLGen_Authorization();
                                 auth.current = true;
                                 auth.official_app = true;
                                 auth.hash = 0;
@@ -1043,14 +1041,14 @@ public final class FlashExtra {
                                 }
                             }
                             FlashLongPost.update(longPost);
-                            TLGen_help_AppConfig res =
+                            TLGen_help_AppConfig_appConfig res =
                                     new TLGen_help_AppConfig_appConfig();
                             res.hash = 4;
                             res.config = appConfigJson(rows, extra);
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int c, String m) {
-                            TLGen_help_AppConfig res =
+                            TLGen_help_AppConfig_appConfig res =
                                     new TLGen_help_AppConfig_appConfig();
                             res.hash = 4;
                             res.config = appConfigJson(rows, null);
@@ -1059,7 +1057,7 @@ public final class FlashExtra {
                     });
                 }
                 @Override public void onError(int code, String msg) {
-                    TLGen_help_AppConfig res =
+                    TLGen_help_AppConfig_appConfig res =
                             new TLGen_help_AppConfig_appConfig();
                     res.hash = 4;
                     res.config = appConfigJson(null, null);

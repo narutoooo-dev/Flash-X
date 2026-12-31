@@ -1252,7 +1252,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private float backdropColorProgress;
 
     private float getBackdropProgress() {
-        return backdrop.isReady() ? backdropProgress : 0f;
+        // ProfileBackdrop was removed upstream in 13.5.0; the header
+        // gradient progress (set in TopView.onDraw) is the same
+        // signal: 0 with no profile colours, 1 fully coloured.
+        return backdropProgress;
     }
 
     /* The rows and the media over the profile's colours: light text, icons, dividers */
@@ -1735,7 +1738,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (y1 != 0) {
                 paint.setColor(currentColor);
                 updateBackgroundPaint();
-                final float progressToGradient = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * hasColorAnimated.set(hasColorById);
+                final float colorProgress = hasColorAnimated.set(hasColorById);
+                final float progressToGradient = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * colorProgress;
+                backdropColorProgress = colorProgress;
+                backdropProgress = progressToGradient;
                 if (progressToGradient < 1) {
                     canvas.drawRect(0, 0, getMeasuredWidth(), y1, paint);
                 }

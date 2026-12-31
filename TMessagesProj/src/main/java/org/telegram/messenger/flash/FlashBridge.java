@@ -5016,14 +5016,9 @@ public final class FlashBridge {
                 pendingPhone[currentAccount()] = ((TLMethod_auth_sendCode) object).phone_number;
                 startPhoneVerification(cb);
             } else if (object instanceof TLMethod_auth_signIn) {
+                // auth.signInOld was removed in 13.5.0; the current
+                // method carries the same phone/code fields.
                 TLMethod_auth_signIn req = (TLMethod_auth_signIn) object;
-                claimPhoneVerification(req.phone_code, cb, 0);
-            } else if (object instanceof TLRPC.TL_auth_signInOld) {
-                // Old-layer sign-in (same phone/code fields): route into
-                // the same bot-verification claim instead of falling
-                // through to FLASH_UNSUPPORTED on the original screen.
-                TLRPC.TL_auth_signInOld req =
-                        (TLRPC.TL_auth_signInOld) object;
                 if (req.phone_number != null
                         && !req.phone_number.isEmpty()) {
                     pendingPhone[currentAccount()] = req.phone_number;
@@ -5865,7 +5860,7 @@ public final class FlashBridge {
                                     && (first == null || first.trim().isEmpty())) {
                                 ok(cb, new TLGen_auth_Authorization_authorizationSignUpRequired());
                             } else {
-                                TLGen_auth_Authorization res =
+                                TLGen_auth_Authorization_authorization res =
                                         new TLGen_auth_Authorization_authorization();
                                 res.user = toUser(profile, true);
                                 ok(cb, res);
@@ -7497,8 +7492,11 @@ public final class FlashBridge {
         result.creator = (client().getUserId() != null
                 && client().getUserId().equals(chat.optString("owner_id", "")))
                 || "owner".equals(viewerRole);
-        result.moderator = chat.optBoolean("_is_admin", false) || result.creator
-                || "admin".equals(viewerRole);
+        // Chat has no moderator field in 13.5.0 (it was a Flash-only
+        // field on the old hand class); admin state lives in
+        // admin_rights below, exactly as upstream reads it.
+        boolean moderator = chat.optBoolean("_is_admin", false)
+                || result.creator || "admin".equals(viewerRole);
         result.left = chat.optBoolean("_left", false);
         result.in_news = chat.optBoolean("_in_news", false);
         result.join_to_send = chat.optBoolean("join_to_send", false);
@@ -7603,7 +7601,7 @@ public final class FlashBridge {
         // (or hide settings the admin actually holds).
         JSONObject viewerAdmin = chat.optJSONObject("_admin_rights");
         result.admin_rights = result.creator ? adminRights(true)
-                : result.moderator ? adminRightsFromJson(viewerAdmin)
+                : moderator ? adminRightsFromJson(viewerAdmin)
                 : adminRights(false);
         result.admin_rights.anonymous =
                 chat.optBoolean("_my_anonymous", false)
@@ -7663,7 +7661,7 @@ public final class FlashBridge {
         // what the server allows (expansion included). Admins/owner
         // keep seeing the true group default for the Permissions
         // screen.
-        if (!result.creator && !result.moderator
+        if (!result.creator && !moderator
                 && exceptionActive(chat.optJSONObject("_banned_rights"))) {
             result.default_banned_rights = result.banned_rights;
         }
@@ -7727,6 +7725,17 @@ public final class FlashBridge {
     }
 
 
+    /** Any granted admin right (the old Flash moderator flag). */
+    private static boolean hasAdminRights(TLGen_Chat chat) {
+        TLRPC.TL_chatAdminRights r = chat == null ? null : chat.admin_rights;
+        return r != null && (r.change_info || r.post_messages
+                || r.edit_messages || r.delete_messages || r.ban_users
+                || r.invite_users || r.pin_messages || r.add_admins
+                || r.manage_call || r.other || r.manage_topics
+                || r.post_stories || r.edit_stories || r.delete_stories
+                || r.manage_direct_messages || r.manage_linked_peers);
+    }
+
     private static void preserveCachedChatIdentity(TLGen_Chat result,
             JSONObject chat, boolean typeKnown) {
         try {
@@ -7776,9 +7785,8 @@ public final class FlashBridge {
                     || chat.has("_is_admin");
             if (!roleKnown) {
                 result.creator = result.creator || cached.creator;
-                result.moderator = result.moderator || cached.moderator;
                 if (cached.admin_rights != null
-                        && (cached.creator || cached.moderator)) {
+                        && (cached.creator || hasAdminRights(cached))) {
                     result.admin_rights = cached.admin_rights;
                 }
             }
@@ -16740,8 +16748,12 @@ public final class FlashBridge {
                 if (byName.bot_id != null) {
                     botUuid = uuidForLong(byName.bot_id.user_id);
                 }
-            } else if (gameInput.id != null) {
-                botUuid = uuidForLong(gameInput.id.id);
+            } else if (gameInput.id instanceof TLGen_InputGame_inputGameID) {
+                // inputGameID.id is the game id, not a bot id; it only
+                // resolves through uuidForLong when it was minted from
+                // a bot uuid, otherwise the query below is unscoped.
+                botUuid = uuidForLong(
+                        ((TLGen_InputGame_inputGameID) gameInput.id).id);
             }
             final String name = shortName;
             String query = "select=*&limit=1"
@@ -17643,11 +17655,18 @@ public final class FlashBridge {
 
     /** Flat text of a rich body (table cells, headings, checklist
      *  items in document order), for preview/search/quote. */
-    static String richFlatText(TLGen_InputRichMessage_inputRichMessage input) {
-        if (input == null) return "";
+    static String richFlatText(TLGen_InputRichMessage input) {
+        // Only the blocks constructor is generated in 13.5.0
+        // (HTML/Markdown are ignore in classes.tlgen and no upstream
+        // sender builds them); anything else has no flat text here.
+        if (!(input instanceof TLGen_InputRichMessage_inputRichMessage)) {
+            return "";
+        }
+        TLGen_InputRichMessage_inputRichMessage blocks =
+                (TLGen_InputRichMessage_inputRichMessage) input;
         TLGen_RichMessage rich = new TLGen_RichMessage();
-        rich.rtl = input.rtl;
-        rich.blocks = input.blocks;
+        rich.rtl = blocks.rtl;
+        rich.blocks = blocks.blocks;
         return richFlatText(rich);
     }
 
@@ -17663,7 +17682,7 @@ public final class FlashBridge {
         }
     }
 
-    static JSONObject richJson(TLGen_InputRichMessage_inputRichMessage input) {
+    static JSONObject richJson(TLGen_InputRichMessage input) {
         if (input == null) return null;
         String encoded = tlToBase64(input);
         if (encoded == null) return null;
@@ -17706,10 +17725,15 @@ public final class FlashBridge {
                 return TLGen_RichMessage.TLdeserialize(
                         data, constructor, false);
             }
-            TLGen_InputRichMessage_inputRichMessage input =
-                    TLGen_InputRichMessage_inputRichMessage.TLdeserialize(
+            TLGen_InputRichMessage parsed =
+                    TLGen_InputRichMessage.TLdeserialize(
                             data, constructor, false);
-            if (input == null) return null;
+            if (!(parsed
+                    instanceof TLGen_InputRichMessage_inputRichMessage)) {
+                return null;
+            }
+            TLGen_InputRichMessage_inputRichMessage input =
+                    (TLGen_InputRichMessage_inputRichMessage) parsed;
             TLGen_RichMessage result = new TLGen_RichMessage();
             result.rtl = input.rtl;
             result.blocks = input.blocks == null
@@ -17879,7 +17903,7 @@ public final class FlashBridge {
                                 boolean silent, int scheduleDate,
                                 long randomId, long effect,
                                 boolean noWebpage, boolean invertMedia,
-                                TLGen_InputRichMessage_inputRichMessage richMessage,
+                                TLGen_InputRichMessage richMessage,
                                 RequestDelegate cb) {
         // Long post pre-check (plain >4096 or rich flat >4096):
         // free writer gets a distinct code instead of a generic red
@@ -18148,6 +18172,13 @@ public final class FlashBridge {
         task.run();
     }
 
+    /** top_msg_id lives only on inputReplyToMessage in 13.5.0. */
+    static int replyTopMsgId(TLGen_InputReplyTo replyTo) {
+        return replyTo instanceof TLGen_InputReplyTo_inputReplyToMessage
+                ? ((TLGen_InputReplyTo_inputReplyToMessage) replyTo).top_msg_id
+                : 0;
+    }
+
     private static void sendToChatInner(String chatUuid, TLGen_Peer peer, String text, String kind,
                            JSONObject media, TLGen_InputReplyTo replyTo,
                            ArrayList<TLRPC.MessageEntity> entities, boolean silent,
@@ -18162,12 +18193,13 @@ public final class FlashBridge {
         if (replyTo != null
                 && !(replyTo instanceof TLGen_InputReplyTo_inputReplyToStory)
                 && replyTo.story_id == 0) {
+            int topMsgId = replyTopMsgId(replyTo);
             if (replyTo.reply_to_msg_id != 0
                     && uuidForInt(replyTo.reply_to_msg_id) == null) {
                 unresolvedSeq = replyTo.reply_to_msg_id;
-            } else if (replyTo.top_msg_id != 0
-                    && uuidForInt(replyTo.top_msg_id) == null) {
-                unresolvedSeq = replyTo.top_msg_id;
+            } else if (topMsgId != 0
+                    && uuidForInt(topMsgId) == null) {
+                unresolvedSeq = topMsgId;
             }
         }
         if (unresolvedSeq != 0) {
@@ -18270,12 +18302,16 @@ public final class FlashBridge {
             final String sendText = text;
             final String sendKind = kind;
             final String sendGroupedId = groupedId;
+            TLGen_InputReplyTo_inputReplyToMessage replyMsg =
+                    replyTo instanceof TLGen_InputReplyTo_inputReplyToMessage
+                            ? (TLGen_InputReplyTo_inputReplyToMessage) replyTo
+                            : null;
             if (replyTo != null && (replyTo.quote_text != null
                     && !replyTo.quote_text.isEmpty()
                     || replyTo.quote_rich != null
                     && !replyTo.quote_rich.isEmpty()
-                    || replyTo.todo_item_id != 0
-                    || replyTo.poll_option != null)) {
+                    || replyMsg != null && replyMsg.todo_item_id != 0
+                    || replyMsg != null && replyMsg.poll_option != null)) {
                 // Rich quote (reply to a table/rich message): the
                 // original InputReplyTo carries quote_rich fragments
                 // and NO quote_text, so the old quote_text-only gate
@@ -18323,12 +18359,12 @@ public final class FlashBridge {
                         }
                     }
                 }
-                if (replyTo.todo_item_id != 0) {
-                    quote.put("todo_item_id", replyTo.todo_item_id);
+                if (replyMsg != null && replyMsg.todo_item_id != 0) {
+                    quote.put("todo_item_id", replyMsg.todo_item_id);
                 }
-                if (replyTo.poll_option != null) {
+                if (replyMsg != null && replyMsg.poll_option != null) {
                     quote.put("poll_option", android.util.Base64
-                            .encodeToString(replyTo.poll_option,
+                            .encodeToString(replyMsg.poll_option,
                                     android.util.Base64.NO_WRAP));
                 }
                 if (replyTo.reply_to_msg_id != 0) {
@@ -18399,8 +18435,8 @@ public final class FlashBridge {
                         args.put("p_reply_to", replyId);
                     }
                 }
-                if (replyTo.top_msg_id != 0) {
-                    String threadId = uuidForInt(replyTo.top_msg_id);
+                if (replyTopMsgId(replyTo) != 0) {
+                    String threadId = uuidForInt(replyTopMsgId(replyTo));
                     String threadChat = threadId == null ? null
                             : chatByMessageUuid.get(threadId);
                     if (threadId != null && (threadChat == null
@@ -19492,7 +19528,7 @@ public final class FlashBridge {
                                             JSONObject vote =
                                                     votes.optJSONObject(i);
                                             if (vote == null) continue;
-                                            TLGen_MessagePeerVote peerVote =
+                                            TLGen_MessagePeerVote_messagePeerVote peerVote =
                                                     new TLGen_MessagePeerVote_messagePeerVote();
                                             TLGen_Peer_peerUser voter =
                                                     new TLGen_Peer_peerUser();

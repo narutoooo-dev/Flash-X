@@ -878,18 +878,22 @@ public final class FlashSecret {
         byte[] bytes = hexDecode(row.optString("data", null));
         if (bytes == null || bytes.length < 24) return null;
         TLGen_EncryptedMessage message;
+        long randomId = row.optLong("random_id", 0);
         if ("service".equals(row.optString("kind"))) {
-            message = new TLGen_EncryptedMessage_encryptedMessageService();
+            TLGen_EncryptedMessage_encryptedMessageService service =
+                    new TLGen_EncryptedMessage_encryptedMessageService();
+            service.random_id = randomId;
+            message = service;
         } else {
-            TLGen_EncryptedMessage full =
+            TLGen_EncryptedMessage_encryptedMessage full =
                     new TLGen_EncryptedMessage_encryptedMessage();
             JSONObject file = row.optJSONObject("file");
             full.file = file == null
                     ? new TLGen_EncryptedFile_encryptedFileEmpty()
                     : encryptedFile(file);
+            full.random_id = randomId;
             message = full;
         }
-        message.random_id = row.optLong("random_id", 0);
         message.chat_id = (int) row.optLong("chat_id", 0);
         message.date = (int) row.optLong("date", 0);
         message.bytes = bytes;

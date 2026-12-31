@@ -13058,6 +13058,21 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         }
     }
 
+    /** Tabs/player colours after a profile-colour change (Flash
+     *  ProfileActivity.applyContentColors); upstream removed this
+     *  helper in 13.5.0, the pieces it refreshed still exist. */
+    public void updateTabsColors() {
+        if (scrollSlidingTextTabStrip != null) {
+            scrollSlidingTextTabStrip.updateColors();
+        }
+        if (fragmentContextView != null) {
+            fragmentContextView.updateColors();
+        }
+        if (topPanelLayout != null) {
+            topPanelLayout.invalidate();
+        }
+    }
+
     @Override
     public void updateColors() {
         try {

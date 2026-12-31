@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLEnumObject;
 import org.telegram.tgnet.TLRPC;
 
 import java.nio.ByteBuffer;

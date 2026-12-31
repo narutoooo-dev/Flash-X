@@ -110,11 +110,9 @@ final class FlashThemes {
             setShareTheme((TLMethod_messages_setShareTheme) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getShareTheme) {
-            getShareTheme(((TLRPC.TL_messages_getShareTheme) request).peer,
-                    cb);
-            return true;
-        }
+        // messages.getShareTheme was removed in 13.5.0: the QR sheet
+        // now reads share_theme from full user/chat, which
+        // applyShareTheme below already populates from our server.
         if (request instanceof TLMethod_messages_setChatTheme) {
             TLMethod_messages_setChatTheme req =
                     (TLMethod_messages_setChatTheme) request;
@@ -562,7 +560,6 @@ final class FlashThemes {
             {
                 TLGen_messages_AllStickers_allStickers res =
                         new TLGen_messages_AllStickers_allStickers();
-                res.hash = "0";
                 res.hash2 = 0;
                 FlashBridge.ok(cb, res);
             }
@@ -1214,7 +1211,7 @@ final class FlashThemes {
     private static TLGen_help_PeerColorSet colorSet(boolean profile,
             int[] colors, boolean dark) {
         if (!profile) {
-            TLGen_help_PeerColorSet set = new TLGen_help_PeerColorSet_peerColorSet();
+            TLGen_help_PeerColorSet_peerColorSet set = new TLGen_help_PeerColorSet_peerColorSet();
             for (int color : colors) set.colors.add(color);
             return set;
         }
@@ -1581,18 +1578,6 @@ final class FlashThemes {
                 }
             }, cb);
         });
-    }
-
-    private static void getShareTheme(TLGen_InputPeer peer,
-                                      RequestDelegate cb) {
-        String[] target = shareThemeTarget(peer, false);
-        if (target == null) {
-            FlashBridge.ok(cb, new TLGen_ShareTheme_shareThemeDefault());
-            return;
-        }
-        readShareThemeJson(target[0], target[1],
-                json -> shareThemeFromJson(json,
-                        theme -> FlashBridge.ok(cb, theme)));
     }
 
     /** Stored share-theme JSON, settings mirror as fallback. */
@@ -2572,7 +2557,8 @@ final class FlashThemes {
     }
 
     private static void saveCustomTheme(String slug, String title,
-            TLGen_InputDocument document, TLGen_InputThemeSettings settings,
+            TLGen_InputDocument document,
+            java.util.ArrayList<TLGen_InputThemeSettings> settings,
             RequestDelegate cb) {
         String safeSlug = slug == null || slug.isEmpty()
                 ? "flash_custom_" + System.currentTimeMillis() / 1000 : slug;
@@ -2582,7 +2568,20 @@ final class FlashThemes {
                 row.put("slug", safeSlug);
                 row.put("title", title == null || title.isEmpty() ? safeSlug : title);
                 if (document != null) row.put("document_id", document.id);
-                if (settings != null) row.put("settings", inputSettingsToJson(settings));
+                if (settings != null && !settings.isEmpty()) {
+                    // 13.5.0: account.create/updateTheme settings is a
+                    // Vector (one entry per base theme). Keep every
+                    // entry; "settings" stays as the first entry so
+                    // rows written/read by older builds still work.
+                    JSONArray list = new JSONArray();
+                    for (TLGen_InputThemeSettings entry : settings) {
+                        if (entry != null) list.put(inputSettingsToJson(entry));
+                    }
+                    if (list.length() > 0) {
+                        row.put("settings_list", list);
+                        row.put("settings", list.optJSONObject(0));
+                    }
+                }
                 JSONObject docs = all.optJSONObject("uploaded_theme_docs");
                 if (document != null && docs != null) {
                     JSONObject media = docs.optJSONObject(String.valueOf(document.id));
@@ -2639,8 +2638,16 @@ final class FlashThemes {
             theme.document = FlashFiles.document(media);
             if (theme.document != null) theme.flags |= 1 << 2;
         }
-        JSONObject settings = row.optJSONObject("settings");
-        if (settings != null) {
+        JSONArray settingsList = row.optJSONArray("settings_list");
+        if (settingsList == null || settingsList.length() == 0) {
+            JSONObject single = row.optJSONObject("settings");
+            settingsList = single == null ? null
+                    : new JSONArray().put(single);
+        }
+        if (settingsList != null) {
+          for (int s = 0; s < settingsList.length(); s++) {
+            JSONObject settings = settingsList.optJSONObject(s);
+            if (settings == null) continue;
             boolean dark = settings.optBoolean("dark", false);
             JSONArray colors = settings.optJSONArray("message_colors");
             int[] messageColors = new int[colors == null ? 0 : colors.length()];
@@ -2660,6 +2667,7 @@ final class FlashThemes {
             if (wallpaper != null) value.wallpaper = wallpaperFromJson(wallpaper);
             theme.settings.add(value);
             theme.flags |= 1 << 3;
+          }
         }
         return theme;
     }
@@ -3096,7 +3104,7 @@ final class FlashThemes {
                                 });
                     }
                     @Override public void onError(int code, String msg) {
-                        TLGen_messages_EmojiGroups res =
+                        TLGen_messages_EmojiGroups_emojiGroups res =
                                 new TLGen_messages_EmojiGroups_emojiGroups();
                         FlashBridge.ok(cb, res);
                     }
@@ -3137,7 +3145,7 @@ final class FlashThemes {
                                 }
                             }
                         }
-                        TLGen_messages_EmojiGroups res =
+                        TLGen_messages_EmojiGroups_emojiGroups res =
                                 new TLGen_messages_EmojiGroups_emojiGroups();
                         res.hash = (int) idsHash(packIds(packs));
                         for (int i = 0; i < packs.length(); i++) {
@@ -3527,7 +3535,6 @@ final class FlashThemes {
                             if (ids.length() == 0) {
                                 TLGen_messages_AllStickers_allStickers res =
                                         new TLGen_messages_AllStickers_allStickers();
-                                res.hash = "0";
                                 res.hash2 = 0;
                                 FlashBridge.ok(cb, res);
                                 return;
@@ -3559,7 +3566,6 @@ final class FlashThemes {
                                     hashIds.add((long) set.count);
                                 }
                                 res.hash2 = idsHash(hashIds);
-                                res.hash = String.valueOf(res.hash2);
                                 FlashBridge.ok(cb, res);
                             });
                         });
@@ -3567,7 +3573,6 @@ final class FlashThemes {
                     @Override public void onError(int code, String msg) {
                         TLGen_messages_AllStickers_allStickers res =
                                 new TLGen_messages_AllStickers_allStickers();
-                        res.hash = "0";
                         res.hash2 = 0;
                         FlashBridge.ok(cb, res);
                     }
@@ -4105,7 +4110,7 @@ final class FlashThemes {
     private static void searchStickerSets(String q, boolean emojiOnly,
                                           RequestDelegate cb) {
         packsWithItems(emojiOnly, (packs, items) -> packStates(states -> {
-            TLGen_messages_FoundStickerSets res =
+            TLGen_messages_FoundStickerSets_foundStickerSets res =
                     new TLGen_messages_FoundStickerSets_foundStickerSets();
             String needle = q == null ? "" : q.trim().toLowerCase();
             for (int i = 0; i < packs.length(); i++) {

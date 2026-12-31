@@ -50,8 +50,9 @@ public final class FlashUnwired {
             } else if (object instanceof TLMethod_contacts_resetTopPeerRating) {
                 // Nothing stored to reset (see getTopPeers above).
                 FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-            } else if (object instanceof TLRPC.TL_messages_getAllChats) {
-                allChats((TLRPC.TL_messages_getAllChats) object, cb);
+            // messages.getAllChats / help.getAppChangelog were removed
+            // from the scheme in 13.5.0 and have no upstream caller;
+            // dialogs come from messages.getDialogs (FlashBridge).
             } else if (object instanceof TLMethod_messages_getWebPage) {
                 webPage((TLMethod_messages_getWebPage) object, cb);
             } else if (object instanceof TLMethod_channels_getSendAs) {
@@ -62,10 +63,6 @@ public final class FlashUnwired {
                 // answer (was silent FLASH_UNSUPPORTED in search).
                 FlashBridge.ok(cb,
                         new TLGen_contacts_SponsoredPeers_sponsoredPeersEmpty());
-            } else if (object instanceof TLRPC.TL_help_getAppChangelog) {
-                // Update sheet is unpublished at the owner's order;
-                // no changelog entries exist to return.
-                FlashBridge.ok(cb, new TLGen_Updates_updates());
             } else if (object instanceof TLMethod_messages_getVoipModels) {
                 // No server voip models are published; empty vector
                 // keeps the call library on its built-in defaults.
@@ -170,43 +167,6 @@ public final class FlashUnwired {
                                         row.optString("username",
                                                 "Flash X Support"));
                         FlashBridge.ok(cb, res);
-                    }
-                    @Override public void onError(int code, String msg) {
-                        FlashBridge.errSilent(cb, "FLASH_ERROR");
-                    }
-                });
-    }
-
-    private static void allChats(TLRPC.TL_messages_getAllChats req,
-                                 RequestDelegate cb) {
-        String me = FlashBridge.client().getUserId();
-        if (me == null) {
-            FlashBridge.errSilent(cb, "AUTH_REQUIRED");
-            return;
-        }
-        FlashBridge.client().select("chat_members",
-                "user_id=eq." + me + "&select=chat_id",
-                new FlashSupabaseClient.Callback<JSONArray>() {
-                    @Override public void onSuccess(JSONArray rows) {
-                        ArrayList<String> ids = new ArrayList<>();
-                        for (int i = 0; i < rows.length(); i++) {
-                            JSONObject row = rows.optJSONObject(i);
-                            String id = row == null ? null
-                                    : FlashBridge.cleanText(
-                                            row.optString("chat_id", null));
-                            if (id != null
-                                    && (req.except_ids == null
-                                        || !req.except_ids.contains(
-                                                FlashBridge.longId(id)))) {
-                                ids.add(id);
-                            }
-                        }
-                        FlashBridge.loadChatsIdentity(ids, chats -> {
-                            TLGen_messages_Chats res =
-                                    new TLGen_messages_Chats_chats();
-                            res.chats.addAll(chats);
-                            FlashBridge.ok(cb, res);
-                        });
                     }
                     @Override public void onError(int code, String msg) {
                         FlashBridge.errSilent(cb, "FLASH_ERROR");

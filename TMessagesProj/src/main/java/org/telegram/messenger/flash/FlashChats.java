@@ -1385,7 +1385,7 @@ final class FlashChats {
             TLMethod_channels_updatePaidMessagesPrice req =
                     (TLMethod_channels_updatePaidMessagesPrice) request;
             setDirectMessages(channelId(req.channel),
-                    req.suggestions_allowed,
+                    req.broadcast_messages_allowed,
                     req.send_paid_messages_stars, cb);
             return true;
         }
@@ -1470,7 +1470,7 @@ final class FlashChats {
             return true;
         }
         if (request instanceof TLMethod_messages_searchStickers) {
-            TLGen_messages_FoundStickerSets res =
+            TLGen_messages_FoundStickerSets_foundStickerSets res =
                     new TLGen_messages_FoundStickerSets_foundStickerSets();
             res.hash = 1;
             FlashBridge.ok(cb, res);
@@ -1771,7 +1771,7 @@ final class FlashChats {
             // Categories are local (EmojiData.dataColored) in this
             // client; answer a stable non-empty hash so the picker
             // does not treat groups as permanently loading/empty.
-            TLGen_messages_EmojiGroups res = new TLGen_messages_EmojiGroups_emojiGroups();
+            TLGen_messages_EmojiGroups_emojiGroups res = new TLGen_messages_EmojiGroups_emojiGroups();
             res.hash = 47;
             FlashBridge.ok(cb, res);
             return true;
@@ -1858,7 +1858,7 @@ final class FlashChats {
             // empty shape (effects button stays hidden) instead of
             // FLASH_ERROR, which surfaced as "An error occurred." when
             // the emoji/effects panel opened in a group/channel.
-            TLGen_messages_AvailableEffects res =
+            TLGen_messages_AvailableEffects_availableEffects res =
                     new TLGen_messages_AvailableEffects_availableEffects();
             res.hash = 1;
             FlashBridge.ok(cb, res);
@@ -5772,16 +5772,19 @@ final class FlashChats {
                 if (peer instanceof TLGen_InputPeer_inputPeerSelf) {
                     out.put(new JSONObject().put("kind", "self")
                             .put("id", me));
-                } else if (peer.channel_id != 0) {
-                    String uuid = FlashBridge.uuidForLong(peer.channel_id);
+                } else if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
+                    String uuid = FlashBridge.uuidForLong(
+                            ((TLGen_InputPeer_inputPeerChannel) peer).channel_id);
                     if (uuid != null) out.put(new JSONObject()
                             .put("kind", "channel").put("id", uuid));
-                } else if (peer.chat_id != 0) {
-                    String uuid = FlashBridge.uuidForLong(peer.chat_id);
+                } else if (peer instanceof TLGen_InputPeer_inputPeerChat) {
+                    String uuid = FlashBridge.uuidForLong(
+                            ((TLGen_InputPeer_inputPeerChat) peer).chat_id);
                     if (uuid != null) out.put(new JSONObject()
                             .put("kind", "chat").put("id", uuid));
-                } else if (peer.user_id != 0) {
-                    String uuid = FlashBridge.uuidForLong(peer.user_id);
+                } else if (peer instanceof TLGen_InputPeer_inputPeerUser) {
+                    String uuid = FlashBridge.uuidForLong(
+                            ((TLGen_InputPeer_inputPeerUser) peer).user_id);
                     if (uuid != null) out.put(new JSONObject()
                             .put("kind", "user").put("id", uuid));
                 }
@@ -6144,8 +6147,9 @@ final class FlashChats {
                 if ("forum".equals(FlashBridge.chatTypeOf(chatId))) {
                     int hint = 0;
                     Integer replySeq = null;
-                    if (replyTo != null && replyTo.top_msg_id != 0) {
-                        hint = replyTo.top_msg_id;
+                    if (replyTo != null
+                            && FlashBridge.replyTopMsgId(replyTo) != 0) {
+                        hint = FlashBridge.replyTopMsgId(replyTo);
                         replySeq = replyTo.reply_to_msg_id;
                     } else if (replyTo != null) {
                         hint = replyTo.reply_to_msg_id;
@@ -9349,7 +9353,7 @@ final class FlashChats {
             RequestDelegate cb) {
         TLGen_messages_AllStickers_allStickers res =
                 new TLGen_messages_AllStickers_allStickers();
-        res.hash = stickerPacksHash(rows);
+        res.hash2 = Long.parseLong(stickerPacksHash(rows));
         if (rows != null) {
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);

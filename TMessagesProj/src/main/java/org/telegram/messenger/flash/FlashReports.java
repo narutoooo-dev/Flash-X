@@ -177,8 +177,12 @@ final class FlashReports {
         if (request instanceof TLMethod_messages_reportReaction) {
             TLMethod_messages_reportReaction req =
                     (TLMethod_messages_reportReaction) request;
-            String authorId = req.user_id == null ? null
-                    : FlashBridge.uuidForLong(req.user_id.user_id);
+            String authorId = req.reaction_peer
+                    instanceof TLGen_InputPeer_inputPeerUser
+                    ? FlashBridge.uuidForLong(
+                            ((TLGen_InputPeer_inputPeerUser)
+                                    req.reaction_peer).user_id)
+                    : null;
             String messageId = FlashBridge.uuidForInt(req.id);
             FlashBridge.peerIds(req.peer, (peerAuthorId, chatId, peer) ->
                     submit("reaction", authorId, chatId, messageId, null,

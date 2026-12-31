@@ -171,8 +171,9 @@ public final class FlashLedger {
         } else if (o instanceof TLMethod_messages_getSearchResultsPositions) {
             searchPositions(
                     (TLMethod_messages_getSearchResultsPositions) o, cb);
-        } else if (o instanceof TLRPC.TL_messages_forwardMessage) {
-            forwardMessage((TLRPC.TL_messages_forwardMessage) o, cb);
+        // messages.forwardMessage (singular) was removed in 13.5.0;
+        // upstream forwards via messages.forwardMessages, handled
+        // in FlashChats (including to Saved Messages).
         } else if (o instanceof TLMethod_messages_getGameHighScores) {
             TLMethod_messages_getGameHighScores req =
                     (TLMethod_messages_getGameHighScores) o;
@@ -242,12 +243,14 @@ public final class FlashLedger {
         // ---- bots ----
         else if (o instanceof TLMethod_bots_getAdminedBots) {
             adminedBots(cb);
-        } else if (o instanceof TL_bots.getBotInfo) {
-            botInfo((TL_bots.getBotInfo) o, cb);
+        // bots.getBotInfo has no generated/hand class and no upstream
+        // caller in 13.5.0 (its bots.BotInfo return is name/about/
+        // description, not the BotInfo commands object the old Flash
+        // handler built); bot profile data comes via users.getFullUser.
         } else if (o instanceof TLMethod_bots_createBot) {
             createBot((TLMethod_bots_createBot) o, cb);
-        } else if (o instanceof TL_bots.exportBotToken) {
-            exportBotToken((TL_bots.exportBotToken) o, cb);
+        } else if (o instanceof TLMethod_bots_exportBotToken) {
+            exportBotToken((TLMethod_bots_exportBotToken) o, cb);
         } else if (o instanceof TLMethod_bots_addUsername) {
             TLMethod_bots_addUsername req = (TLMethod_bots_addUsername) o;
             botUsername(req.bot, req.username, true, cb);
@@ -792,8 +795,13 @@ public final class FlashLedger {
             TLMethod_messages_getFutureChatCreatorAfterLeave req,
             RequestDelegate cb) {
         if (needMe(cb)) return;
-        String chatId = req.channel == null ? null
-                : FlashBridge.uuidForLong(req.channel.channel_id);
+        String chatId = req.peer instanceof TLGen_InputPeer_inputPeerChannel
+                ? FlashBridge.uuidForLong(
+                        ((TLGen_InputPeer_inputPeerChannel) req.peer).channel_id)
+                : req.peer instanceof TLGen_InputPeer_inputPeerChat
+                ? FlashBridge.uuidForLong(
+                        ((TLGen_InputPeer_inputPeerChat) req.peer).chat_id)
+                : null;
         if (chatId == null) {
             FlashBridge.err(cb, 400, "CHANNEL_INVALID");
             return;
@@ -1587,20 +1595,6 @@ public final class FlashLedger {
         }, cb);
     }
 
-    private static void forwardMessage(
-            TLRPC.TL_messages_forwardMessage req, RequestDelegate cb) {
-        if (needMe(cb)) return;
-        peerChat(req.peer, chatId -> {
-            try {
-                rpc("flash_forward_to_saved", new JSONObject()
-                        .put("p_chat", chatId).put("p_seq", req.id),
-                        rows -> FlashBridge.ok(cb, updates()), cb);
-            } catch (Exception e) {
-                FlashBridge.errSilent(cb, "FLASH_ERROR");
-            }
-        }, cb);
-    }
-
     private static void gameScores(String scope, String scopeId,
                                    RequestDelegate cb) {
         if (needMe(cb)) return;
@@ -2310,91 +2304,6 @@ public final class FlashLedger {
         }, cb);
     }
 
-    private static void botInfo(TL_bots.getBotInfo req,
-                                RequestDelegate cb) {
-        if (needMe(cb)) return;
-        String botId = uuid(req.bot);
-        if (botId == null) {
-            FlashBridge.err(cb, 400, "USER_ID_INVALID");
-            return;
-        }
-        select("bots", "id=eq." + botId + "&select=*&limit=1", rows -> {
-            JSONObject bot = first(rows);
-            if (bot == null) {
-                FlashBridge.err(cb, 400, "USER_ID_INVALID");
-                return;
-            }
-            TLGen_BotInfo_botInfo info = new TLGen_BotInfo_botInfo();
-            info.user_id = FlashBridge.longId(botId);
-            String desc = bot.optString("description", "");
-            info.description = desc == null || "null".equals(desc)
-                    ? "" : desc;
-            info.flags |= 2;
-            JSONArray commands = bot.optJSONArray("commands");
-            if (commands != null) {
-                for (int i = 0; i < commands.length(); i++) {
-                    JSONObject c = commands.optJSONObject(i);
-                    if (c == null) continue;
-                    String command = c.optString("command", "");
-                    if (command.isEmpty()) continue;
-                    TLGen_BotCommand cmd = new TLGen_BotCommand_botCommand();
-                    cmd.command = command;
-                    cmd.description = c.optString("description", "");
-                    info.commands.add(cmd);
-                }
-            }
-            if (info.commands.isEmpty()) {
-                String text = bot.optString("commands_text", "");
-                if (text != null && !"null".equals(text)) {
-                    for (String line : text.split("\n")) {
-                        String t = line.trim();
-                        if (!t.startsWith("/")) continue;
-                        int dash = t.indexOf(" - ");
-                        TLGen_BotCommand cmd =
-                                new TLGen_BotCommand_botCommand();
-                        cmd.command = dash > 0
-                                ? t.substring(1, dash).trim()
-                                : t.substring(1).trim();
-                        cmd.description = dash > 0
-                                ? t.substring(dash + 3).trim() : "";
-                        if (!cmd.command.isEmpty()) {
-                            info.commands.add(cmd);
-                        }
-                    }
-                }
-            }
-            if (!info.commands.isEmpty()) info.flags |= 4;
-            JSONObject menuButton = bot.optJSONObject("menu_button");
-            if (menuButton != null) {
-                String type = menuButton.optString("type", "default");
-                if ("commands".equals(type)) {
-                    info.menu_button =
-                            new TLGen_BotMenuButton_botMenuButtonCommands();
-                    info.flags |= 8;
-                } else if ("web_app".equals(type)
-                        && !menuButton.optString("url", "").isEmpty()) {
-                    TLGen_BotMenuButton_botMenuButton button =
-                            new TLGen_BotMenuButton_botMenuButton();
-                    button.text = menuButton.optString("text", "Menu");
-                    button.url = menuButton.optString("url", "");
-                    info.menu_button = button;
-                    info.flags |= 8;
-                }
-            }
-            String privacy = clean(bot.optString("privacy_text", null));
-            if (privacy != null && privacy.startsWith("http")) {
-                info.privacy_policy_url = privacy;
-                info.flags |= 1 << 6;
-            }
-            select("bot_preview_media", "bot_id=eq." + botId
-                    + "&select=id&limit=1", media -> {
-                info.has_preview_medias = media.length() > 0;
-                if (info.has_preview_medias) info.flags |= 1 << 5;
-                FlashBridge.ok(cb, info);
-            }, cb);
-        }, cb);
-    }
-
     private static void createBot(TLMethod_bots_createBot req,
                                   RequestDelegate cb) {
         if (needMe(cb)) return;
@@ -2439,11 +2348,10 @@ public final class FlashLedger {
         }
     }
 
-    private static void exportBotToken(TL_bots.exportBotToken req,
+    private static void exportBotToken(TLMethod_bots_exportBotToken req,
                                        RequestDelegate cb) {
         if (needMe(cb)) return;
-        String botId = req.bot_id == 0 ? null
-                : FlashBridge.uuidForLong(req.bot_id);
+        String botId = uuid(req.bot);
         if (botId == null) {
             FlashBridge.err(cb, 400, "USER_ID_INVALID");
             return;
