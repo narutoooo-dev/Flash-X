@@ -6093,6 +6093,15 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     oldItemCount = 0;
                 }
                 sharedMediaData[type].loading = false;
+                mediaLoadWatchdogTokens[type] = null;
+                for (int a = 0; a < mediaPages.length; a++) {
+                    if (mediaPages[a] != null
+                            && mediaPages[a].emptyView != null
+                            && !isAnyStoryPageType(
+                                    mediaPages[a].selectedType)) {
+                        mediaPages[a].emptyView.showProgress(false, true);
+                    }
+                }
 
                 SparseBooleanArray addedMesages = new SparseBooleanArray();
 
@@ -6137,6 +6146,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 }
                 if (!fromStart && loadIndex == 0 && sharedMediaData[type].endReached[loadIndex] && mergeDialogId != 0) {
                     sharedMediaData[type].loading = true;
+                    scheduleMediaLoadWatchdog(type);
                     profileActivity.getMediaDataController().loadMedia(mergeDialogId, 50, sharedMediaData[type].max_id[1], 0, type, topicId, 1, profileActivity.getClassGuid(), sharedMediaData[type].requestIndex, null, null);
                 }
                 if (adapter != null) {
@@ -6833,6 +6843,48 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 || hasInternet() && list.isOnlyCache());
     }
 
+    // Last-resort settle for a shared-media load whose
+    // mediaDidLoad never arrives (lost/errored request, guid or
+    // requestIndex mismatch): loading stayed true, the adapter
+    // count stayed 0 and the empty view kept its flicker
+    // skeleton -- blank Media tiles / skeleton Links -- for the
+    // life of the profile (2026-12-31 video). Mirrors the
+    // StoriesList load watchdog: after 25 s clear loading, keep
+    // endReached false so re-entering the tab retries, repaint
+    // the adapter and stop the skeleton. A late real answer
+    // still applies through mediaDidLoad as before.
+    private final Object[] mediaLoadWatchdogTokens = new Object[9];
+
+    private void scheduleMediaLoadWatchdog(final int type) {
+        if (type < 0 || type >= sharedMediaData.length) {
+            return;
+        }
+        final Object token = new Object();
+        mediaLoadWatchdogTokens[type] = token;
+        final int requestIndex = sharedMediaData[type].requestIndex;
+        AndroidUtilities.runOnUIThread(() -> {
+            if (mediaLoadWatchdogTokens[type] != token
+                    || !sharedMediaData[type].loading
+                    || sharedMediaData[type].requestIndex != requestIndex) {
+                return;
+            }
+            sharedMediaData[type].loading = false;
+            for (int a = 0; a < mediaPages.length; a++) {
+                if (mediaPages[a] != null
+                        && mediaPages[a].emptyView != null) {
+                    mediaPages[a].emptyView.showProgress(false, true);
+                }
+                if (mediaPages[a] != null
+                        && mediaPages[a].listView != null
+                        && mediaPages[a].listView.getAdapter() != null) {
+                    mediaPages[a].listView.getAdapter()
+                            .notifyDataSetChanged();
+                }
+            }
+            updateAdapters();
+        }, 25_000L);
+    }
+
     public void updateTabs(boolean animated) {
         if (scrollSlidingTextTabStrip == null) {
             return;
@@ -7498,7 +7550,16 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 }
                 if (!sharedMediaData[type].loading && !sharedMediaData[type].endReached[0] && sharedMediaData[type].messages.isEmpty()) {
                     sharedMediaData[type].loading = true;
+                    scheduleMediaLoadWatchdog(type);
                     documentsAdapter.notifyDataSetChanged();
+                    // Capture before the photos/videos-only remap:
+                    // sharedMediaData[6]/[7] are not the media
+                    // tab's data, and mediaDidLoad compares the
+                    // answer against sharedMediaData[0]'s
+                    // requestIndex -- a mismatch silently dropped
+                    // the page and left the blank grid.
+                    final int requestIndex =
+                            sharedMediaData[type].requestIndex;
                     if (type == 0) {
                         if (sharedMediaData[0].filterType == FILTER_PHOTOS_ONLY) {
                             type = MediaDataController.MEDIA_PHOTOS_ONLY;
@@ -7506,8 +7567,20 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                             type = MediaDataController.MEDIA_VIDEOS_ONLY;
                         }
                     }
-                    profileActivity.getMediaDataController().loadMedia(dialog_id, 50, 0, 0, type, topicId, 1, profileActivity.getClassGuid(), sharedMediaData[type].requestIndex, null, null);
+                    profileActivity.getMediaDataController().loadMedia(dialog_id, 50, 0, 0, type, topicId, 1, profileActivity.getClassGuid(), requestIndex, null, null);
                 }
+                // Skeleton only while this tab is actually
+                // loading with nothing to paint; the empty view
+                // was created with progress on and only the
+                // stories branch ever turned it off, so a settled
+                // empty Media/Links tab kept flickering.
+                mediaPages[a].emptyView.showProgress(
+                        sharedMediaData[type == MediaDataController.MEDIA_PHOTOS_ONLY
+                                || type == MediaDataController.MEDIA_VIDEOS_ONLY
+                                ? 0 : type].loading
+                                && sharedMediaData[type == MediaDataController.MEDIA_PHOTOS_ONLY
+                                || type == MediaDataController.MEDIA_VIDEOS_ONLY
+                                ? 0 : type].messages.isEmpty(), animated);
             }
             if (mediaPages[a].selectedType == TAB_STORIES || isStoryAlbumPageType(mediaPages[a].selectedType)) {
                 final StickerEmptyView emptyView = mediaPages[a].emptyView;

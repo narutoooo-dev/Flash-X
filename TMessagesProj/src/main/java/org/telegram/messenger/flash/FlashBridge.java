@@ -10853,6 +10853,110 @@ public final class FlashBridge {
         resolveChatAttempt(input, resolver, 0);
     }
 
+    /**
+     * Read-only peer resolve for search / shared-media counts.
+     * resolveChat() is the SEND path: for a user/bot peer whose
+     * direct chat is not cached it calls create_direct_chat /
+     * bot_open_chat, which are parked-class RPCs (no deadline, no
+     * attempt cap) so a send bubble can ride out an outage. A
+     * profile media tab must never park behind that: one uncached
+     * peer wedged getSearchCounters (it answers only when every
+     * filter search answers), so no tabs appeared and the Media
+     * grid / Links list sat on the flicker skeleton for the whole
+     * outage (2026-12-31 video: Batman + Flash Team blank tiles,
+     * BotFather skeleton Links). This variant never creates a
+     * chat and always settles: cache, then the no-create
+     * flash_direct_chat_state lookup (bot chats: existing
+     * bot_id direct row), else onError and the caller answers
+     * the original empty result.
+     */
+    static void resolveChatReadOnly(TLRPC.InputPeer input,
+                                    ChatResolver resolver) {
+        if (input == null) {
+            resolver.onError();
+            return;
+        }
+        String me = client().getUserId();
+        if (input.chat_id != 0 || input.channel_id != 0) {
+            // Group/channel resolve is already read-only (uuid map
+            // + type select with fallback answer).
+            resolveChatAttempt(input, resolver, 0);
+            return;
+        }
+        String other = input instanceof TLRPC.TL_inputPeerSelf
+                ? me : uuidForLong(input.user_id);
+        if (me == null || other == null) {
+            resolver.onError();
+            return;
+        }
+        TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+        peer.user_id = longId(other);
+        String directKey = me + ":" + other;
+        String cached = directChatCache.get(directKey);
+        if (cached != null) {
+            cachePeer(cached, "direct", peer);
+            resolver.onChat(cached, peer);
+            return;
+        }
+        if (botUsernameForLong(input.user_id) != null) {
+            // Existing bot direct chat only; never bot_open_chat
+            // (parked) for a read. RLS scopes the select to chats
+            // this account belongs to.
+            client().select("chats",
+                    "bot_id=eq." + other
+                            + "&type=eq.direct&select=id"
+                            + "&order=created_at.asc&limit=1",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject row = rows.length() > 0
+                                    ? rows.optJSONObject(0) : null;
+                            String chatUuid = row == null ? null
+                                    : cleanText(row.optString(
+                                            "id", null));
+                            if (chatUuid == null) {
+                                resolver.onError();
+                                return;
+                            }
+                            longId(chatUuid);
+                            directChatCache.put(directKey, chatUuid);
+                            cachePeer(chatUuid, "direct", peer);
+                            resolver.onChat(chatUuid, peer);
+                        }
+                        @Override public void onError(int code,
+                                                      String msg) {
+                            resolver.onError(code, msg);
+                        }
+                    });
+            return;
+        }
+        try {
+            client().rpc("flash_direct_chat_state",
+                    new JSONObject().put("p_other", other),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            JSONObject state = rpcObject(rows);
+                            String chatUuid = state == null ? null
+                                    : cleanText(state.optString(
+                                            "chat_id", null));
+                            if (chatUuid == null) {
+                                resolver.onError();
+                                return;
+                            }
+                            longId(chatUuid);
+                            directChatCache.put(directKey, chatUuid);
+                            cachePeer(chatUuid, "direct", peer);
+                            resolver.onChat(chatUuid, peer);
+                        }
+                        @Override public void onError(int code,
+                                                      String msg) {
+                            resolver.onError(code, msg);
+                        }
+                    });
+        } catch (Exception e) {
+            resolver.onError();
+        }
+    }
+
     // Empty-ack / transient select failure during resolve is a
     // server-shape blip, not a peer refusal: re-resolve with
     // backoff (bounded, ~2 min) instead of red-failing the send

@@ -4190,6 +4190,10 @@ public class MediaDataController extends BaseController {
 
 
     public void loadMedia(long dialogId, int count, int max_id, int min_id, int type, long topicId, int fromCache, int classGuid, int requestIndex, ReactionsLayoutInBubble.VisibleReaction tag, String query) {
+        loadMedia(dialogId, count, max_id, min_id, type, topicId, fromCache, classGuid, requestIndex, tag, query, 1);
+    }
+
+    private void loadMedia(long dialogId, int count, int max_id, int min_id, int type, long topicId, int fromCache, int classGuid, int requestIndex, ReactionsLayoutInBubble.VisibleReaction tag, String query, int retriesLeft) {
         boolean isChannel = DialogObject.isChatDialog(dialogId) && ChatObject.isChannel(-dialogId, currentAccount);
 
         if (BuildVars.LOGS_ENABLED) {
@@ -4246,10 +4250,28 @@ public class MediaDataController extends BaseController {
                 }
             }
             if (req.peer == null) {
+                // Deterministic: no peer, no page. The old silent
+                // return left SharedMediaLayout loading=true
+                // forever -- blank flicker tiles / skeleton Links
+                // with no empty state (2026-12-31 video). Settle
+                // as an empty, end-reached page.
+                notifyMediaLoadFailed(dialogId, type, classGuid, requestIndex, min_id != 0);
                 return;
             }
             int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
-                if (error == null) {
+                if (error != null) {
+                    // Same wedge on any server/transport error:
+                    // nothing was ever notified. One delayed retry
+                    // (idempotent read), then settle empty so the
+                    // original NoMedia/NoSharedLinks state paints
+                    // and re-entering the tab can load again.
+                    if (retriesLeft > 0) {
+                        AndroidUtilities.runOnUIThread(() ->
+                                loadMedia(dialogId, count, max_id, min_id, type, topicId, 0, classGuid, requestIndex, tag, query, retriesLeft - 1), 5000);
+                    } else {
+                        notifyMediaLoadFailed(dialogId, type, classGuid, requestIndex, min_id != 0);
+                    }
+                } else if (error == null) {
                     TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
                     getMessagesController().removeDeletedMessagesFromArray(dialogId, res.messages);
                     boolean topReached;
@@ -4264,6 +4286,11 @@ public class MediaDataController extends BaseController {
             });
             getConnectionsManager().bindRequestToGuid(reqId, classGuid);
         }
+    }
+
+    private void notifyMediaLoadFailed(long dialogId, int type, int classGuid, int requestIndex, boolean fromStart) {
+        AndroidUtilities.runOnUIThread(() ->
+                getNotificationCenter().postNotificationName(NotificationCenter.mediaDidLoad, dialogId, 0, new ArrayList<MessageObject>(), classGuid, type, true, fromStart, requestIndex));
     }
 
     public void getMediaCounts(long dialogId, long topicId, int classGuid) {
@@ -4347,6 +4374,18 @@ public class MediaDataController extends BaseController {
                     }
                     if (!req.filters.isEmpty()) {
                         int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+                            if (error != null) {
+                                // A failed counters read is not
+                                // "zero media": zeroing here also
+                                // cached the zeros in
+                                // media_counts_v2 (never marked
+                                // old), so the tabs vanished for
+                                // good and the page sat on its
+                                // skeleton. Post the cached counts
+                                // and cache nothing.
+                                AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.mediaCountsDidLoad, dialogId, topicId, countsFinal));
+                                return;
+                            }
                             for (int i = 0; i < counts.length; i++) {
                                 if (counts[i] < 0) {
                                     counts[i] = 0;
@@ -4427,9 +4466,20 @@ public class MediaDataController extends BaseController {
             }
             req.peer = getMessagesController().getInputPeer(dialogId);
             if (req.peer == null) {
+                // Notify without caching: a cached zero is never
+                // marked old, so it would hide the tab for good.
+                AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.mediaCountDidLoad, dialogId, topicId, 0, false, type));
                 return;
             }
             int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+                if (error != null || !(response instanceof Vector)
+                        || ((Vector) response).objects.isEmpty()) {
+                    // Settle instead of leaving the counter (and
+                    // the tab strip keyed on it) loading forever.
+                    // Notify only, never cache the zero (above).
+                    AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.mediaCountDidLoad, dialogId, topicId, 0, false, type));
+                    return;
+                }
                 if (response instanceof Vector) {
                     final Vector res = (Vector) response;
                     if (!res.objects.isEmpty()) {

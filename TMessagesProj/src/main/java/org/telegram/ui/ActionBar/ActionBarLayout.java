@@ -1988,8 +1988,18 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 long dt = newTime - lastFrameTime;
                 if (dt > 40 && first) {
                     dt = 0;
-                } else if (dt > 18) {
-                    dt = 18;
+                } else if (dt > 100) {
+                    // Flash v628: the old 18 ms cap made the 150 ms
+                    // fade advance in frame-count time, not wall
+                    // time. Under main-thread jank (dialogs/history
+                    // sync on open/return) each real 100 ms frame
+                    // advanced progress by only 18/150, so the
+                    // translucent overlap of the two screens lasted
+                    // ~1 s -- the ghosted chat list over the chat
+                    // (and vice versa) in video 628e. Real dt keeps
+                    // the transition at its original 150 ms wall
+                    // duration; at 60 fps dt ~16 ms, unchanged.
+                    dt = 100;
                 }
                 lastFrameTime = newTime;
                 float duration = preview && open ? 190.0f : 150.0f;
@@ -2038,7 +2048,14 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     interpolated = decelerateInterpolator.getInterpolation(animationProgress);
                 }
                 if (open) {
-                    float clampedInterpolated = MathUtils.clamp(interpolated, 0, 1);
+                    // Flash v628: fade completes at ~55% of the
+                    // slide instead of trailing it, so the covered
+                    // screen stops ghosting through the opening one
+                    // while the original 48dp slide finishes.
+                    // Preview keeps its original alpha curve.
+                    float clampedInterpolated = preview
+                            ? MathUtils.clamp(interpolated, 0, 1)
+                            : MathUtils.clamp(interpolated * 1.8f, 0, 1);
                     containerView.setAlpha(clampedInterpolated);
                     if (preview) {
                         containerView.setScaleX(0.7f + 0.3f * interpolated);
@@ -2057,7 +2074,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         containerView.setTranslationX(dp(48) * (1.0f - interpolated));
                     }
                 } else {
-                    float clampedReverseInterpolated = MathUtils.clamp(1f - interpolated, 0, 1);
+                    // Flash v628: symmetric on close -- the closing
+                    // screen fades out by ~55% of the slide instead
+                    // of ghosting over the revealed list/chat for
+                    // the whole transition. Preview unchanged.
+                    float clampedReverseInterpolated = preview
+                            ? MathUtils.clamp(1f - interpolated, 0, 1)
+                            : MathUtils.clamp((1f - interpolated) * 1.8f, 0, 1);
                     containerViewBack.setAlpha(clampedReverseInterpolated);
                     if (preview) {
                         containerViewBack.setScaleX(0.9f + 0.1f * (1.0f - interpolated));

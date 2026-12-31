@@ -6822,7 +6822,15 @@ final class FlashChats {
             return "&kind=eq.poll";
         }
         if (filter instanceof TLRPC.TL_inputMessagesFilterUrl) {
-            return "&text=ilike.*http*";
+            // A link needs a scheme or www host. The old
+            // text~%http% match counted BotFather's "access the
+            // HTTP API" token messages as links: a Links tab
+            // whose rows carry no URL entity/webpage, rendered
+            // as skeleton/blank instead of a link cell
+            // (2026-12-31 video). Keep in step with the links
+            // count in flash_chat_media_counts (migration in
+            // the stage folder).
+            return "&or=(text.ilike.*://*,text.ilike.*www.*)";
         }
         if (filter instanceof TLRPC.TL_inputMessagesFilterPhoneCalls) {
             return "&kind=eq.call";
@@ -6866,7 +6874,11 @@ final class FlashChats {
             // searched every chat and leaked other chats' results.
             // top_msg_id scopes it to one topic (shared media / search
             // inside a topic); ignoring it leaked other topics.
-            FlashBridge.resolveChat(peer, new FlashBridge.ChatResolver() {
+            // Read-only: search must never park behind the
+            // send-path create_direct_chat/bot_open_chat RPCs
+            // (no deadline) or mint a direct chat just to count
+            // its media. Unresolved = original empty result.
+            FlashBridge.resolveChatReadOnly(peer, new FlashBridge.ChatResolver() {
                 @Override public void onChat(String chatId,
                                              TLRPC.Peer peerTl) {
                     searchMessagesIn(chatId, q, limit, topMsgId, filter,
@@ -10060,10 +10072,20 @@ final class FlashChats {
         });
     }
 
-    /** messages.getSearchCounters: one real search per requested
-     *  filter (limit 1) and report its total count, so the original
-     *  media-tab counters match what the tabs themselves load.
-     *  Was FLASH_UNSUPPORTED, leaving counters blank/loading. */
+    /** messages.getSearchCounters: ONE flash_chat_media_counts
+     *  RPC for every requested filter. The old handler ran a full
+     *  search per filter (9 searches, each: resolve + messages
+     *  select + media-total RPC + buildMessagesResult's
+     *  chats/profiles/members/reactions/polls wave) and answered
+     *  only when ALL of them answered, so one slow/parked search
+     *  wedged the whole profile: no media tabs, blank flicker
+     *  grid, skeleton Links (2026-12-31 video). The counts RPC
+     *  already returns every key in one row and is the same
+     *  source searchMessagesIn uses for its total, so tab counts
+     *  and tab contents agree. Topic/saved-peer scopes keep the
+     *  per-filter search path (the RPC is chat-wide). Any
+     *  failure settles as a silent error (cached counts post,
+     *  nothing poisoned) instead of hanging on a skeleton. */
     private static void searchCounters(
             TLRPC.TL_messages_getSearchCounters req, RequestDelegate cb) {
         org.telegram.tgnet.Vector<TLRPC.TL_messages_searchCounter> res =
@@ -10073,6 +10095,84 @@ final class FlashChats {
             FlashBridge.ok(cb, res);
             return;
         }
+        boolean scoped = req.top_msg_id != 0
+                || (req.flags & 4) != 0 && req.saved_peer_id != null;
+        if (scoped || req.peer == null) {
+            searchCountersBySearch(req, cb);
+            return;
+        }
+        FlashBridge.resolveChatReadOnly(req.peer,
+                new FlashBridge.ChatResolver() {
+                    @Override public void onChat(String chatId,
+                                                 TLRPC.Peer peerTl) {
+                        try {
+                            FlashBridge.client().rpc(
+                                    "flash_chat_media_counts",
+                                    new JSONObject().put("p_chat", chatId),
+                                    new FlashSupabaseClient
+                                            .Callback<JSONArray>() {
+                                        @Override public void onSuccess(
+                                                JSONArray rows) {
+                                            JSONObject row = rows.length() > 0
+                                                    ? rows.optJSONObject(0)
+                                                    : null;
+                                            JSONObject counts = row == null
+                                                    ? null : row.optJSONObject(
+                                                    "flash_chat_media_counts");
+                                            if (counts == null) counts = row;
+                                            if (counts == null) {
+                                                // Not visible to this
+                                                // account (yet): settle
+                                                // without caching zeros.
+                                                searchCountersZero(req, cb);
+                                                return;
+                                            }
+                                            for (TLRPC.MessagesFilter filter
+                                                    : req.filters) {
+                                                TLRPC.TL_messages_searchCounter
+                                                        counter = new TLRPC
+                                                        .TL_messages_searchCounter();
+                                                counter.filter = filter;
+                                                String key =
+                                                        mediaCountKey(filter);
+                                                counter.count = key == null ? 0
+                                                        : Math.max(0, counts
+                                                        .optInt(key, 0));
+                                                res.objects.add(counter);
+                                            }
+                                            FlashBridge.ok(cb, res);
+                                        }
+                                        @Override public void onError(
+                                                int code, String msg) {
+                                            searchCountersZero(req, cb);
+                                        }
+                                    });
+                        } catch (Exception e) {
+                            searchCountersZero(req, cb);
+                        }
+                    }
+                    @Override public void onError() {
+                        searchCountersZero(req, cb);
+                    }
+                });
+    }
+
+    private static void searchCountersZero(
+            TLRPC.TL_messages_getSearchCounters req, RequestDelegate cb) {
+        // Silent error, NOT zero counters: MediaDataController
+        // caches a successful counters answer in media_counts_v2
+        // and never marks it old, so answering zeros for a
+        // transient failure would hide every media tab for good.
+        // The error path posts the cached counts instead and
+        // caches nothing; the skeleton still settles.
+        FlashBridge.errSilent(cb, "FLASH_MEDIA_COUNTS_FAILED");
+    }
+
+    private static void searchCountersBySearch(
+            TLRPC.TL_messages_getSearchCounters req, RequestDelegate cb) {
+        org.telegram.tgnet.Vector<TLRPC.TL_messages_searchCounter> res =
+                new org.telegram.tgnet.Vector<>(
+                        TLRPC.TL_messages_searchCounter::TLdeserialize);
         final int[] remaining = {req.filters.size()};
         for (TLRPC.MessagesFilter filter : req.filters) {
             searchMessages(req.peer, "", 1, req.top_msg_id, filter,

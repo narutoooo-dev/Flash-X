@@ -155,10 +155,22 @@ public final class FlashConnection {
         // while Postgres times out). Original "Connecting..." is
         // the truthful state then -- never WaitingForNetwork,
         // which would falsely blame the user's internet.
+        // Hysteresis (video 628e, 2026-12-31): last-event-wins
+        // flapped the header Flash X <-> Connecting... every few
+        // seconds while the chat list sat idle -- one timed-out
+        // history/dialogs request stamped failure, the next
+        // succeeding request cleared it, repeat. The original
+        // header reflects a socket, not individual requests: a
+        // failure only reads Connecting when NO request has
+        // succeeded for 10 s (sustained outage), never while
+        // successes are still landing around it. A total outage
+        // still flips within 10 s of the last success, and a
+        // cold start with no success ever flips at once.
         boolean serverChoking = lastTransportFailureAt[slot] > 0
                 && now - lastTransportFailureAt[slot] <= 15_000
                 && lastTransportFailureAt[slot]
-                        > lastHttpReachedAt[slot];
+                        > lastHttpReachedAt[slot]
+                && now - lastHttpReachedAt[slot] > 10_000;
         if (realtimeOpen[slot] && !serverChoking) {
             return ConnectionsManager.ConnectionStateConnected;
         }
