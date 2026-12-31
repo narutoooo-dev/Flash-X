@@ -10041,9 +10041,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (listAdapter != null && !TextUtils.equals(userInfo.about, currentBio)) {
                         listAdapter.notifyItemChanged(bioRow);
                     }
-                    if (myProfile) {
-                        updateListAnimated(false);
-                    }
+                    updateListAnimated(false);
                 } else {
                     if (!openAnimationInProgress && !isCallAvailable) {
                         createActionBarMenu(true);
