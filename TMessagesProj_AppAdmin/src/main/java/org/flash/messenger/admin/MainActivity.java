@@ -1153,7 +1153,7 @@ public class MainActivity extends Activity {
             }
             cb.run(rows, error);
         };
-        int attempts = "GET".equals(method) ? 3 : 1;
+        int attempts = "GET".equals(method) ? 2 : 1;
         requestInternal(method, url, body, auth, false, attempts, once);
     }
 
@@ -1179,10 +1179,10 @@ public class MainActivity extends Activity {
             try {
                 HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setRequestMethod(method);
-                conn.setConnectTimeout(6000);
+                conn.setConnectTimeout(4000);
                 conn.setRequestProperty("Connection", "keep-alive");
                 conn.setRequestProperty("Accept-Encoding", "gzip");
-                conn.setReadTimeout(15000);
+                conn.setReadTimeout(10000);
                 conn.setRequestProperty("apikey", KEY);
                 conn.setRequestProperty("Authorization", "Bearer "
                         + (auth && token != null ? token : KEY));
@@ -1251,7 +1251,7 @@ public class MainActivity extends Activity {
                                       JSONObject body, boolean auth,
                                       boolean retried, int attemptsLeft,
                                       Cb2 cb) {
-        long delayMs = attemptsLeft >= 3 ? 500 : 1_500;
+        long delayMs = 400;
         org.telegram.messenger.FileLog.e("FlashAdmin request transient"
                 + " method=" + method + "; retrying in " + delayMs + "ms");
         try {
@@ -1322,10 +1322,10 @@ public class MainActivity extends Activity {
                         BASE + "/auth/v1/token?grant_type=refresh_token")
                         .openConnection();
                 conn.setRequestMethod("POST");
-                conn.setConnectTimeout(6000);
+                conn.setConnectTimeout(4000);
                 conn.setRequestProperty("Connection", "keep-alive");
                 conn.setRequestProperty("Accept-Encoding", "gzip");
-                conn.setReadTimeout(15000);
+                conn.setReadTimeout(10000);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("apikey", KEY);
                 conn.setRequestProperty("Authorization", "Bearer " + KEY);
@@ -4432,7 +4432,7 @@ public class MainActivity extends Activity {
                         if (!file.exists() || file.length() == 0) {
                             HttpURLConnection conn = (HttpURLConnection)
                                     new URL(url).openConnection();
-                            conn.setConnectTimeout(6000);
+                            conn.setConnectTimeout(4000);
                             conn.setRequestProperty("Connection", "keep-alive");
                             // No Accept-Encoding: artwork bytes are
                             // written to file verbatim.
@@ -8891,7 +8891,7 @@ public class MainActivity extends Activity {
         HttpURLConnection conn = (HttpURLConnection) new URL(
                 BASE + "/storage/v1/object/content/" + path).openConnection();
         conn.setRequestMethod("POST");
-        conn.setConnectTimeout(6000);
+        conn.setConnectTimeout(4000);
         conn.setReadTimeout(60000);
         conn.setDoOutput(true);
         conn.setRequestProperty("apikey", KEY);
