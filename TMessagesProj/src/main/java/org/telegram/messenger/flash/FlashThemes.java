@@ -99,14 +99,14 @@ final class FlashThemes {
             return true;
         }
         // ---- QR share theme (original QrShare decoration sheet) ----
-        if (request instanceof TLRPC.TL_messages_getShareThemeBackdrops) {
+        if (request instanceof TLMethod_messages_getShareThemeBackdrops) {
             shareThemeBackdrops(
-                    ((TLRPC.TL_messages_getShareThemeBackdrops) request).hash,
+                    ((TLMethod_messages_getShareThemeBackdrops) request).hash,
                     cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_setShareTheme) {
-            setShareTheme((TLRPC.TL_messages_setShareTheme) request, cb);
+        if (request instanceof TLMethod_messages_setShareTheme) {
+            setShareTheme((TLMethod_messages_setShareTheme) request, cb);
             return true;
         }
         if (request instanceof TLRPC.TL_messages_getShareTheme) {
@@ -114,9 +114,9 @@ final class FlashThemes {
                     cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_setChatTheme) {
-            TLRPC.TL_messages_setChatTheme req =
-                    (TLRPC.TL_messages_setChatTheme) request;
+        if (request instanceof TLMethod_messages_setChatTheme) {
+            TLMethod_messages_setChatTheme req =
+                    (TLMethod_messages_setChatTheme) request;
             String emoticon = null;
             if (req.theme instanceof TLRPC.Tl_inputChatTheme) {
                 emoticon = ((TLRPC.Tl_inputChatTheme) req.theme).emoticon;
@@ -128,8 +128,8 @@ final class FlashThemes {
             setChatTheme(req.peer, emoticon, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_setChatWallPaper) {
-            setChatWallPaper((TLRPC.TL_messages_setChatWallPaper) request, cb);
+        if (request instanceof TLMethod_messages_setChatWallPaper) {
+            setChatWallPaper((TLMethod_messages_setChatWallPaper) request, cb);
             return true;
         }
         // ---- app themes (Chat Settings > themes / accents) ----
@@ -177,7 +177,7 @@ final class FlashThemes {
                     settings.put(req.dark ? "installed_theme_dark" : "installed_theme",
                             slug == null ? JSONObject.NULL : slug);
                 } catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
         if (request instanceof TL_account.saveTheme) {
@@ -194,7 +194,7 @@ final class FlashThemes {
                     if (!req.unsave && slug != null) next.put(slug);
                     settings.put("saved_themes", next);
                 } catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
         if (request instanceof TL_account.uploadTheme) {
@@ -237,11 +237,11 @@ final class FlashThemes {
             return true;
         }
         if (request instanceof TL_account.getWallPaper) {
-            TLRPC.WallPaper wallpaper =
+            TLGen_WallPaper wallpaper =
                     findWallpaper(((TL_account.getWallPaper) request).wallpaper);
             if (wallpaper == null) {
                 getSettings(settings -> {
-                    TLRPC.WallPaper saved = findSavedWallpaper(settings,
+                    TLGen_WallPaper saved = findSavedWallpaper(settings,
                             ((TL_account.getWallPaper) request).wallpaper);
                     if (saved == null) FlashBridge.err(cb, 400, "WALLPAPER_INVALID");
                     else FlashBridge.ok(cb, saved);
@@ -253,12 +253,12 @@ final class FlashThemes {
         }
         if (request instanceof TL_account.getMultiWallPapers) {
             getSettings(settings -> {
-                org.telegram.tgnet.Vector<TLRPC.WallPaper> res =
+                org.telegram.tgnet.Vector<TLGen_WallPaper> res =
                         new org.telegram.tgnet.Vector<>(
-                                TLRPC.WallPaper::TLdeserialize);
-                for (TLRPC.InputWallPaper input :
+                                TLGen_WallPaper::TLdeserialize);
+                for (TLGen_InputWallPaper input :
                         ((TL_account.getMultiWallPapers) request).wallpapers) {
-                    TLRPC.WallPaper wallpaper =
+                    TLGen_WallPaper wallpaper =
                             resolveWallpaper(input, settings);
                     if (wallpaper != null) res.objects.add(wallpaper);
                 }
@@ -274,7 +274,7 @@ final class FlashThemes {
             TL_account.saveWallPaper req = (TL_account.saveWallPaper) request;
             mutateSettings(settings -> {
                 try {
-                    TLRPC.WallPaper wallpaper =
+                    TLGen_WallPaper wallpaper =
                             resolveWallpaper(req.wallpaper, settings, req.settings);
                     JSONArray saved = settings.optJSONArray("saved_wallpapers");
                     if (saved == null) saved = new JSONArray();
@@ -290,14 +290,14 @@ final class FlashThemes {
                     }
                     settings.put("saved_wallpapers", next);
                 } catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
         if (request instanceof TL_account.installWallPaper) {
             TL_account.installWallPaper req = (TL_account.installWallPaper) request;
             mutateSettings(settings -> {
                 try {
-                    TLRPC.WallPaper wallpaper =
+                    TLGen_WallPaper wallpaper =
                             resolveWallpaper(req.wallpaper, settings);
                     String slug = wallpaper != null ? wallpaper.slug
                             : wallpaperSlug(req.wallpaper);
@@ -307,7 +307,7 @@ final class FlashThemes {
                         settings.put("installed_wallpaper", slug);
                     }
                 } catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
         if (request instanceof TL_account.resetWallPapers) {
@@ -316,21 +316,21 @@ final class FlashThemes {
                     settings.put("saved_wallpapers", new JSONArray());
                     settings.remove("installed_wallpaper");
                 } catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
         // ---- name / profile colors + reply & profile icons ----
-        if (request instanceof TLRPC.TL_help_getPeerColors) {
-            int hash = ((TLRPC.TL_help_getPeerColors) request).hash;
+        if (request instanceof TLMethod_help_getPeerColors) {
+            int hash = ((TLMethod_help_getPeerColors) request).hash;
             FlashBridge.ok(cb, hash == PEER_COLORS_HASH
-                    ? new TLRPC.TL_help_peerColorsNotModified()
+                    ? new TLGen_help_PeerColors_peerColorsNotModified()
                     : peerColors(false));
             return true;
         }
-        if (request instanceof TLRPC.TL_help_getPeerProfileColors) {
-            int hash = ((TLRPC.TL_help_getPeerProfileColors) request).hash;
+        if (request instanceof TLMethod_help_getPeerProfileColors) {
+            int hash = ((TLMethod_help_getPeerProfileColors) request).hash;
             FlashBridge.ok(cb, hash == PROFILE_COLORS_HASH
-                    ? new TLRPC.TL_help_peerColorsNotModified()
+                    ? new TLGen_help_PeerColors_peerColorsNotModified()
                     : peerColors(true));
             return true;
         }
@@ -338,12 +338,12 @@ final class FlashThemes {
             TL_account.updateColor req = (TL_account.updateColor) request;
             updatePeerColor("profiles", FlashBridge.client().getUserId(),
                     req.for_profile, req.color, () ->
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_channels_updateColor) {
-            TLRPC.TL_channels_updateColor req =
-                    (TLRPC.TL_channels_updateColor) request;
+        if (request instanceof TLMethod_channels_updateColor) {
+            TLMethod_channels_updateColor req =
+                    (TLMethod_channels_updateColor) request;
             String chatId = req.channel == null ? null
                     : FlashBridge.uuidForLong(req.channel.channel_id);
             TLRPC.TL_peerColor color = new TLRPC.TL_peerColor();
@@ -365,12 +365,12 @@ final class FlashThemes {
                     (TL_account.updateEmojiStatus) request;
             updateEmojiStatus("profiles", FlashBridge.client().getUserId(),
                     req.emoji_status, () ->
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_channels_updateEmojiStatus) {
-            TLRPC.TL_channels_updateEmojiStatus req =
-                    (TLRPC.TL_channels_updateEmojiStatus) request;
+        if (request instanceof TLMethod_channels_updateEmojiStatus) {
+            TLMethod_channels_updateEmojiStatus req =
+                    (TLMethod_channels_updateEmojiStatus) request;
             String chatId = req.channel == null ? null
                     : FlashBridge.uuidForLong(req.channel.channel_id);
             updateEmojiStatus("chats", chatId, req.emoji_status, () ->
@@ -419,7 +419,7 @@ final class FlashThemes {
             mutateSettings(settings -> {
                 try { settings.put("recent_emoji_statuses", new JSONArray()); }
                 catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
         if (request instanceof TL_account.getDefaultBackgroundEmojis
@@ -436,27 +436,27 @@ final class FlashThemes {
             emojiDocuments(ids -> {
                 long current = idsHash(ids);
                 if (hash == current && current != 0) {
-                    FlashBridge.ok(cb, new TLRPC.TL_emojiListNotModified());
+                    FlashBridge.ok(cb, new TLGen_EmojiList_emojiListNotModified());
                     return;
                 }
-                TLRPC.TL_emojiList res = new TLRPC.TL_emojiList();
+                TLGen_EmojiList_emojiList res = new TLGen_EmojiList_emojiList();
                 res.hash = current;
                 res.document_id.addAll(ids);
                 FlashBridge.ok(cb, res);
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getEmojiGroups
-                || request instanceof TLRPC.TL_messages_getEmojiStatusGroups
-                || request instanceof TLRPC.TL_messages_getEmojiProfilePhotoGroups
-                || request instanceof TLRPC.TL_messages_getEmojiStickerGroups) {
+        if (request instanceof TLMethod_messages_getEmojiGroups
+                || request instanceof TLMethod_messages_getEmojiStatusGroups
+                || request instanceof TLMethod_messages_getEmojiProfilePhotoGroups
+                || request instanceof TLMethod_messages_getEmojiStickerGroups) {
             emojiGroups(cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_searchCustomEmoji) {
-            String emoticon = ((TLRPC.TL_messages_searchCustomEmoji) request).emoticon;
+        if (request instanceof TLMethod_messages_searchCustomEmoji) {
+            String emoticon = ((TLMethod_messages_searchCustomEmoji) request).emoticon;
             emojiItems(items -> {
-                TLRPC.TL_emojiList res = new TLRPC.TL_emojiList();
+                TLGen_EmojiList_emojiList res = new TLGen_EmojiList_emojiList();
                 java.util.Set<String> wanted = new HashSet<>();
                 if (emoticon != null) {
                     wanted.add(emoticon);
@@ -483,64 +483,64 @@ final class FlashThemes {
             return true;
         }
         // ---- sticker / custom-emoji packs (icon documents) ----
-        if (request instanceof TLRPC.TL_messages_getAllStickers
-                || request instanceof TLRPC.TL_messages_getEmojiStickers) {
-            allStickers(request instanceof TLRPC.TL_messages_getEmojiStickers, cb);
+        if (request instanceof TLMethod_messages_getAllStickers
+                || request instanceof TLMethod_messages_getEmojiStickers) {
+            allStickers(request instanceof TLMethod_messages_getEmojiStickers, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getStickerSet) {
-            getStickerSet(((TLRPC.TL_messages_getStickerSet) request).stickerset, cb);
+        if (request instanceof TLMethod_messages_getStickerSet) {
+            getStickerSet(((TLMethod_messages_getStickerSet) request).stickerset, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getCustomEmojiDocuments) {
+        if (request instanceof TLMethod_messages_getCustomEmojiDocuments) {
             customEmojiDocuments(
-                    ((TLRPC.TL_messages_getCustomEmojiDocuments) request).document_id, cb);
+                    ((TLMethod_messages_getCustomEmojiDocuments) request).document_id, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getFeaturedEmojiStickers
-                || request instanceof TLRPC.TL_messages_getFeaturedStickers) {
+        if (request instanceof TLMethod_messages_getFeaturedEmojiStickers
+                || request instanceof TLMethod_messages_getFeaturedStickers) {
             // Featured tab was an empty completed page in FlashChats;
             // serve our active packs (Flash Emoji first) with covers so
             // emoji/sticker pickers everywhere have real content.
             featuredStickers(
-                    request instanceof TLRPC.TL_messages_getFeaturedEmojiStickers,
+                    request instanceof TLMethod_messages_getFeaturedEmojiStickers,
                     cb);
             return true;
         }
         // ---- profile-emoji: picker catalog / search / recent ----
-        if (request instanceof TLRPC.TL_messages_getRecentStickers
-                || request instanceof TLRPC.TL_messages_getFavedStickers
-                || request instanceof TLRPC.TL_messages_getArchivedStickers) {
+        if (request instanceof TLMethod_messages_getRecentStickers
+                || request instanceof TLMethod_messages_getFavedStickers
+                || request instanceof TLMethod_messages_getArchivedStickers) {
             recentStickers(request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_searchStickers) {
-            TLRPC.TL_messages_searchStickers req =
-                    (TLRPC.TL_messages_searchStickers) request;
+        if (request instanceof TLMethod_messages_searchStickers) {
+            TLMethod_messages_searchStickers req =
+                    (TLMethod_messages_searchStickers) request;
             searchStickers(req.q, req.emoticon, req.emojis, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_searchStickerSets
-                || request instanceof TLRPC.TL_messages_searchEmojiStickerSets) {
-            String q = request instanceof TLRPC.TL_messages_searchStickerSets
-                    ? ((TLRPC.TL_messages_searchStickerSets) request).q
-                    : ((TLRPC.TL_messages_searchEmojiStickerSets) request).q;
+        if (request instanceof TLMethod_messages_searchStickerSets
+                || request instanceof TLMethod_messages_searchEmojiStickerSets) {
+            String q = request instanceof TLMethod_messages_searchStickerSets
+                    ? ((TLMethod_messages_searchStickerSets) request).q
+                    : ((TLMethod_messages_searchEmojiStickerSets) request).q;
             searchStickerSets(q,
-                    request instanceof TLRPC.TL_messages_searchEmojiStickerSets, cb);
+                    request instanceof TLMethod_messages_searchEmojiStickerSets, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getStickers) {
+        if (request instanceof TLMethod_messages_getStickers) {
             stickersByEmoticon(
-                    ((TLRPC.TL_messages_getStickers) request).emoticon, cb);
+                    ((TLMethod_messages_getStickers) request).emoticon, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getMyStickers) {
+        if (request instanceof TLMethod_messages_getMyStickers) {
             myStickers(cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_installStickerSet) {
-            TLRPC.TL_messages_installStickerSet req =
-                    (TLRPC.TL_messages_installStickerSet) request;
+        if (request instanceof TLMethod_messages_installStickerSet) {
+            TLMethod_messages_installStickerSet req =
+                    (TLMethod_messages_installStickerSet) request;
             setPackState(req.stickerset,
                     req.archived ? "archived" : "installed", -1,
                     () -> FlashBridge.ok(cb, new TLRPC
@@ -548,116 +548,116 @@ final class FlashThemes {
                     cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_uninstallStickerSet) {
-            setPackState(((TLRPC.TL_messages_uninstallStickerSet)
+        if (request instanceof TLMethod_messages_uninstallStickerSet) {
+            setPackState(((TLMethod_messages_uninstallStickerSet)
                             request).stickerset, "removed", -1,
-                    () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                    () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                     cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getMaskStickers
-                || request instanceof TLRPC.TL_messages_getAttachedStickers) {
+        if (request instanceof TLMethod_messages_getMaskStickers
+                || request instanceof TLMethod_messages_getAttachedStickers) {
             // No masks/attached packs on our server yet: a completed
             // empty page in the original shape, never FLASH_UNSUPPORTED.
             {
-                TLRPC.TL_messages_allStickers res =
-                        new TLRPC.TL_messages_allStickers();
+                TLGen_messages_AllStickers_allStickers res =
+                        new TLGen_messages_AllStickers_allStickers();
                 res.hash = "0";
                 res.hash2 = 0;
                 FlashBridge.ok(cb, res);
             }
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_faveSticker) {
-            TLRPC.TL_messages_faveSticker req =
-                    (TLRPC.TL_messages_faveSticker) request;
+        if (request instanceof TLMethod_messages_faveSticker) {
+            TLMethod_messages_faveSticker req =
+                    (TLMethod_messages_faveSticker) request;
             rememberDocumentId("faved_stickers", req.id, req.unfave, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_saveRecentSticker) {
-            TLRPC.TL_messages_saveRecentSticker req =
-                    (TLRPC.TL_messages_saveRecentSticker) request;
+        if (request instanceof TLMethod_messages_saveRecentSticker) {
+            TLMethod_messages_saveRecentSticker req =
+                    (TLMethod_messages_saveRecentSticker) request;
             rememberDocumentId("recent_stickers", req.id, req.unsave, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_clearRecentStickers) {
+        if (request instanceof TLMethod_messages_clearRecentStickers) {
             mutateSettings(settings -> {
                 try { settings.put("recent_stickers", new JSONArray()); }
                 catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_reorderStickerSets) {
-            TLRPC.TL_messages_reorderStickerSets req =
-                    (TLRPC.TL_messages_reorderStickerSets) request;
+        if (request instanceof TLMethod_messages_reorderStickerSets) {
+            TLMethod_messages_reorderStickerSets req =
+                    (TLMethod_messages_reorderStickerSets) request;
             reorderPacks(req.order, 0, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_toggleStickerSets) {
-            TLRPC.TL_messages_toggleStickerSets req =
-                    (TLRPC.TL_messages_toggleStickerSets) request;
+        if (request instanceof TLMethod_messages_toggleStickerSets) {
+            TLMethod_messages_toggleStickerSets req =
+                    (TLMethod_messages_toggleStickerSets) request;
             String state = req.uninstall ? "removed"
                     : req.archive ? "archived" : "installed";
             togglePacks(req.stickersets, state, 0, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_readFeaturedStickers) {
+        if (request instanceof TLMethod_messages_readFeaturedStickers) {
             mutateSettings(settings -> {
                 try {
                     settings.put("featured_stickers_read_at",
                             System.currentTimeMillis() / 1000);
                 } catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getEmojiKeywords
-                || request instanceof TLRPC.TL_messages_getEmojiKeywordsDifference
-                || request instanceof TLRPC.TL_messages_getEmojiKeywordsLanguages) {
+        if (request instanceof TLMethod_messages_getEmojiKeywords
+                || request instanceof TLMethod_messages_getEmojiKeywordsDifference
+                || request instanceof TLMethod_messages_getEmojiKeywordsLanguages) {
             emojiKeywords(request, cb);
             return true;
         }
         // ---- profile-emoji: GIFs ----
-        if (request instanceof TLRPC.TL_messages_getSavedGifs) {
+        if (request instanceof TLMethod_messages_getSavedGifs) {
             savedGifs(cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_saveGif) {
-            TLRPC.TL_messages_saveGif req =
-                    (TLRPC.TL_messages_saveGif) request;
+        if (request instanceof TLMethod_messages_saveGif) {
+            TLMethod_messages_saveGif req =
+                    (TLMethod_messages_saveGif) request;
             rememberDocumentId("saved_gifs", req.id, req.unsave, cb);
             return true;
         }
         // ---- profile-emoji: reactions ----
-        if (request instanceof TLRPC.TL_messages_getAvailableReactions) {
+        if (request instanceof TLMethod_messages_getAvailableReactions) {
             availableReactions(cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getRecentReactions
-                || request instanceof TLRPC.TL_messages_getTopReactions) {
+        if (request instanceof TLMethod_messages_getRecentReactions
+                || request instanceof TLMethod_messages_getTopReactions) {
             recentReactions(cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getDefaultTagReactions) {
+        if (request instanceof TLMethod_messages_getDefaultTagReactions) {
             // Preset tag reactions for the original tag picker.
             // This used to answer with RECENT reactions, so the
             // Saved Messages tag row showed whatever was last
             // used in chats (or 8 defaults) instead of the preset
             // tag set, and a fresh account had no preset tags.
             defaultTagReactions(
-                    ((TLRPC.TL_messages_getDefaultTagReactions)
+                    ((TLMethod_messages_getDefaultTagReactions)
                             request).hash, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_clearRecentReactions) {
+        if (request instanceof TLMethod_messages_clearRecentReactions) {
             mutateSettings(settings -> {
                 try { settings.put("recent_reactions", new JSONArray()); }
                 catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_setDefaultReaction) {
+        if (request instanceof TLMethod_messages_setDefaultReaction) {
             TLRPC.Reaction reaction =
-                    ((TLRPC.TL_messages_setDefaultReaction) request).reaction;
+                    ((TLMethod_messages_setDefaultReaction) request).reaction;
             mutateSettings(settings -> {
                 try {
                     settings.put("default_reaction",
@@ -667,19 +667,19 @@ final class FlashThemes {
                                     ? "custom:" + ((TLRPC.TL_reactionCustomEmoji) reaction).document_id
                                     : "");
                 } catch (Exception ignored) {}
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
             return true;
         }
         // getSavedReactionTags / updateSavedReactionTag are answered
         // for real in FlashBridge.handleSavedTags (routed before
         // FlashExtra); empty stubs here shadowed them whenever the
         // routing order changed, so they are gone.
-        if (request instanceof TLRPC.TL_messages_togglePaidReactionPrivacy) {
+        if (request instanceof TLMethod_messages_togglePaidReactionPrivacy) {
             // Real per-message privacy (was a stub returning true:
             // anonymous/peer choice never reached the server, so
             // top_reactors always exposed the payer to everyone).
-            TLRPC.TL_messages_togglePaidReactionPrivacy req =
-                    (TLRPC.TL_messages_togglePaidReactionPrivacy) request;
+            TLMethod_messages_togglePaidReactionPrivacy req =
+                    (TLMethod_messages_togglePaidReactionPrivacy) request;
             final String mode = req.privacy instanceof
                     TL_stars.paidReactionPrivacyAnonymous
                     ? "anonymous"
@@ -689,7 +689,7 @@ final class FlashThemes {
             FlashBridge.resolveChat(req.peer,
                     new FlashBridge.ChatResolver() {
                 @Override public void onChat(String chatUuid,
-                                             TLRPC.Peer peer) {
+                                             TLGen_Peer peer) {
                     FlashBridge.resolveMessageUuid(chatUuid,
                             req.msg_id, messageUuid -> {
                         if (messageUuid == null) {
@@ -702,7 +702,7 @@ final class FlashThemes {
                                     new FlashBridge.ChatResolver() {
                                 @Override public void onChat(
                                         String peerChat,
-                                        TLRPC.Peer p) {
+                                        TLGen_Peer p) {
                                     togglePaidPrivacy(chatUuid,
                                             messageUuid, mode,
                                             peerChat, cb);
@@ -725,7 +725,7 @@ final class FlashThemes {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getPaidReactionPrivacy) {
+        if (request instanceof TLMethod_messages_getPaidReactionPrivacy) {
             // Default for the next paid reaction; per-message state
             // travels in top_reactors (anonymous/my), which is what
             // the original sheet reads.
@@ -743,23 +743,23 @@ final class FlashThemes {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_setChatAvailableReactions) {
+        if (request instanceof TLMethod_messages_setChatAvailableReactions) {
             setChatAvailableReactions(
-                    (TLRPC.TL_messages_setChatAvailableReactions) request,
+                    (TLMethod_messages_setChatAvailableReactions) request,
                     cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_sendPaidReaction) {
+        if (request instanceof TLMethod_messages_sendPaidReaction) {
             // Real Stars charge on our server. Resolve an unmapped
             // seq instead of RPC-ing a null message (which surfaced
             // as a fake STARS_BALANCE_TOO_LOW), and map errors to
             // their real cause.
-            TLRPC.TL_messages_sendPaidReaction req =
-                    (TLRPC.TL_messages_sendPaidReaction) request;
+            TLMethod_messages_sendPaidReaction req =
+                    (TLMethod_messages_sendPaidReaction) request;
             FlashBridge.resolveChat(req.peer,
                     new FlashBridge.ChatResolver() {
                 @Override public void onChat(String chatUuid,
-                                             TLRPC.Peer peer) {
+                                             TLGen_Peer peer) {
                     FlashBridge.resolveMessageUuid(chatUuid,
                             req.msg_id, messageUuid -> {
                         if (messageUuid == null) {
@@ -816,27 +816,27 @@ final class FlashThemes {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_deleteParticipantReaction
-                || request instanceof TLRPC.TL_messages_deleteParticipantReactions) {
-            TLRPC.InputPeer peer;
-            TLRPC.InputPeer participant;
+        if (request instanceof TLMethod_messages_deleteParticipantReaction
+                || request instanceof TLMethod_messages_deleteParticipantReactions) {
+            TLGen_InputPeer peer;
+            TLGen_InputPeer participant;
             String messageUuid = null;
-            if (request instanceof TLRPC.TL_messages_deleteParticipantReaction) {
-                TLRPC.TL_messages_deleteParticipantReaction req =
-                        (TLRPC.TL_messages_deleteParticipantReaction) request;
+            if (request instanceof TLMethod_messages_deleteParticipantReaction) {
+                TLMethod_messages_deleteParticipantReaction req =
+                        (TLMethod_messages_deleteParticipantReaction) request;
                 peer = req.peer;
                 participant = req.participant;
                 messageUuid = FlashBridge.uuidForInt(req.msg_id);
             } else {
-                TLRPC.TL_messages_deleteParticipantReactions req =
-                        (TLRPC.TL_messages_deleteParticipantReactions) request;
+                TLMethod_messages_deleteParticipantReactions req =
+                        (TLMethod_messages_deleteParticipantReactions) request;
                 peer = req.peer;
                 participant = req.participant;
             }
             final String msgUuid = messageUuid;
             FlashBridge.resolveChat(peer, new FlashBridge.ChatResolver() {
                 @Override public void onChat(String chatUuid,
-                                             TLRPC.Peer p) {
+                                             TLGen_Peer p) {
                     FlashBridge.peerIds(participant,
                             (authorId, cId, pp) -> {
                         try {
@@ -855,11 +855,11 @@ final class FlashThemes {
                                                 JSONArray rows) {
                                             if (msgUuid != null
                                                     && request instanceof
-                                                    TLRPC.TL_messages_deleteParticipantReaction) {
+                                                    TLMethod_messages_deleteParticipantReaction) {
                                                 FlashBridge.reactionUpdate(
                                                         chatUuid, msgUuid,
                                                         p,
-                                                        ((TLRPC.TL_messages_deleteParticipantReaction)
+                                                        ((TLMethod_messages_deleteParticipantReaction)
                                                                 request)
                                                                 .msg_id,
                                                         cb);
@@ -915,7 +915,7 @@ final class FlashThemes {
                     "flash_toggle_paid_reaction_privacy", body,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code,
                                                       String msg) {
@@ -923,7 +923,7 @@ final class FlashThemes {
                                     || msg.contains(
                                             "flash_toggle_paid"))) {
                                 FlashBridge.ok(cb,
-                                        new TLRPC.TL_boolTrue());
+                                        new TLEnumObject<>(TLGen_Bool.boolTrue));
                             } else {
                                 FlashBridge.err(cb, 403,
                                         "REACTION_INVALID");
@@ -931,7 +931,7 @@ final class FlashThemes {
                         }
                     });
         } catch (Exception e) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
         }
     }
 
@@ -1045,17 +1045,17 @@ final class FlashThemes {
         return theme;
     }
 
-    private static TLRPC.TL_themeSettings themeSettings(boolean dark, int accent,
+    private static TLGen_ThemeSettings_themeSettings themeSettings(boolean dark, int accent,
             int[] messageColors, int[] wallpaperColors, long wallpaperId) {
         return themeSettings(dark ? 3 : 0, accent, messageColors,
                 wallpaperColors, wallpaperId, null);
     }
 
-    private static TLRPC.TL_themeSettings themeSettings(int base, int accent,
+    private static TLGen_ThemeSettings_themeSettings themeSettings(int base, int accent,
             int[] messageColors, int[] wallpaperColors, long wallpaperId,
             String emoticon) {
         boolean dark = base >= 2;
-        TLRPC.TL_themeSettings settings = new TLRPC.TL_themeSettings();
+        TLGen_ThemeSettings_themeSettings settings = new TLGen_ThemeSettings_themeSettings();
         settings.base_theme = base == 1 ? new TLRPC.TL_baseThemeDay()
                 : base == 2 ? new TLRPC.TL_baseThemeNight()
                 : base == 3 ? new TLRPC.TL_baseThemeTinted()
@@ -1080,9 +1080,9 @@ final class FlashThemes {
         return settings;
     }
 
-    private static TLRPC.TL_wallPaperNoFile gradientWallpaper(long id, String slug,
+    private static TLGen_WallPaper_wallPaperNoFile gradientWallpaper(long id, String slug,
             boolean dark, int[] colors, int rotation) {
-        TLRPC.TL_wallPaperNoFile wallpaper = new TLRPC.TL_wallPaperNoFile();
+        TLGen_WallPaper_wallPaperNoFile wallpaper = new TLGen_WallPaper_wallPaperNoFile();
         wallpaper.id = id;
         wallpaper.slug = slug;
         wallpaper.dark = dark;
@@ -1092,9 +1092,9 @@ final class FlashThemes {
         return wallpaper;
     }
 
-    private static TLRPC.TL_wallPaperSettings wallpaperSettings(int[] colors,
+    private static TLGen_WallPaperSettings_wallPaperSettings wallpaperSettings(int[] colors,
             int rotation, String emoticon) {
-        TLRPC.TL_wallPaperSettings settings = new TLRPC.TL_wallPaperSettings();
+        TLGen_WallPaperSettings_wallPaperSettings settings = new TLGen_WallPaperSettings_wallPaperSettings();
         if (colors != null && colors.length > 0) {
             settings.background_color = colors[0];
             settings.flags |= 1;
@@ -1119,17 +1119,17 @@ final class FlashThemes {
         return settings;
     }
 
-    private static ArrayList<TLRPC.WallPaper> wallpaperCatalog() {
-        ArrayList<TLRPC.WallPaper> result = new ArrayList<>();
+    private static ArrayList<TLGen_WallPaper> wallpaperCatalog() {
+        ArrayList<TLGen_WallPaper> result = new ArrayList<>();
         for (Object[] row : CHAT_THEME_CATALOG) {
             String slug = "flash_wp_" + row[0];
-            TLRPC.TL_wallPaperNoFile light = gradientWallpaper(
+            TLGen_WallPaper_wallPaperNoFile light = gradientWallpaper(
                     FlashFiles.stableId(slug), slug, false, (int[]) row[4], 45);
             light.settings.emoticon = (String) row[1];
             light.settings.flags |= 1 << 7;
             result.add(light);
             String darkSlug = slug + "_dark";
-            TLRPC.TL_wallPaperNoFile dark = gradientWallpaper(
+            TLGen_WallPaper_wallPaperNoFile dark = gradientWallpaper(
                     FlashFiles.stableId(darkSlug), darkSlug, true, (int[]) row[7], 45);
             dark.settings.emoticon = (String) row[1];
             dark.settings.flags |= 1 << 7;
@@ -1138,29 +1138,29 @@ final class FlashThemes {
         return result;
     }
 
-    private static TLRPC.WallPaper findWallpaper(TLRPC.InputWallPaper input) {
+    private static TLGen_WallPaper findWallpaper(TLGen_InputWallPaper input) {
         if (input == null) return null;
         String slug = null;
         long id = 0;
-        if (input instanceof TLRPC.TL_inputWallPaperSlug) {
-            slug = ((TLRPC.TL_inputWallPaperSlug) input).slug;
-        } else if (input instanceof TLRPC.TL_inputWallPaperNoFile) {
-            id = ((TLRPC.TL_inputWallPaperNoFile) input).id;
-        } else if (input instanceof TLRPC.TL_inputWallPaper) {
-            id = ((TLRPC.TL_inputWallPaper) input).id;
+        if (input instanceof TLGen_InputWallPaper_inputWallPaperSlug) {
+            slug = ((TLGen_InputWallPaper_inputWallPaperSlug) input).slug;
+        } else if (input instanceof TLGen_InputWallPaper_inputWallPaperNoFile) {
+            id = ((TLGen_InputWallPaper_inputWallPaperNoFile) input).id;
+        } else if (input instanceof TLGen_InputWallPaper_inputWallPaper) {
+            id = ((TLGen_InputWallPaper_inputWallPaper) input).id;
         }
-        for (TLRPC.WallPaper wallpaper : wallpaperCatalog()) {
+        for (TLGen_WallPaper wallpaper : wallpaperCatalog()) {
             if (slug != null && slug.equals(wallpaper.slug)) return wallpaper;
             if (id != 0 && id == wallpaper.id) return wallpaper;
         }
         return null;
     }
 
-    private static String wallpaperSlug(TLRPC.InputWallPaper input) {
-        TLRPC.WallPaper wallpaper = findWallpaper(input);
+    private static String wallpaperSlug(TLGen_InputWallPaper input) {
+        TLGen_WallPaper wallpaper = findWallpaper(input);
         if (wallpaper != null) return wallpaper.slug;
-        if (input instanceof TLRPC.TL_inputWallPaperSlug) {
-            return ((TLRPC.TL_inputWallPaperSlug) input).slug;
+        if (input instanceof TLGen_InputWallPaper_inputWallPaperSlug) {
+            return ((TLGen_InputWallPaper_inputWallPaperSlug) input).slug;
         }
         return null;
     }
@@ -1187,15 +1187,15 @@ final class FlashThemes {
         {15, new int[]{0x374151, 0x9CA3AF}, new int[]{0xD1D5DB, 0xF3F4F6}},
     };
 
-    private static TLRPC.TL_help_peerColors peerColors(boolean profile) {
-        TLRPC.TL_help_peerColors res = new TLRPC.TL_help_peerColors();
+    private static TLGen_help_PeerColors_peerColors peerColors(boolean profile) {
+        TLGen_help_PeerColors_peerColors res = new TLGen_help_PeerColors_peerColors();
         res.hash = profile ? PROFILE_COLORS_HASH : PEER_COLORS_HASH;
         for (Object[] row : PEER_COLOR_CATALOG) {
             int id = (Integer) row[0];
             int[] light = (int[]) row[1];
             int[] dark = (int[]) row[2];
-            TLRPC.TL_help_peerColorOption option =
-                    new TLRPC.TL_help_peerColorOption();
+            TLGen_help_PeerColorOption option =
+                    new TLGen_help_PeerColorOption();
             option.color_id = id;
             option.colors = colorSet(profile, light, false);
             option.dark_colors = colorSet(profile, dark, true);
@@ -1212,15 +1212,15 @@ final class FlashThemes {
         return res;
     }
 
-    private static TLRPC.help_PeerColorSet colorSet(boolean profile,
+    private static TLGen_help_PeerColorSet colorSet(boolean profile,
             int[] colors, boolean dark) {
         if (!profile) {
-            TLRPC.TL_help_peerColorSet set = new TLRPC.TL_help_peerColorSet();
+            TLGen_help_PeerColorSet set = new TLGen_help_PeerColorSet();
             for (int color : colors) set.colors.add(color);
             return set;
         }
-        TLRPC.TL_help_peerColorProfileSet set =
-                new TLRPC.TL_help_peerColorProfileSet();
+        TLGen_help_PeerColorSet_peerColorProfileSet set =
+                new TLGen_help_PeerColorSet_peerColorProfileSet();
         int first = colors[0];
         int second = colors.length > 1 ? colors[1] : colors[0];
         set.palette_colors.add(first);
@@ -1263,10 +1263,10 @@ final class FlashThemes {
 
     // Original TL_userFull.theme is just the emoticon; the client
     // resolves it against the getChatThemes catalog above.
-    static TLRPC.ChatTheme themeForEmoticon(String emoticon) {
+    static TLGen_ChatTheme themeForEmoticon(String emoticon) {
         if (emoticon == null || emoticon.isEmpty()
                 || "null".equals(emoticon)) return null;
-        TLRPC.TL_chatTheme theme = new TLRPC.TL_chatTheme();
+        TLGen_ChatTheme_chatTheme theme = new TLGen_ChatTheme_chatTheme();
         theme.emoticon = emoticon;
         return theme;
     }
@@ -1276,7 +1276,7 @@ final class FlashThemes {
     // Surface them on TL_userFull so a reload / second device shows
     // the applied theme in the original chat screen, not only the
     // local controller cache. Always runs done, even on read failure.
-    static void applyStoredUserTheme(TLRPC.TL_userFull full, String key,
+    static void applyStoredUserTheme(TLGen_UserFull_userFull full, String key,
                                      Runnable done) {
         getSettings(settings -> {
             try {
@@ -1303,7 +1303,7 @@ final class FlashThemes {
     // Group/channel theme+wallpaper live on the chats row (v28
     // columns, written best-effort by setChatTheme/setChatWallPaper;
     // absent pre-v28, optString/optJSONObject keep this a no-op).
-    static void applyStoredChatTheme(TLRPC.ChatFull full, JSONObject chat,
+    static void applyStoredChatTheme(TLGen_ChatFull full, JSONObject chat,
                                      boolean channel) {
         try {
             String emoticon = chat.optString("chat_theme_emoticon", null);
@@ -1330,7 +1330,7 @@ final class FlashThemes {
     // A member's choice is personal (original behaviour); an admin's
     // shared choice lives on the chats row. Personal wins on read so
     // reopening never clears what the user just applied.
-    static void applyStoredPersonalTheme(TLRPC.ChatFull full, String key,
+    static void applyStoredPersonalTheme(TLGen_ChatFull full, String key,
                                          boolean channel, Runnable done) {
         getSettings(settings -> {
             try {
@@ -1453,9 +1453,9 @@ final class FlashThemes {
         0xFFE9E7E2, 0xFFF5F4F2
     };
 
-    static TLRPC.TL_shareThemeBackdropOption shareBackdropOption(int index) {
-        TLRPC.TL_shareThemeBackdropOption option =
-                new TLRPC.TL_shareThemeBackdropOption();
+    static TLGen_ShareThemeBackdropOption shareBackdropOption(int index) {
+        TLGen_ShareThemeBackdropOption option =
+                new TLGen_ShareThemeBackdropOption();
         option.backdrop_id = index + 1;
         option.name = SHARE_BACKDROP_NAMES[index];
         option.center_color = SHARE_BACKDROP_CENTER[index];
@@ -1466,7 +1466,7 @@ final class FlashThemes {
     }
 
     /** The palette entry a catalog gift wears as a collectible. */
-    static TLRPC.TL_shareThemeBackdropOption shareBackdropFor(String seed) {
+    static TLGen_ShareThemeBackdropOption shareBackdropFor(String seed) {
         int index = Math.floorMod(seed == null ? 0 : seed.hashCode(),
                 SHARE_BACKDROP_NAMES.length);
         return shareBackdropOption(index);
@@ -1484,7 +1484,7 @@ final class FlashThemes {
     // choice mirrored in user_settings as the pre-v33 fallback.
 
     private interface ShareThemeCallback {
-        void onTheme(TLRPC.ShareTheme theme);
+        void onTheme(TLGen_ShareTheme theme);
     }
 
     private interface ShareJsonCallback {
@@ -1493,10 +1493,10 @@ final class FlashThemes {
 
     private static void shareThemeBackdrops(int hash, RequestDelegate cb) {
         if (hash == SHARE_BACKDROPS_HASH) {
-            FlashBridge.ok(cb, new TLRPC.TL_shareThemeBackdropsNotModified());
+            FlashBridge.ok(cb, new TLGen_ShareThemeBackdrops_shareThemeBackdropsNotModified());
             return;
         }
-        TLRPC.TL_shareThemeBackdrops res = new TLRPC.TL_shareThemeBackdrops();
+        TLGen_ShareThemeBackdrops_shareThemeBackdrops res = new TLGen_ShareThemeBackdrops_shareThemeBackdrops();
         res.hash = SHARE_BACKDROPS_HASH;
         for (int i = 0; i < SHARE_BACKDROP_NAMES.length; i++) {
             res.backdrops.add(shareBackdropOption(i));
@@ -1505,14 +1505,14 @@ final class FlashThemes {
     }
 
     /** Table + row a share theme belongs to; null when not editable. */
-    private static String[] shareThemeTarget(TLRPC.InputPeer peer,
+    private static String[] shareThemeTarget(TLGen_InputPeer peer,
                                              boolean forWrite) {
         String me = FlashBridge.client().getUserId();
-        if (peer instanceof TLRPC.TL_inputPeerSelf) {
+        if (peer instanceof TLGen_InputPeer_inputPeerSelf) {
             return me == null ? null : new String[]{"profiles", me};
         }
-        if (peer instanceof TLRPC.TL_inputPeerUser) {
-            long userId = ((TLRPC.TL_inputPeerUser) peer).user_id;
+        if (peer instanceof TLGen_InputPeer_inputPeerUser) {
+            long userId = ((TLGen_InputPeer_inputPeerUser) peer).user_id;
             if (me != null && userId == FlashBridge.longId(me)) {
                 return new String[]{"profiles", me};
             }
@@ -1520,16 +1520,16 @@ final class FlashThemes {
             String uuid = FlashBridge.uuidForLong(userId);
             return uuid == null ? null : new String[]{"profiles", uuid};
         }
-        long chatId = peer instanceof TLRPC.TL_inputPeerChat
-                ? ((TLRPC.TL_inputPeerChat) peer).chat_id
-                : peer instanceof TLRPC.TL_inputPeerChannel
-                ? ((TLRPC.TL_inputPeerChannel) peer).channel_id : 0;
+        long chatId = peer instanceof TLGen_InputPeer_inputPeerChat
+                ? ((TLGen_InputPeer_inputPeerChat) peer).chat_id
+                : peer instanceof TLGen_InputPeer_inputPeerChannel
+                ? ((TLGen_InputPeer_inputPeerChannel) peer).channel_id : 0;
         if (chatId == 0) return null;
         String uuid = FlashBridge.uuidForLong(chatId);
         return uuid == null ? null : new String[]{"chats", uuid};
     }
 
-    private static void setShareTheme(TLRPC.TL_messages_setShareTheme req,
+    private static void setShareTheme(TLMethod_messages_setShareTheme req,
                                       RequestDelegate cb) {
         String[] target = shareThemeTarget(req.peer, true);
         if (target == null) {
@@ -1563,7 +1563,7 @@ final class FlashThemes {
                                 @Override
                                 public void onSuccess(JSONArray rows) {
                                     FlashBridge.ok(cb,
-                                            new TLRPC.TL_boolTrue());
+                                            new TLEnumObject<>(TLGen_Bool.boolTrue));
                                 }
 
                                 @Override
@@ -1574,21 +1574,21 @@ final class FlashThemes {
                                     // keeps this account's QR correct;
                                     // others see it once v33/owner.
                                     FlashBridge.ok(cb,
-                                            new TLRPC.TL_boolTrue());
+                                            new TLEnumObject<>(TLGen_Bool.boolTrue));
                                 }
                             });
                 } catch (Exception e) {
-                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 }
             }, cb);
         });
     }
 
-    private static void getShareTheme(TLRPC.InputPeer peer,
+    private static void getShareTheme(TLGen_InputPeer peer,
                                       RequestDelegate cb) {
         String[] target = shareThemeTarget(peer, false);
         if (target == null) {
-            FlashBridge.ok(cb, new TLRPC.TL_shareThemeDefault());
+            FlashBridge.ok(cb, new TLGen_ShareTheme_shareThemeDefault());
             return;
         }
         readShareThemeJson(target[0], target[1],
@@ -1633,17 +1633,17 @@ final class FlashThemes {
     }
 
     /** TL theme -> stored JSON; null JSON = not a valid theme here. */
-    private static void shareThemeToJson(TLRPC.ShareTheme theme,
+    private static void shareThemeToJson(TLGen_ShareTheme theme,
                                          ShareJsonCallback callback) {
         try {
             if (theme == null
-                    || theme instanceof TLRPC.TL_shareThemeDefault) {
+                    || theme instanceof TLGen_ShareTheme_shareThemeDefault) {
                 callback.onJson(new JSONObject().put("type", "default"));
                 return;
             }
-            if (theme instanceof TLRPC.TL_shareThemeEmojiBackdrop) {
-                TLRPC.TL_shareThemeEmojiBackdrop t =
-                        (TLRPC.TL_shareThemeEmojiBackdrop) theme;
+            if (theme instanceof TLGen_ShareTheme_shareThemeEmojiBackdrop) {
+                TLGen_ShareTheme_shareThemeEmojiBackdrop t =
+                        (TLGen_ShareTheme_shareThemeEmojiBackdrop) theme;
                 JSONObject json = new JSONObject().put("type", "emoji");
                 if ((t.flags & 1) != 0) {
                     if (t.backdrop_id < 1
@@ -1678,9 +1678,9 @@ final class FlashThemes {
                 callback.onJson(json);
                 return;
             }
-            if (theme instanceof TLRPC.TL_inputShareThemeGift) {
+            if (theme instanceof TLGen_ShareTheme_inputShareThemeGift) {
                 TL_stars.InputSavedStarGift input =
-                        ((TLRPC.TL_inputShareThemeGift) theme).stargift;
+                        ((TLGen_ShareTheme_inputShareThemeGift) theme).stargift;
                 resolveShareGift(input, (slug, serial) -> {
                     if (slug == null) {
                         callback.onJson(null);
@@ -1790,8 +1790,8 @@ final class FlashThemes {
                                            ShareThemeCallback callback) {
         String type = json == null ? "" : json.optString("type", "");
         if ("emoji".equals(type)) {
-            TLRPC.TL_shareThemeEmojiBackdrop theme =
-                    new TLRPC.TL_shareThemeEmojiBackdrop();
+            TLGen_ShareTheme_shareThemeEmojiBackdrop theme =
+                    new TLGen_ShareTheme_shareThemeEmojiBackdrop();
             int backdropId = json.optInt("backdrop_id", 0);
             if (backdropId >= 1
                     && backdropId <= SHARE_BACKDROP_NAMES.length) {
@@ -1820,14 +1820,14 @@ final class FlashThemes {
             }
             if (!theme.emojis.isEmpty()) theme.flags |= 2;
             callback.onTheme(theme.flags == 0
-                    ? new TLRPC.TL_shareThemeDefault() : theme);
+                    ? new TLGen_ShareTheme_shareThemeDefault() : theme);
             return;
         }
         if ("gift".equals(type)) {
             String slug = json.optString("slug", "");
             int serial = json.optInt("serial", 0);
             if (slug.isEmpty() || serial <= 0) {
-                callback.onTheme(new TLRPC.TL_shareThemeDefault());
+                callback.onTheme(new TLGen_ShareTheme_shareThemeDefault());
                 return;
             }
             FlashBridge.client().select("gift_ownership",
@@ -1843,11 +1843,11 @@ final class FlashThemes {
                                     : row.optJSONObject("gifts_catalog");
                             if (row == null || catalog == null) {
                                 callback.onTheme(
-                                        new TLRPC.TL_shareThemeDefault());
+                                        new TLGen_ShareTheme_shareThemeDefault());
                                 return;
                             }
-                            TLRPC.TL_shareThemeGift theme =
-                                    new TLRPC.TL_shareThemeGift();
+                            TLGen_ShareTheme_shareThemeGift theme =
+                                    new TLGen_ShareTheme_shareThemeGift();
                             theme.stargift = FlashEconomy.toUniqueGift(
                                     row, catalog);
                             callback.onTheme(theme);
@@ -1856,19 +1856,19 @@ final class FlashThemes {
                         @Override
                         public void onError(int code, String msg) {
                             callback.onTheme(
-                                    new TLRPC.TL_shareThemeDefault());
+                                    new TLGen_ShareTheme_shareThemeDefault());
                         }
                     });
             return;
         }
-        callback.onTheme(new TLRPC.TL_shareThemeDefault());
+        callback.onTheme(new TLGen_ShareTheme_shareThemeDefault());
     }
 
     /**
      * Surface the stored QR theme on a full user (the original QR
      * screen reads share_theme from there). Always runs done.
      */
-    static void applyStoredUserShareTheme(TLRPC.TL_userFull full,
+    static void applyStoredUserShareTheme(TLGen_UserFull_userFull full,
                                           String userId, Runnable done) {
         if (userId == null) {
             done.run();
@@ -1890,7 +1890,7 @@ final class FlashThemes {
      * (TL_chatFull has no share_theme on the wire; public chats are
      * TL_channelFull, whose flags2.25 is auto-set in serialize.)
      */
-    static void applyStoredChatShareTheme(TLRPC.ChatFull full,
+    static void applyStoredChatShareTheme(TLGen_ChatFull full,
                                           JSONObject chat, Runnable done) {
         JSONObject json = chat == null ? null
                 : chat.optJSONObject("share_theme");
@@ -1929,39 +1929,39 @@ final class FlashThemes {
         });
     }
 
-    private static String peerKey(TLRPC.InputPeer peer) {
-        if (peer instanceof TLRPC.TL_inputPeerSelf) return "self";
-        if (peer instanceof TLRPC.TL_inputPeerUser) {
-            return "user_" + ((TLRPC.TL_inputPeerUser) peer).user_id;
+    private static String peerKey(TLGen_InputPeer peer) {
+        if (peer instanceof TLGen_InputPeer_inputPeerSelf) return "self";
+        if (peer instanceof TLGen_InputPeer_inputPeerUser) {
+            return "user_" + ((TLGen_InputPeer_inputPeerUser) peer).user_id;
         }
-        if (peer instanceof TLRPC.TL_inputPeerChat) {
-            return "chat_" + ((TLRPC.TL_inputPeerChat) peer).chat_id;
+        if (peer instanceof TLGen_InputPeer_inputPeerChat) {
+            return "chat_" + ((TLGen_InputPeer_inputPeerChat) peer).chat_id;
         }
-        if (peer instanceof TLRPC.TL_inputPeerChannel) {
-            return "channel_" + ((TLRPC.TL_inputPeerChannel) peer).channel_id;
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
+            return "channel_" + ((TLGen_InputPeer_inputPeerChannel) peer).channel_id;
         }
         return "self";
     }
 
-    private static TLRPC.Peer peerOf(TLRPC.InputPeer input) {
-        if (input instanceof TLRPC.TL_inputPeerChat) {
-            TLRPC.TL_peerChat peer = new TLRPC.TL_peerChat();
-            peer.chat_id = ((TLRPC.TL_inputPeerChat) input).chat_id;
+    private static TLGen_Peer peerOf(TLGen_InputPeer input) {
+        if (input instanceof TLGen_InputPeer_inputPeerChat) {
+            TLGen_Peer_peerChat peer = new TLGen_Peer_peerChat();
+            peer.chat_id = ((TLGen_InputPeer_inputPeerChat) input).chat_id;
             return peer;
         }
-        if (input instanceof TLRPC.TL_inputPeerChannel) {
-            TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
-            peer.channel_id = ((TLRPC.TL_inputPeerChannel) input).channel_id;
+        if (input instanceof TLGen_InputPeer_inputPeerChannel) {
+            TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
+            peer.channel_id = ((TLGen_InputPeer_inputPeerChannel) input).channel_id;
             return peer;
         }
-        TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
-        peer.user_id = input instanceof TLRPC.TL_inputPeerUser
-                ? ((TLRPC.TL_inputPeerUser) input).user_id
+        TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
+        peer.user_id = input instanceof TLGen_InputPeer_inputPeerUser
+                ? ((TLGen_InputPeer_inputPeerUser) input).user_id
                 : FlashBridge.longId(FlashBridge.client().getUserId());
         return peer;
     }
 
-    private static void setChatTheme(TLRPC.InputPeer peer, String emoticon,
+    private static void setChatTheme(TLGen_InputPeer peer, String emoticon,
                                      RequestDelegate cb) {
         // Local apply already happened in the original controller;
         // persist for this account and, when the v28 column exists, on
@@ -1980,7 +1980,7 @@ final class FlashThemes {
             } catch (Exception ignored) {}
         }, () -> {
             FlashBridge.resolveChat(peer, new FlashBridge.ChatResolver() {
-                @Override public void onChat(String chatUuid, TLRPC.Peer resolved) {
+                @Override public void onChat(String chatUuid, TLGen_Peer resolved) {
                     try {
                         JSONObject patch = new JSONObject().put("chat_theme_emoticon",
                                 emoticon == null || emoticon.isEmpty()
@@ -1988,7 +1988,7 @@ final class FlashThemes {
                                         ? JSONObject.NULL : emoticon);
                         if (emoticon != null
                                 && emoticon.startsWith("gift:")) {
-                            FlashBridge.ok(cb, new TLRPC.TL_updates());
+                            FlashBridge.ok(cb, new TLGen_Updates_updates());
                             return;
                         }
                         // Shared theme: admin change_info checked by
@@ -2000,39 +2000,39 @@ final class FlashThemes {
                                         .put("p_patch", patch),
                                 new FlashSupabaseClient.Callback<JSONArray>() {
                                     @Override public void onSuccess(JSONArray rows) {
-                                        FlashBridge.ok(cb, new TLRPC.TL_updates());
+                                        FlashBridge.ok(cb, new TLGen_Updates_updates());
                                         FlashBridge.loadDialogs(null);
                                     }
                                     @Override public void onError(int code, String msg) {
-                                        FlashBridge.ok(cb, new TLRPC.TL_updates());
+                                        FlashBridge.ok(cb, new TLGen_Updates_updates());
                                     }
                                 });
                     } catch (Exception e) {
-                        FlashBridge.ok(cb, new TLRPC.TL_updates());
+                        FlashBridge.ok(cb, new TLGen_Updates_updates());
                     }
                 }
                 @Override public void onError() {
-                    FlashBridge.ok(cb, new TLRPC.TL_updates());
+                    FlashBridge.ok(cb, new TLGen_Updates_updates());
                 }
             });
         }, cb);
     }
 
 
-    private static TLRPC.WallPaper wallpaperFromInput(
-            TLRPC.InputWallPaper input, TLRPC.WallPaperSettings settings) {
+    private static TLGen_WallPaper wallpaperFromInput(
+            TLGen_InputWallPaper input, TLGen_WallPaperSettings settings) {
         long id = 0;
         String slug = "";
-        if (input instanceof TLRPC.TL_inputWallPaper) {
-            id = ((TLRPC.TL_inputWallPaper) input).id;
-        } else if (input instanceof TLRPC.TL_inputWallPaperNoFile) {
-            id = ((TLRPC.TL_inputWallPaperNoFile) input).id;
-        } else if (input instanceof TLRPC.TL_inputWallPaperSlug) {
-            slug = ((TLRPC.TL_inputWallPaperSlug) input).slug;
+        if (input instanceof TLGen_InputWallPaper_inputWallPaper) {
+            id = ((TLGen_InputWallPaper_inputWallPaper) input).id;
+        } else if (input instanceof TLGen_InputWallPaper_inputWallPaperNoFile) {
+            id = ((TLGen_InputWallPaper_inputWallPaperNoFile) input).id;
+        } else if (input instanceof TLGen_InputWallPaper_inputWallPaperSlug) {
+            slug = ((TLGen_InputWallPaper_inputWallPaperSlug) input).slug;
             id = FlashFiles.stableId("flash-wallpaper/" + slug);
         }
         if (id == 0) return null;
-        TLRPC.TL_wallPaperNoFile wallpaper = new TLRPC.TL_wallPaperNoFile();
+        TLGen_WallPaper_wallPaperNoFile wallpaper = new TLGen_WallPaper_wallPaperNoFile();
         wallpaper.id = id;
         wallpaper.access_hash = id;
         wallpaper.slug = slug;
@@ -2042,13 +2042,13 @@ final class FlashThemes {
         return wallpaper;
     }
 
-    private static void setChatWallPaper(TLRPC.TL_messages_setChatWallPaper req,
+    private static void setChatWallPaper(TLMethod_messages_setChatWallPaper req,
                                          RequestDelegate cb) {
-        final TLRPC.WallPaper[] resolved = new TLRPC.WallPaper[1];
+        final TLGen_WallPaper[] resolved = new TLGen_WallPaper[1];
         final JSONObject[] jsonHolder = new JSONObject[1];
         mutateSettings(settings -> {
             try {
-                TLRPC.WallPaper wallpaper = req.revert ? null
+                TLGen_WallPaper wallpaper = req.revert ? null
                         : resolveWallpaper(req.wallpaper, settings, req.settings);
                 resolved[0] = wallpaper;
                 JSONObject json = wallpaper == null ? null
@@ -2061,9 +2061,9 @@ final class FlashThemes {
                 settings.put("chat_wallpapers", wallpapers);
             } catch (Exception ignored) {}
         }, () -> {
-            final TLRPC.WallPaper wallpaperFinal = resolved[0];
+            final TLGen_WallPaper wallpaperFinal = resolved[0];
             final JSONObject json = jsonHolder[0];
-            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
             TL_update.TL_updatePeerWallpaper update =
                     new TL_update.TL_updatePeerWallpaper();
             update.peer = peerOf(req.peer);
@@ -2074,7 +2074,7 @@ final class FlashThemes {
             }
             updates.updates.add(update);
             FlashBridge.resolveChat(req.peer, new FlashBridge.ChatResolver() {
-                @Override public void onChat(String chatUuid, TLRPC.Peer resolved) {
+                @Override public void onChat(String chatUuid, TLGen_Peer resolved) {
                     try {
                         JSONObject patch = new JSONObject().put("wallpaper",
                                 json == null ? JSONObject.NULL : json);
@@ -2108,7 +2108,7 @@ final class FlashThemes {
         ArrayList<String> ids = new ArrayList<>();
         if (chatId != null) ids.add(chatId);
         FlashBridge.loadChats(ids, chats -> {
-            TLRPC.TL_updates res = new TLRPC.TL_updates();
+            TLGen_Updates_updates res = new TLGen_Updates_updates();
             res.chats.addAll(chats);
             FlashBridge.ok(cb, res);
             FlashBridge.loadDialogs(null);
@@ -2285,7 +2285,7 @@ final class FlashThemes {
                             return;
                         }
                         try {
-                            TLRPC.TL_shareThemeBackdropOption backdrop =
+                            TLGen_ShareThemeBackdropOption backdrop =
                                     shareBackdropFor(
                                             catalog.optString("slug", ""));
                             long documentId = giftDocumentId(catalog);
@@ -2536,11 +2536,11 @@ final class FlashThemes {
     // ---------- custom app themes / wallpapers ----------
 
     private static String themeSlug(TLRPC.InputTheme input) {
-        if (input instanceof TLRPC.TL_inputThemeSlug) {
-            return ((TLRPC.TL_inputThemeSlug) input).slug;
+        if (input instanceof TLGen_InputTheme_inputThemeSlug) {
+            return ((TLGen_InputTheme_inputThemeSlug) input).slug;
         }
-        if (input instanceof TLRPC.TL_inputTheme) {
-            long id = ((TLRPC.TL_inputTheme) input).id;
+        if (input instanceof TLGen_InputTheme_inputTheme) {
+            long id = ((TLGen_InputTheme_inputTheme) input).id;
             for (TLRPC.TL_theme theme : chatThemes(false)) {
                 if (theme.id == id) return theme.slug;
             }
@@ -2573,7 +2573,7 @@ final class FlashThemes {
     }
 
     private static void saveCustomTheme(String slug, String title,
-            TLRPC.InputDocument document, TLRPC.TL_inputThemeSettings settings,
+            TLGen_InputDocument document, TLGen_InputThemeSettings settings,
             RequestDelegate cb) {
         String safeSlug = slug == null || slug.isEmpty()
                 ? "flash_custom_" + System.currentTimeMillis() / 1000 : slug;
@@ -2608,7 +2608,7 @@ final class FlashThemes {
     }
 
     private static JSONObject inputSettingsToJson(
-            TLRPC.TL_inputThemeSettings settings) throws Exception {
+            TLGen_InputThemeSettings settings) throws Exception {
         JSONObject json = new JSONObject();
         json.put("dark", settings.base_theme instanceof TLRPC.TL_baseThemeTinted
                 || settings.base_theme instanceof TLRPC.TL_baseThemeNight);
@@ -2619,7 +2619,7 @@ final class FlashThemes {
             for (Integer color : settings.message_colors) colors.put(color);
         }
         json.put("message_colors", colors);
-        TLRPC.WallPaper wallpaper = findWallpaper(settings.wallpaper);
+        TLGen_WallPaper wallpaper = findWallpaper(settings.wallpaper);
         if (wallpaper != null) {
             json.put("wallpaper", wallpaperToJson(wallpaper,
                     settings.wallpaper_settings));
@@ -2649,7 +2649,7 @@ final class FlashThemes {
                 messageColors[i] = colors.optInt(i);
             }
             int accent = settings.optInt("accent", 0x2AABEE);
-            TLRPC.TL_themeSettings value = themeSettings(dark, accent,
+            TLGen_ThemeSettings_themeSettings value = themeSettings(dark, accent,
                     messageColors.length == 0
                             ? new int[]{accent} : messageColors,
                     new int[]{dark ? 0x0E1621 : 0xDBDDBB,
@@ -2693,15 +2693,15 @@ final class FlashThemes {
         }, () -> FlashBridge.err(cb, 500, "FLASH_ERROR"));
     }
 
-    private static JSONObject wallpaperToJson(TLRPC.WallPaper wallpaper,
-            TLRPC.WallPaperSettings override) {
+    private static JSONObject wallpaperToJson(TLGen_WallPaper wallpaper,
+            TLGen_WallPaperSettings override) {
         JSONObject json = new JSONObject();
         try {
             json.put("id", wallpaper.id);
             json.put("slug", wallpaper.slug == null ? "" : wallpaper.slug);
             json.put("dark", wallpaper.dark);
             json.put("pattern", wallpaper.pattern);
-            TLRPC.WallPaperSettings settings = override != null
+            TLGen_WallPaperSettings settings = override != null
                     ? override : wallpaper.settings;
             if (settings != null) {
                 json.put("background_color", settings.background_color);
@@ -2728,15 +2728,15 @@ final class FlashThemes {
         return json;
     }
 
-    static TLRPC.WallPaper wallpaperFromJson(JSONObject json) {
+    static TLGen_WallPaper wallpaperFromJson(JSONObject json) {
         JSONObject media = json.optJSONObject("media");
-        TLRPC.WallPaper wallpaper;
+        TLGen_WallPaper wallpaper;
         if (media != null) {
-            TLRPC.TL_wallPaper file = new TLRPC.TL_wallPaper();
+            TLGen_WallPaper_wallPaper file = new TLGen_WallPaper_wallPaper();
             file.document = FlashFiles.document(media);
             wallpaper = file;
         } else {
-            wallpaper = new TLRPC.TL_wallPaperNoFile();
+            wallpaper = new TLGen_WallPaper_wallPaperNoFile();
         }
         wallpaper.id = json.optLong("id", FlashFiles.stableId(
                 "flash-wallpaper/" + json.optString("slug")));
@@ -2790,14 +2790,14 @@ final class FlashThemes {
         return null;
     }
 
-    private static TLRPC.WallPaper findSavedWallpaper(JSONObject settings,
-            TLRPC.InputWallPaper input) {
-        String slug = input instanceof TLRPC.TL_inputWallPaperSlug
-                ? ((TLRPC.TL_inputWallPaperSlug) input).slug : null;
-        long id = input instanceof TLRPC.TL_inputWallPaper
-                ? ((TLRPC.TL_inputWallPaper) input).id
-                : input instanceof TLRPC.TL_inputWallPaperNoFile
-                ? ((TLRPC.TL_inputWallPaperNoFile) input).id : 0;
+    private static TLGen_WallPaper findSavedWallpaper(JSONObject settings,
+            TLGen_InputWallPaper input) {
+        String slug = input instanceof TLGen_InputWallPaper_inputWallPaperSlug
+                ? ((TLGen_InputWallPaper_inputWallPaperSlug) input).slug : null;
+        long id = input instanceof TLGen_InputWallPaper_inputWallPaper
+                ? ((TLGen_InputWallPaper_inputWallPaper) input).id
+                : input instanceof TLGen_InputWallPaper_inputWallPaperNoFile
+                ? ((TLGen_InputWallPaper_inputWallPaperNoFile) input).id : 0;
         JSONObject row = findSavedWallpaperRow(settings, slug, id);
         return row == null ? null : wallpaperFromJson(row);
     }
@@ -2805,16 +2805,16 @@ final class FlashThemes {
     // Catalog first, then the user's saved uploads (with their
     // document), and only then a settings-only rebuild for an input
     // we truly have no file for.
-    private static TLRPC.WallPaper resolveWallpaper(
-            TLRPC.InputWallPaper input, JSONObject settings) {
+    private static TLGen_WallPaper resolveWallpaper(
+            TLGen_InputWallPaper input, JSONObject settings) {
         return resolveWallpaper(input, settings, null);
     }
 
-    private static TLRPC.WallPaper resolveWallpaper(
-            TLRPC.InputWallPaper input, JSONObject settings,
-            TLRPC.WallPaperSettings fallbackSettings) {
+    private static TLGen_WallPaper resolveWallpaper(
+            TLGen_InputWallPaper input, JSONObject settings,
+            TLGen_WallPaperSettings fallbackSettings) {
         if (input == null) return null;
-        TLRPC.WallPaper wallpaper = findWallpaper(input);
+        TLGen_WallPaper wallpaper = findWallpaper(input);
         if (wallpaper != null) return wallpaper;
         wallpaper = findSavedWallpaper(settings, input);
         if (wallpaper != null) return wallpaper;
@@ -2863,7 +2863,7 @@ final class FlashThemes {
             JSONObject media = FlashFiles.mediaJson("media", path, mime,
                     size[0], size[1], 0, bytes.length,
                     name == null ? "wallpaper.jpg" : name, "wallpaper");
-            TLRPC.TL_wallPaper wallpaper = new TLRPC.TL_wallPaper();
+            TLGen_WallPaper_wallPaper wallpaper = new TLGen_WallPaper_wallPaper();
             wallpaper.document = FlashFiles.document(media);
             wallpaper.id = wallpaper.document.id;
             wallpaper.access_hash = wallpaper.id;
@@ -3083,7 +3083,7 @@ final class FlashThemes {
                         }
                         if (ids.length() == 0) {
                             FlashBridge.ok(cb,
-                                    new TLRPC.TL_messages_emojiGroups());
+                                    new TLGen_messages_EmojiGroups());
                             return;
                         }
                         selectItems("pack_id=in.(" + ids + ")"
@@ -3097,8 +3097,8 @@ final class FlashThemes {
                                 });
                     }
                     @Override public void onError(int code, String msg) {
-                        TLRPC.TL_messages_emojiGroups res =
-                                new TLRPC.TL_messages_emojiGroups();
+                        TLGen_messages_EmojiGroups res =
+                                new TLGen_messages_EmojiGroups();
                         FlashBridge.ok(cb, res);
                     }
                 });
@@ -3138,15 +3138,15 @@ final class FlashThemes {
                                 }
                             }
                         }
-                        TLRPC.TL_messages_emojiGroups res =
-                                new TLRPC.TL_messages_emojiGroups();
+                        TLGen_messages_EmojiGroups res =
+                                new TLGen_messages_EmojiGroups();
                         res.hash = (int) idsHash(packIds(packs));
                         for (int i = 0; i < packs.length(); i++) {
                             JSONObject pack =
                                     packs.optJSONObject(i);
                             if (pack == null) continue;
-                            TLRPC.TL_emojiGroup group =
-                                    new TLRPC.TL_emojiGroup();
+                            TLGen_EmojiGroup group =
+                                    new TLGen_EmojiGroup();
                             group.title =
                                     pack.optString("title", "");
                             Long icon = icons.get(
@@ -3319,16 +3319,16 @@ final class FlashThemes {
 
     private interface PackUuidCallback { void onPack(String packId); }
 
-    private static void resolvePackUuid(TLRPC.InputStickerSet input,
+    private static void resolvePackUuid(TLGen_InputStickerSet input,
                                         PackUuidCallback callback) {
-        if (input instanceof TLRPC.TL_inputStickerSetID) {
+        if (input instanceof TLGen_InputStickerSet_inputStickerSetID) {
             String id = FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputStickerSetID) input).id);
+                    ((TLGen_InputStickerSet_inputStickerSetID) input).id);
             if (id != null) { callback.onPack(id); return; }
         }
         String shortName = input instanceof
-                TLRPC.TL_inputStickerSetShortName
-                ? ((TLRPC.TL_inputStickerSetShortName) input).short_name
+                TLGen_InputStickerSet_inputStickerSetShortName
+                ? ((TLGen_InputStickerSet_inputStickerSetShortName) input).short_name
                 : null;
         FlashBridge.client().select("sticker_packs",
                 "select=id,short_name,slug",
@@ -3345,7 +3345,7 @@ final class FlashThemes {
                                 return;
                             }
                             if (input instanceof
-                                    TLRPC.TL_inputStickerSetID
+                                    TLGen_InputStickerSet_inputStickerSetID
                                     && FlashBridge.longId(
                                             row.optString("id"))
                                             == ((TLRPC
@@ -3362,7 +3362,7 @@ final class FlashThemes {
                 });
     }
 
-    private static void setPackState(TLRPC.InputStickerSet input,
+    private static void setPackState(TLGen_InputStickerSet input,
                                      String state, int sortOrder,
                                      Runnable done,
                                      RequestDelegate cb) {
@@ -3432,10 +3432,10 @@ final class FlashThemes {
     }
 
     private static void togglePacks(
-            ArrayList<TLRPC.InputStickerSet> inputs, String state,
+            ArrayList<TLGen_InputStickerSet> inputs, String state,
             int index, RequestDelegate cb) {
         if (inputs == null || index >= inputs.size()) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return;
         }
         setPackState(inputs.get(index), state, -1,
@@ -3445,11 +3445,11 @@ final class FlashThemes {
     private static void reorderPacks(ArrayList<Long> order, int index,
                                      RequestDelegate cb) {
         if (order == null || index >= order.size()) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return;
         }
-        TLRPC.TL_inputStickerSetID input =
-                new TLRPC.TL_inputStickerSetID();
+        TLGen_InputStickerSet_inputStickerSetID input =
+                new TLGen_InputStickerSet_inputStickerSetID();
         input.id = order.get(index);
         // Reorder keeps installed state, only sort_order changes.
         setPackState(input, "installed", index,
@@ -3463,13 +3463,13 @@ final class FlashThemes {
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
                         packStates(states -> {
-                            TLRPC.TL_messages_myStickers res =
-                                    new TLRPC.TL_messages_myStickers();
+                            TLGen_messages_MyStickers res =
+                                    new TLGen_messages_MyStickers();
                             for (int i = 0; i < rows.length(); i++) {
                                 JSONObject row = rows.optJSONObject(i);
                                 if (row == null) continue;
-                                TLRPC.TL_stickerSetFullCovered covered =
-                                        new TLRPC.TL_stickerSetFullCovered();
+                                TLGen_StickerSetCovered_stickerSetFullCovered covered =
+                                        new TLGen_StickerSetCovered_stickerSetFullCovered();
                                 covered.set = toStickerSet(row,
                                         stateOf(row, states));
                                 res.sets.add(covered);
@@ -3479,8 +3479,8 @@ final class FlashThemes {
                         });
                     }
                     @Override public void onError(int code, String msg) {
-                        TLRPC.TL_messages_myStickers res =
-                                new TLRPC.TL_messages_myStickers();
+                        TLGen_messages_MyStickers res =
+                                new TLGen_messages_MyStickers();
                         res.count = 0;
                         FlashBridge.ok(cb, res);
                     }
@@ -3527,8 +3527,8 @@ final class FlashThemes {
                                 ids.append(row.optString("id"));
                             }
                             if (ids.length() == 0) {
-                                TLRPC.TL_messages_allStickers res =
-                                        new TLRPC.TL_messages_allStickers();
+                                TLGen_messages_AllStickers_allStickers res =
+                                        new TLGen_messages_AllStickers_allStickers();
                                 res.hash = "0";
                                 res.hash2 = 0;
                                 FlashBridge.ok(cb, res);
@@ -3547,8 +3547,8 @@ final class FlashThemes {
                                     counts.put(packId, counts.getOrDefault(
                                             packId, 0) + 1);
                                 }
-                                TLRPC.TL_messages_allStickers res =
-                                        new TLRPC.TL_messages_allStickers();
+                                TLGen_messages_AllStickers_allStickers res =
+                                        new TLGen_messages_AllStickers_allStickers();
                                 ArrayList<Long> hashIds = new ArrayList<>();
                                 for (JSONObject row : installed) {
                                     TLRPC.TL_stickerSet set =
@@ -3567,8 +3567,8 @@ final class FlashThemes {
                         });
                     }
                     @Override public void onError(int code, String msg) {
-                        TLRPC.TL_messages_allStickers res =
-                                new TLRPC.TL_messages_allStickers();
+                        TLGen_messages_AllStickers_allStickers res =
+                                new TLGen_messages_AllStickers_allStickers();
                         res.hash = "0";
                         res.hash2 = 0;
                         FlashBridge.ok(cb, res);
@@ -3576,7 +3576,7 @@ final class FlashThemes {
                 });
     }
 
-    private static void getStickerSet(TLRPC.InputStickerSet input,
+    private static void getStickerSet(TLGen_InputStickerSet input,
                                       RequestDelegate cb) {
         String query;
         // profile-emoji: the original emoji-status / reply-icon /
@@ -3584,31 +3584,31 @@ final class FlashThemes {
         // Answering an empty set here is what left the status grid
         // blank under a lone blue star. Map each to our own pack.
         String specialSlug = null;
-        if (input instanceof TLRPC.TL_inputStickerSetEmojiDefaultStatuses
-                || input instanceof TLRPC.TL_inputStickerSetEmojiChannelDefaultStatuses) {
+        if (input instanceof TLGen_InputStickerSet_inputStickerSetEmojiDefaultStatuses
+                || input instanceof TLGen_InputStickerSet_inputStickerSetEmojiChannelDefaultStatuses) {
             // Special gift-like reactions are the default status /
             // profile set (v61 pack); every pack still lists in
             // the full emoji picker via allStickers.
             specialSlug = "flash_special_reactions";
-        } else if (input instanceof TLRPC.TL_inputStickerSetAnimatedEmoji
-                || input instanceof TLRPC.TL_inputStickerSetEmojiGenericAnimations
-                || input instanceof TLRPC.TL_inputStickerSetEmojiDefaultTopicIcons
-                || input instanceof TLRPC.TL_inputStickerSetDice) {
+        } else if (input instanceof TLGen_InputStickerSet_inputStickerSetAnimatedEmoji
+                || input instanceof TLGen_InputStickerSet_inputStickerSetEmojiGenericAnimations
+                || input instanceof TLGen_InputStickerSet_inputStickerSetEmojiDefaultTopicIcons
+                || input instanceof TLGen_InputStickerSet_inputStickerSetDice) {
             specialSlug = "flash_emoji";
-        } else if (input instanceof TLRPC.TL_inputStickerSetPremiumGifts
-                || input instanceof TLRPC.TL_inputStickerSetTonGifts) {
+        } else if (input instanceof TLGen_InputStickerSet_inputStickerSetPremiumGifts
+                || input instanceof TLGen_InputStickerSet_inputStickerSetTonGifts) {
             specialSlug = "flash_emoji_premium";
         }
         if (specialSlug != null) {
             query = "slug=eq." + specialSlug + "&select=*";
-        } else if (input instanceof TLRPC.TL_inputStickerSetShortName) {
-            String name = encode(((TLRPC.TL_inputStickerSetShortName)
+        } else if (input instanceof TLGen_InputStickerSet_inputStickerSetShortName) {
+            String name = encode(((TLGen_InputStickerSet_inputStickerSetShortName)
                     input).short_name);
             query = "or=(short_name.eq." + name + ",slug.eq." + name
                     + ")&select=*";
-        } else if (input instanceof TLRPC.TL_inputStickerSetID) {
+        } else if (input instanceof TLGen_InputStickerSet_inputStickerSetID) {
             String id = FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputStickerSetID) input).id);
+                    ((TLGen_InputStickerSet_inputStickerSetID) input).id);
             if (id == null) {
                 FlashBridge.err(cb, 400, "STICKERSET_INVALID");
                 return;
@@ -3659,16 +3659,16 @@ final class FlashThemes {
                                         itemDocument(item, customEmoji, pack);
                                 if (document == null) continue;
                                 res.documents.add(document);
-                                TLRPC.TL_stickerPack stickerPack = null;
+                                TLGen_StickerPack stickerPack = null;
                                 String emoticon = item.optString("emoji", "");
-                                for (TLRPC.TL_stickerPack existing : res.packs) {
+                                for (TLGen_StickerPack existing : res.packs) {
                                     if (existing.emoticon.equals(emoticon)) {
                                         stickerPack = existing;
                                         break;
                                     }
                                 }
                                 if (stickerPack == null) {
-                                    stickerPack = new TLRPC.TL_stickerPack();
+                                    stickerPack = new TLGen_StickerPack();
                                     stickerPack.emoticon = emoticon;
                                     res.packs.add(stickerPack);
                                 }
@@ -3693,8 +3693,8 @@ final class FlashThemes {
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
                       packStates(states -> {
-                        TLRPC.TL_messages_featuredStickers res =
-                                new TLRPC.TL_messages_featuredStickers();
+                        TLGen_messages_FeaturedStickers_featuredStickers res =
+                                new TLGen_messages_FeaturedStickers_featuredStickers();
                         res.hash = idsHash(packIds(rows));
                         res.count = rows.length();
                         for (int i = 0; i < rows.length(); i++) {
@@ -3722,13 +3722,13 @@ final class FlashThemes {
                         selectItems("pack_id=in.(" + ids + ")"
                                         + "&select=*&order=sort_order.asc",
                                 items -> {
-                            java.util.HashMap<String, TLRPC.TL_stickerSetFullCovered>
+                            java.util.HashMap<String, TLGen_StickerSetCovered_stickerSetFullCovered>
                                     covered = new java.util.HashMap<>();
                             for (int i = 0; i < rows.length(); i++) {
                                 JSONObject row = rows.optJSONObject(i);
                                 if (row == null) continue;
-                                TLRPC.TL_stickerSetFullCovered set =
-                                        new TLRPC.TL_stickerSetFullCovered();
+                                TLGen_StickerSetCovered_stickerSetFullCovered set =
+                                        new TLGen_StickerSetCovered_stickerSetFullCovered();
                                 set.set = toStickerSet(row,
                                         stateOf(row, states));
                                 covered.put(row.optString("id"), set);
@@ -3737,7 +3737,7 @@ final class FlashThemes {
                             for (int i = 0; i < items.length(); i++) {
                                 JSONObject item = items.optJSONObject(i);
                                 if (item == null) continue;
-                                TLRPC.TL_stickerSetFullCovered set = covered.get(
+                                TLGen_StickerSetCovered_stickerSetFullCovered set = covered.get(
                                         item.optString("pack_id"));
                                 if (set == null) continue;
                                 TLRPC.TL_document document = itemDocument(item,
@@ -3747,31 +3747,31 @@ final class FlashThemes {
                                 if (set.cover == null) set.cover = document;
                                 set.covers.add(document);
                                 String emoticon = item.optString("emoji", "");
-                                TLRPC.TL_stickerPack pack = null;
-                                for (TLRPC.TL_stickerPack existing : set.packs) {
+                                TLGen_StickerPack pack = null;
+                                for (TLGen_StickerPack existing : set.packs) {
                                     if (existing.emoticon.equals(emoticon)) {
                                         pack = existing;
                                         break;
                                     }
                                 }
                                 if (pack == null) {
-                                    pack = new TLRPC.TL_stickerPack();
+                                    pack = new TLGen_StickerPack();
                                     pack.emoticon = emoticon;
                                     set.packs.add(pack);
                                 }
                                 pack.documents.add(document.id);
                             }
-                            for (TLRPC.StickerSetCovered coveredSet : res.sets) {
-                                if (coveredSet instanceof TLRPC.TL_stickerSetFullCovered
+                            for (TLGen_StickerSetCovered coveredSet : res.sets) {
+                                if (coveredSet instanceof TLGen_StickerSetCovered_stickerSetFullCovered
                                         && coveredSet.set != null) {
                                     coveredSet.set.count =
-                                            ((TLRPC.TL_stickerSetFullCovered) coveredSet)
+                                            ((TLGen_StickerSetCovered_stickerSetFullCovered) coveredSet)
                                                     .documents.size();
                                 }
                             }
                             res.sets.removeIf(coveredSet ->
-                                    coveredSet instanceof TLRPC.TL_stickerSetFullCovered
-                                            && ((TLRPC.TL_stickerSetFullCovered) coveredSet)
+                                    coveredSet instanceof TLGen_StickerSetCovered_stickerSetFullCovered
+                                            && ((TLGen_StickerSetCovered_stickerSetFullCovered) coveredSet)
                                                     .documents.isEmpty());
                             res.count = res.sets.size();
                             FlashBridge.ok(cb, res);
@@ -3780,7 +3780,7 @@ final class FlashThemes {
                     }
                     @Override public void onError(int code, String msg) {
                         FlashBridge.ok(cb,
-                                new TLRPC.TL_messages_featuredStickers());
+                                new TLGen_messages_FeaturedStickers_featuredStickers());
                     }
                 });
     }
@@ -3986,13 +3986,13 @@ final class FlashThemes {
     };
 
     private static void emojiKeywords(TLObject request, RequestDelegate cb) {
-        if (request instanceof TLRPC.TL_messages_getEmojiKeywordsLanguages) {
-            org.telegram.tgnet.Vector<TLRPC.TL_emojiLanguage> res =
+        if (request instanceof TLMethod_messages_getEmojiKeywordsLanguages) {
+            org.telegram.tgnet.Vector<TLGen_EmojiLanguage> res =
                     new org.telegram.tgnet.Vector<>(
-                            TLRPC.TL_emojiLanguage::TLdeserialize);
+                            TLGen_EmojiLanguage::TLdeserialize);
             for (String lang : new String[]{"en", "ar"}) {
-                TLRPC.TL_emojiLanguage language =
-                        new TLRPC.TL_emojiLanguage();
+                TLGen_EmojiLanguage language =
+                        new TLGen_EmojiLanguage();
                 language.lang_code = lang;
                 res.objects.add(language);
             }
@@ -4001,22 +4001,22 @@ final class FlashThemes {
         }
         String lang = "en";
         int fromVersion = 0;
-        if (request instanceof TLRPC.TL_messages_getEmojiKeywords) {
-            lang = ((TLRPC.TL_messages_getEmojiKeywords) request).lang_code;
-        } else if (request instanceof TLRPC.TL_messages_getEmojiKeywordsDifference) {
-            TLRPC.TL_messages_getEmojiKeywordsDifference req =
-                    (TLRPC.TL_messages_getEmojiKeywordsDifference) request;
+        if (request instanceof TLMethod_messages_getEmojiKeywords) {
+            lang = ((TLMethod_messages_getEmojiKeywords) request).lang_code;
+        } else if (request instanceof TLMethod_messages_getEmojiKeywordsDifference) {
+            TLMethod_messages_getEmojiKeywordsDifference req =
+                    (TLMethod_messages_getEmojiKeywordsDifference) request;
             lang = req.lang_code;
             fromVersion = req.from_version;
         }
-        TLRPC.TL_emojiKeywordsDifference res =
-                new TLRPC.TL_emojiKeywordsDifference();
+        TLGen_EmojiKeywordsDifference res =
+                new TLGen_EmojiKeywordsDifference();
         res.lang_code = lang == null ? "en" : lang;
         res.from_version = fromVersion;
         res.version = 2026122101;
         if (fromVersion < res.version) {
             for (String[] row : EMOJI_KEYWORDS) {
-                TLRPC.TL_emojiKeyword keyword = new TLRPC.TL_emojiKeyword();
+                TLGen_EmojiKeyword_emojiKeyword keyword = new TLGen_EmojiKeyword_emojiKeyword();
                 keyword.keyword = row[0];
                 for (int i = 1; i < row.length; i++) {
                     keyword.emoticons.add(row[i]);
@@ -4067,10 +4067,10 @@ final class FlashThemes {
                 });
     }
 
-    private static TLRPC.TL_stickerSetFullCovered coveredSet(
+    private static TLGen_StickerSetCovered_stickerSetFullCovered coveredSet(
             JSONObject pack, JSONArray items) {
-        TLRPC.TL_stickerSetFullCovered set =
-                new TLRPC.TL_stickerSetFullCovered();
+        TLGen_StickerSetCovered_stickerSetFullCovered set =
+                new TLGen_StickerSetCovered_stickerSetFullCovered();
         set.set = toStickerSet(pack);
         boolean customEmoji = "custom_emoji".equals(pack.optString("kind", ""));
         for (int i = 0; i < items.length(); i++) {
@@ -4086,15 +4086,15 @@ final class FlashThemes {
             if (set.cover == null) set.cover = document;
             set.covers.add(document);
             String emoticon = item.optString("emoji", "");
-            TLRPC.TL_stickerPack stickerPack = null;
-            for (TLRPC.TL_stickerPack existing : set.packs) {
+            TLGen_StickerPack stickerPack = null;
+            for (TLGen_StickerPack existing : set.packs) {
                 if (existing.emoticon.equals(emoticon)) {
                     stickerPack = existing;
                     break;
                 }
             }
             if (stickerPack == null) {
-                stickerPack = new TLRPC.TL_stickerPack();
+                stickerPack = new TLGen_StickerPack();
                 stickerPack.emoticon = emoticon;
                 set.packs.add(stickerPack);
             }
@@ -4107,8 +4107,8 @@ final class FlashThemes {
     private static void searchStickerSets(String q, boolean emojiOnly,
                                           RequestDelegate cb) {
         packsWithItems(emojiOnly, (packs, items) -> packStates(states -> {
-            TLRPC.TL_messages_foundStickerSets res =
-                    new TLRPC.TL_messages_foundStickerSets();
+            TLGen_messages_FoundStickerSets res =
+                    new TLGen_messages_FoundStickerSets();
             String needle = q == null ? "" : q.trim().toLowerCase();
             for (int i = 0; i < packs.length(); i++) {
                 JSONObject pack = packs.optJSONObject(i);
@@ -4118,7 +4118,7 @@ final class FlashThemes {
                         + pack.optString("short_name", "") + " "
                         + pack.optString("description", "")).toLowerCase();
                 if (!needle.isEmpty() && !haystack.contains(needle)) continue;
-                TLRPC.TL_stickerSetFullCovered set = coveredSet(pack, items);
+                TLGen_StickerSetCovered_stickerSetFullCovered set = coveredSet(pack, items);
                 set.set = toStickerSet(pack, stateOf(pack, states));
                 set.set.count = set.documents.size();
                 if (!set.documents.isEmpty()) res.sets.add(set);
@@ -4141,8 +4141,8 @@ final class FlashThemes {
             }
         }
         packsWithItems(emojis, (packs, items) -> {
-            TLRPC.TL_messages_foundStickers res =
-                    new TLRPC.TL_messages_foundStickers();
+            TLGen_messages_FoundStickers_foundStickers res =
+                    new TLGen_messages_FoundStickers_foundStickers();
             java.util.HashMap<String, JSONObject> packById =
                     new java.util.HashMap<>();
             for (int i = 0; i < packs.length(); i++) {
@@ -4183,7 +4183,7 @@ final class FlashThemes {
     private static void stickersByEmoticon(String emoticon,
                                            RequestDelegate cb) {
         packsWithItems(false, (packs, items) -> {
-            TLRPC.TL_messages_stickers res = new TLRPC.TL_messages_stickers();
+            TLGen_messages_Stickers_stickers res = new TLGen_messages_Stickers_stickers();
             java.util.HashMap<String, JSONObject> packById =
                     new java.util.HashMap<>();
             for (int i = 0; i < packs.length(); i++) {
@@ -4220,7 +4220,7 @@ final class FlashThemes {
      *  mime/dims/name, so the snapshot needs no extra fetch.
      *  Legacy numeric entries still resolve via pack items. */
     private static void rememberDocumentId(String key,
-                                           TLRPC.InputDocument input,
+                                           TLGen_InputDocument input,
                                            boolean remove,
                                            RequestDelegate cb) {
         long documentId = input == null ? 0 : input.id;
@@ -4265,7 +4265,7 @@ final class FlashThemes {
                 }
                 settings.put(key, next);
             } catch (Exception ignored) {}
-        }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+        }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
     }
 
     private interface DocumentsCallback {
@@ -4329,9 +4329,9 @@ final class FlashThemes {
     }
 
     private static void recentStickers(TLObject request, RequestDelegate cb) {
-        if (request instanceof TLRPC.TL_messages_getArchivedStickers) {
-            TLRPC.TL_messages_getArchivedStickers req =
-                    (TLRPC.TL_messages_getArchivedStickers) request;
+        if (request instanceof TLMethod_messages_getArchivedStickers) {
+            TLMethod_messages_getArchivedStickers req =
+                    (TLMethod_messages_getArchivedStickers) request;
             String query = "is_active=eq.true&select=*&order=title.asc"
                     + (req.emojis ? "&kind=eq.custom_emoji"
                             : req.masks ? "&kind=eq.masks"
@@ -4340,14 +4340,14 @@ final class FlashThemes {
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             packStates(states -> {
-                                TLRPC.TL_messages_archivedStickers res =
-                                        new TLRPC.TL_messages_archivedStickers();
+                                TLGen_messages_ArchivedStickers res =
+                                        new TLGen_messages_ArchivedStickers();
                                 for (int i = 0; i < rows.length(); i++) {
                                     JSONObject row = rows.optJSONObject(i);
                                     if (row == null || !"archived".equals(
                                             stateOf(row, states))) continue;
-                                    TLRPC.TL_stickerSetFullCovered set =
-                                            new TLRPC.TL_stickerSetFullCovered();
+                                    TLGen_StickerSetCovered_stickerSetFullCovered set =
+                                            new TLGen_StickerSetCovered_stickerSetFullCovered();
                                     set.set = toStickerSet(row, "archived");
                                     res.sets.add(set);
                                 }
@@ -4356,15 +4356,15 @@ final class FlashThemes {
                             });
                         }
                         @Override public void onError(int code, String msg) {
-                            TLRPC.TL_messages_archivedStickers res =
-                                    new TLRPC.TL_messages_archivedStickers();
+                            TLGen_messages_ArchivedStickers res =
+                                    new TLGen_messages_ArchivedStickers();
                             res.count = 0;
                             FlashBridge.ok(cb, res);
                         }
                     });
             return;
         }
-        String key = request instanceof TLRPC.TL_messages_getFavedStickers
+        String key = request instanceof TLMethod_messages_getFavedStickers
                 ? "faved_stickers" : "recent_stickers";
         getSettings(settings -> documentsByIds(settings.optJSONArray(key),
                 (documents, dates) -> {
@@ -4373,14 +4373,14 @@ final class FlashThemes {
                         hashIds.add(doc.id);
                     }
                     if ("faved_stickers".equals(key)) {
-                        TLRPC.TL_messages_favedStickers res =
-                                new TLRPC.TL_messages_favedStickers();
+                        TLGen_messages_FavedStickers_favedStickers res =
+                                new TLGen_messages_FavedStickers_favedStickers();
                         res.hash = idsHash(hashIds);
                         res.stickers.addAll(documents);
                         FlashBridge.ok(cb, res);
                     } else {
-                        TLRPC.TL_messages_recentStickers res =
-                                new TLRPC.TL_messages_recentStickers();
+                        TLGen_messages_RecentStickers_recentStickers res =
+                                new TLGen_messages_RecentStickers_recentStickers();
                         res.hash = idsHash(hashIds);
                         res.stickers.addAll(documents);
                         res.dates.addAll(dates);
@@ -4392,8 +4392,8 @@ final class FlashThemes {
     private static void savedGifs(RequestDelegate cb) {
         getSettings(settings -> documentsByIds(
                 settings.optJSONArray("saved_gifs"), (documents, dates) -> {
-                    TLRPC.TL_messages_savedGifs res =
-                            new TLRPC.TL_messages_savedGifs();
+                    TLGen_messages_SavedGifs_savedGifs res =
+                            new TLGen_messages_SavedGifs_savedGifs();
                     ArrayList<Long> hashIds = new ArrayList<>();
                     for (TLRPC.TL_document doc : documents) {
                         // Saved tab shows GIFs only, typed as GIFs.
@@ -4482,8 +4482,8 @@ final class FlashThemes {
                     best.put(emoticon, item);
                 }
             }
-            TLRPC.TL_messages_availableReactions res =
-                    new TLRPC.TL_messages_availableReactions();
+            TLGen_messages_AvailableReactions_availableReactions res =
+                    new TLGen_messages_AvailableReactions_availableReactions();
             java.util.Set<String> seen = new HashSet<>();
             for (int i = 0; i < STANDARD_REACTIONS.length; i++) {
                 String emoticon = STANDARD_REACTIONS[i];
@@ -4530,7 +4530,7 @@ final class FlashThemes {
             // kept a stale cache when only the animated art or
             // premium flag changed (static/ugly reactions).
             long hash = 0x040862L;
-            for (TLRPC.TL_availableReaction r : res.reactions) {
+            for (TLGen_AvailableReaction r : res.reactions) {
                 hash = hash * 31 + normalizeReaction(r.reaction)
                         .hashCode();
                 hash = hash * 31 + (r.premium ? 1 : 0);
@@ -4555,11 +4555,11 @@ final class FlashThemes {
                 || path.endsWith(".gif");
     }
 
-    private static TLRPC.TL_availableReaction availableReaction(
+    private static TLGen_AvailableReaction availableReaction(
             String emoticon, TLRPC.Document document, boolean premium,
             long emptyId, TLRPC.Document animDocument) {
-        TLRPC.TL_availableReaction reaction =
-                new TLRPC.TL_availableReaction();
+        TLGen_AvailableReaction reaction =
+                new TLGen_AvailableReaction();
         reaction.reaction = emoticon;
         reaction.title = emoticon;
         reaction.premium = premium;
@@ -4583,9 +4583,9 @@ final class FlashThemes {
     }
 
     private static ArrayList<Long> statusIdsFromReactions(
-            TLRPC.TL_messages_availableReactions res) {
+            TLGen_messages_AvailableReactions_availableReactions res) {
         ArrayList<Long> ids = new ArrayList<>();
-        for (TLRPC.TL_availableReaction reaction : res.reactions) {
+        for (TLGen_AvailableReaction reaction : res.reactions) {
             if (reaction.static_icon != null) ids.add(reaction.static_icon.id);
         }
         return ids;
@@ -4601,18 +4601,18 @@ final class FlashThemes {
     // reopening reset the slider and paid toggle, and a second
     // divergent copy in FlashChats shadowed fixes.
     private static void setChatAvailableReactions(
-            TLRPC.TL_messages_setChatAvailableReactions req,
+            TLMethod_messages_setChatAvailableReactions req,
             RequestDelegate cb) {
         final String mode;
         final JSONArray reactions = new JSONArray();
         boolean allowCustom = true;
-        if (req.available_reactions instanceof TLRPC.TL_chatReactionsNone) {
+        if (req.available_reactions instanceof TLGen_ChatReactions_chatReactionsNone) {
             mode = "none";
         } else if (req.available_reactions
-                instanceof TLRPC.TL_chatReactionsSome) {
+                instanceof TLGen_ChatReactions_chatReactionsSome) {
             mode = "some";
             java.util.Set<String> seenSome = new HashSet<>();
-            for (TLRPC.Reaction reaction : ((TLRPC.TL_chatReactionsSome)
+            for (TLRPC.Reaction reaction : ((TLGen_ChatReactions_chatReactionsSome)
                     req.available_reactions).reactions) {
                 String key = FlashBridge.storedKeyOf(reaction);
                 if (!key.isEmpty() && !"paid".equals(key)
@@ -4623,8 +4623,8 @@ final class FlashThemes {
         } else {
             mode = "all";
             if (req.available_reactions
-                    instanceof TLRPC.TL_chatReactionsAll) {
-                allowCustom = ((TLRPC.TL_chatReactionsAll)
+                    instanceof TLGen_ChatReactions_chatReactionsAll) {
+                allowCustom = ((TLGen_ChatReactions_chatReactionsAll)
                         req.available_reactions).allow_custom;
             }
         }
@@ -4634,7 +4634,7 @@ final class FlashThemes {
         final boolean paid = (req.flags & 2) != 0 && req.paid_enabled;
         FlashBridge.resolveChat(req.peer, new FlashBridge.ChatResolver() {
             @Override public void onChat(String chatUuid,
-                                         TLRPC.Peer peer) {
+                                         TLGen_Peer peer) {
                 try {
                     FlashBridge.client().rpc(
                             "flash_set_chat_reactions",
@@ -4651,7 +4651,7 @@ final class FlashThemes {
                                 @Override public void onSuccess(
                                         JSONArray rows) {
                                     FlashBridge.ok(cb,
-                                            new TLRPC.TL_updates());
+                                            new TLGen_Updates_updates());
                                 }
                                 @Override public void onError(
                                         int code, String msg) {
@@ -4713,7 +4713,7 @@ final class FlashThemes {
 
     private static void recentReactions(RequestDelegate cb) {
         getSettings(settings -> {
-            TLRPC.TL_messages_reactions res = new TLRPC.TL_messages_reactions();
+            TLGen_messages_Reactions_reactions res = new TLGen_messages_Reactions_reactions();
             JSONArray recent = settings.optJSONArray("recent_reactions");
             java.util.Set<String> seen = new HashSet<>();
             if (recent != null) {
@@ -4771,8 +4771,8 @@ final class FlashThemes {
      *  the user's own named/used tags, exactly as original. */
     private static void defaultTagReactions(long reqHash,
                                             RequestDelegate cb) {
-        TLRPC.TL_messages_reactions res =
-                new TLRPC.TL_messages_reactions();
+        TLGen_messages_Reactions_reactions res =
+                new TLGen_messages_Reactions_reactions();
         long hash = 0;
         for (String emoticon : STANDARD_REACTIONS) {
             TLRPC.TL_reactionEmoji reaction =
@@ -4784,7 +4784,7 @@ final class FlashThemes {
         res.hash = hash;
         if (reqHash != 0 && reqHash == hash) {
             FlashBridge.ok(cb,
-                    new TLRPC.TL_messages_reactionsNotModified());
+                    new TLGen_messages_Reactions_reactionsNotModified());
             return;
         }
         FlashBridge.ok(cb, res);

@@ -148,23 +148,23 @@ public final class FlashFiles {
     }
 
     public static boolean handle(Object object, RequestDelegate cb) {
-        if (object instanceof TLRPC.TL_upload_saveFilePart) {
-            TLRPC.TL_upload_saveFilePart req = (TLRPC.TL_upload_saveFilePart) object;
+        if (object instanceof TLMethod_upload_saveFilePart) {
+            TLMethod_upload_saveFilePart req = (TLMethod_upload_saveFilePart) object;
             savePart(req.file_id, req.file_part, -1, req.bytes);
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
-        if (object instanceof TLRPC.TL_upload_saveBigFilePart) {
-            TLRPC.TL_upload_saveBigFilePart req = (TLRPC.TL_upload_saveBigFilePart) object;
+        if (object instanceof TLMethod_upload_saveBigFilePart) {
+            TLMethod_upload_saveBigFilePart req = (TLMethod_upload_saveBigFilePart) object;
             savePart(req.file_id, req.file_part, req.file_total_parts, req.bytes);
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
-        if (object instanceof TLRPC.TL_upload_getFile) {
-            download((TLRPC.TL_upload_getFile) object, cb);
+        if (object instanceof TLMethod_upload_getFile) {
+            download((TLMethod_upload_getFile) object, cb);
             return true;
         }
-        if (object instanceof TLRPC.TL_upload_getWebFile) {
+        if (object instanceof TLMethod_upload_getWebFile) {
             FlashBridge.err(cb, 404, "FILE_REFERENCE_EXPIRED");
             return true;
         }
@@ -185,7 +185,7 @@ public final class FlashFiles {
         }
     }
 
-    public static byte[] assemble(TLRPC.InputFile file) {
+    public static byte[] assemble(TLGen_InputFile file) {
         if (file == null) return null;
         TreeMap<Integer, byte[]> parts = PARTS.get(partKey(file.id));
         if (parts == null || parts.isEmpty()) return null;
@@ -207,7 +207,7 @@ public final class FlashFiles {
         }
     }
 
-    public static void forget(TLRPC.InputFile file) {
+    public static void forget(TLGen_InputFile file) {
         if (file == null) return;
         PARTS.remove(partKey(file.id));
         TOTALS.remove(partKey(file.id));
@@ -571,26 +571,26 @@ public final class FlashFiles {
         return "sticker".equals(kind) || "custom_emoji".equals(kind);
     }
 
-    private static TLRPC.InputStickerSet inputStickerSet(JSONObject media) {
+    private static TLGen_InputStickerSet inputStickerSet(JSONObject media) {
         String shortName = media.optString("stickerset_short_name", "");
         if (!shortName.isEmpty()) {
             // Animated-sticker typing in original requires a
             // ShortName set when allowWithoutSet is false (secret
             // chats, some cells); an Empty set read as ordinary file.
-            TLRPC.TL_inputStickerSetShortName set =
-                    new TLRPC.TL_inputStickerSetShortName();
+            TLGen_InputStickerSet_inputStickerSetShortName set =
+                    new TLGen_InputStickerSet_inputStickerSetShortName();
             set.short_name = shortName;
             return set;
         }
         long setId = media.optLong("stickerset_id", 0);
         if (setId != 0) {
-            TLRPC.TL_inputStickerSetID set =
-                    new TLRPC.TL_inputStickerSetID();
+            TLGen_InputStickerSet_inputStickerSetID set =
+                    new TLGen_InputStickerSet_inputStickerSetID();
             set.id = setId;
             set.access_hash = setId;
             return set;
         }
-        return new TLRPC.TL_inputStickerSetEmpty();
+        return new TLGen_InputStickerSet_inputStickerSetEmpty();
     }
 
     public static TLRPC.TL_document document(JSONObject media) {
@@ -935,7 +935,7 @@ public final class FlashFiles {
                 "avatar.jpg", "photo"));
     }
 
-    private static void download(TLRPC.TL_upload_getFile req, RequestDelegate cb) {
+    private static void download(TLMethod_upload_getFile req, RequestDelegate cb) {
         String[] ref = req.location == null ? null : parseReference(req.location.file_reference);
         if (ref != null) {
             // A document-thumb request (thumb_size set) against a
@@ -945,7 +945,7 @@ public final class FlashFiles {
             // to generating/loading the real media instead. Stored
             // thumbs carry their own image reference and pass.
             String thumbSize = req.location.thumb_size;
-            if (req.location instanceof TLRPC.TL_inputDocumentFileLocation
+            if (req.location instanceof TLGen_InputFileLocation_inputDocumentFileLocation
                     && thumbSize != null && !thumbSize.isEmpty()
                     && ref[2] != null && !ref[2].startsWith("image/")) {
                 FlashBridge.err(cb, 404, "FILE_REFERENCE_EXPIRED");
@@ -954,13 +954,13 @@ public final class FlashFiles {
             downloadRange(ref[0], ref[1], req.offset, req.limit, cb);
             return;
         }
-        if (req.location instanceof TLRPC.TL_inputEncryptedFileLocation) {
+        if (req.location instanceof TLGen_InputFileLocation_inputEncryptedFileLocation) {
             // Secret-chat media: bytes in the private secret-media
             // bucket are the original client's encrypted file (key
             // inside the E2E message); resolve id -> path server-side
             // (participant-only RPC + storage RLS), then range-read.
-            TLRPC.TL_inputEncryptedFileLocation encLocation =
-                    (TLRPC.TL_inputEncryptedFileLocation) req.location;
+            TLGen_InputFileLocation_inputEncryptedFileLocation encLocation =
+                    (TLGen_InputFileLocation_inputEncryptedFileLocation) req.location;
             FlashSecret.resolveFilePath(encLocation.id,
                     encLocation.access_hash, path -> {
                 if (path == null) {
@@ -972,13 +972,13 @@ public final class FlashFiles {
             });
             return;
         }
-        if (req.location instanceof TLRPC.TL_inputDocumentFileLocation
+        if (req.location instanceof TLGen_InputFileLocation_inputDocumentFileLocation
                 && (req.location.file_reference == null
                     || req.location.file_reference.length == 0)) {
             // Secret-chat external document (sticker): id-only
             // reference, resolve catalog bucket/path, then range-read.
-            TLRPC.TL_inputDocumentFileLocation docLocation =
-                    (TLRPC.TL_inputDocumentFileLocation) req.location;
+            TLGen_InputFileLocation_inputDocumentFileLocation docLocation =
+                    (TLGen_InputFileLocation_inputDocumentFileLocation) req.location;
             FlashSecret.resolveDocumentPath(docLocation.id,
                     (bucket, path) -> {
                 if (bucket == null || path == null) {
@@ -989,9 +989,9 @@ public final class FlashFiles {
             });
             return;
         }
-        if (req.location instanceof TLRPC.TL_inputPeerPhotoFileLocation) {
-            TLRPC.TL_inputPeerPhotoFileLocation peerLocation =
-                    (TLRPC.TL_inputPeerPhotoFileLocation) req.location;
+        if (req.location instanceof TLGen_InputFileLocation_inputPeerPhotoFileLocation) {
+            TLGen_InputFileLocation_inputPeerPhotoFileLocation peerLocation =
+                    (TLGen_InputFileLocation_inputPeerPhotoFileLocation) req.location;
             FlashBridge.resolvePeerAvatar(peerLocation.peer,
                     (bucket, path) -> {
                         if (bucket == null || path == null) {
@@ -1025,7 +1025,7 @@ public final class FlashFiles {
     }
 
     private static void answerDownload(RequestDelegate cb, byte[] bytes) {
-        TLRPC.TL_upload_file result = new TLRPC.TL_upload_file();
+        TLGen_upload_File_file result = new TLGen_upload_File_file();
         result.type = new TLRPC.TL_storage_filePartial();
         result.mtime = (int) (System.currentTimeMillis() / 1000);
         result.dc_id = 1;

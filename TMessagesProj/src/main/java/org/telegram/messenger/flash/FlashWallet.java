@@ -430,7 +430,7 @@ public final class FlashWallet {
             return true;
         }
         if (object instanceof TL_wallet.getGaslessInfo) {
-            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
             TL_update.TL_updateWalletGaslessInfo info =
                     new TL_update.TL_updateWalletGaslessInfo();
             info.available = false;
@@ -666,7 +666,7 @@ public final class FlashWallet {
                 FlashBridge.ok(cb, res);
             }
         };
-        for (TLRPC.InputUser input : req.id) {
+        for (TLGen_InputUser input : req.id) {
             long numeric = input == null ? 0 : input.user_id;
             String uuid = FlashBridge.uuidForLong(numeric);
             if (uuid == null) {

@@ -291,7 +291,7 @@ public final class FlashBridge {
         return new FlashSupabaseClient.Callback<JSONArray>() {
             @Override public void onSuccess(JSONArray rows) {
                 loadDialogs(null);
-                ok(cb, new TLRPC.TL_boolTrue());
+                ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             }
             @Override public void onError(int code, String msg) {
                 String m = msg == null ? "" : msg;
@@ -1019,7 +1019,7 @@ public final class FlashBridge {
     private static final boolean[] forceSelfProfileFetch =
             new boolean[4];
 
-    private static long photoIdOf(TLRPC.User user) {
+    private static long photoIdOf(TLGen_User user) {
         return user != null && user.photo
                 instanceof TLRPC.TL_userProfilePhoto
                 ? ((TLRPC.TL_userProfilePhoto) user.photo).photo_id
@@ -1037,7 +1037,7 @@ public final class FlashBridge {
         try {
             String me = client().getUserId();
             if (me == null) return;
-            TLRPC.User current = UserConfig
+            TLGen_User current = UserConfig
                     .getInstance(currentAccount()).getCurrentUser();
             if (photoIdOf(current) != 0) return;
             if (idMapBool("photo_heal_v1_" + me, false)) return;
@@ -1073,20 +1073,20 @@ public final class FlashBridge {
      *  repaints headers/lists). A partial row that never answered
      *  avatar_url must not downgrade a known photo to the letter;
      *  an answered empty avatar_url is a real removal and does. */
-    static void publishSelfUser(TLRPC.TL_user self,
+    static void publishSelfUser(TLGen_User_user self,
             boolean avatarAnswered) {
         if (self == null || self.id == 0) return;
         try {
             int account = currentAccount();
             UserConfig config = UserConfig.getInstance(account);
-            TLRPC.User current = config.getCurrentUser();
-            TLRPC.User dictUser = null;
+            TLGen_User current = config.getCurrentUser();
+            TLGen_User dictUser = null;
             try {
                 dictUser = MessagesController.getInstance(account)
                         .getUser(self.id);
             } catch (Exception ignored) {}
             if (!avatarAnswered && photoIdOf(self) == 0) {
-                TLRPC.User known = photoIdOf(current) != 0
+                TLGen_User known = photoIdOf(current) != 0
                         ? current : dictUser;
                 if (photoIdOf(known) != 0) self.photo = known.photo;
             }
@@ -1120,7 +1120,7 @@ public final class FlashBridge {
             MessagesController.getInstance(account)
                     .putUser(self, false);
             try {
-                ArrayList<TLRPC.User> users = new ArrayList<>();
+                ArrayList<TLGen_User> users = new ArrayList<>();
                 users.add(self);
                 MessagesStorage.getInstance(account)
                         .putUsersAndChats(users, null, false, true);
@@ -1199,7 +1199,7 @@ public final class FlashBridge {
     private FlashBridge() {}
 
     // Realtime caches: chat uuid -> peer/type/other, populated from dialogs.
-    private static final Map<String, TLRPC.Peer> peerCache[] = perAccountMaps();
+    private static final Map<String, TLGen_Peer> peerCache[] = perAccountMaps();
     private static final Map<String, String> chatTypeCache[] = perAccountMaps();
     // Direct chat uuid per (me, other) pair. resolveChat used to pay a
     // create_direct_chat/bot_open_chat RPC before EVERY private/bot
@@ -1307,7 +1307,7 @@ public final class FlashBridge {
      *  stale top message). Channel-shaped peers (channel/megagroup/
      *  forum) get updateDeleteChannelMessages, everything else
      *  updateDeleteMessages. */
-    private static void pushDeleteUpdate(String chatUuid, TLRPC.Peer peer,
+    private static void pushDeleteUpdate(String chatUuid, TLGen_Peer peer,
                                          int seq) {
         // A cached history page still containing the deleted row was
         // served on re-entry; sortMessageRows dropped the row but
@@ -1320,8 +1320,8 @@ public final class FlashBridge {
             catch (Throwable ignored) {}
         }
         if (seq <= 0) { loadDialogs(null); return; }
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
-        if (peer instanceof TLRPC.TL_peerChannel) {
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
+        if (peer instanceof TLGen_Peer_peerChannel) {
             TL_update.TL_updateDeleteChannelMessages update =
                     new TL_update.TL_updateDeleteChannelMessages();
             update.channel_id = peer.channel_id;
@@ -1462,14 +1462,14 @@ public final class FlashBridge {
         // (dialogs/full, persisted) is the same truth: use it and
         // backfill the cache so every later build agrees.
         try {
-            TLRPC.Chat cached = cachedChat(longId(chatUuid));
-            if (cached instanceof TLRPC.TL_community) {
+            TLGen_Chat cached = cachedChat(longId(chatUuid));
+            if (cached instanceof TLGen_Chat_community) {
                 type = "community";
-            } else if (cached instanceof TLRPC.TL_channel) {
-                TLRPC.TL_channel channel = (TLRPC.TL_channel) cached;
+            } else if (cached instanceof TLGen_Chat_channel) {
+                TLGen_Chat_channel channel = (TLGen_Chat_channel) cached;
                 type = channel.broadcast ? "channel"
                         : channel.forum ? "forum" : "megagroup";
-            } else if (cached instanceof TLRPC.TL_chat) {
+            } else if (cached instanceof TLGen_Chat_chat) {
                 type = "group";
             }
         } catch (Exception ignored) {}
@@ -1486,9 +1486,9 @@ public final class FlashBridge {
         Boolean value = signaturesByChat[currentAccount()].get(chatUuid);
         if (value != null) return value;
         try {
-            TLRPC.Chat cached = cachedChat(longId(chatUuid));
-            if (cached instanceof TLRPC.TL_channel) {
-                value = ((TLRPC.TL_channel) cached).signatures;
+            TLGen_Chat cached = cachedChat(longId(chatUuid));
+            if (cached instanceof TLGen_Chat_channel) {
+                value = ((TLGen_Chat_channel) cached).signatures;
                 signaturesByChat[currentAccount()].put(chatUuid, value);
                 return value;
             }
@@ -1502,7 +1502,7 @@ public final class FlashBridge {
         Boolean value = signatureProfilesByChat[currentAccount()].get(chatUuid);
         if (value != null) return value;
         try {
-            TLRPC.Chat cached = cachedChat(longId(chatUuid));
+            TLGen_Chat cached = cachedChat(longId(chatUuid));
             if (cached != null) {
                 value = cached.signature_profiles;
                 signatureProfilesByChat[currentAccount()].put(chatUuid, value);
@@ -1529,7 +1529,7 @@ public final class FlashBridge {
         String name = cleanText(nameByUser[currentAccount()].get(senderUuid));
         if (name != null) return name;
         try {
-            TLRPC.User user = MessagesController
+            TLGen_User user = MessagesController
                     .getInstance(currentAccount())
                     .getUser(longId(senderUuid));
             if (user != null) {
@@ -1557,7 +1557,7 @@ public final class FlashBridge {
         return name;
     }
 
-    static void cachePeer(String chatUuid, String type, TLRPC.Peer peer) {
+    static void cachePeer(String chatUuid, String type, TLGen_Peer peer) {
         if (chatUuid == null || peer == null) return;
         peerCache[currentAccount()].put(chatUuid, peer);
         if (type != null) {
@@ -1837,7 +1837,7 @@ public final class FlashBridge {
      * arrival order, and pts itself never moves. Message order is
      * the server seq (message id), not pts.
      */
-    static void normalizeUpdatePts(TLRPC.TL_updates updates) {
+    static void normalizeUpdatePts(TLGen_Updates_updates updates) {
         if (updates == null || updates.updates == null) return;
         int lastPts;
         try {
@@ -1846,7 +1846,7 @@ public final class FlashBridge {
         } catch (Throwable e) {
             lastPts = 1;
         }
-        for (TLRPC.Update update : updates.updates) {
+        for (TLGen_Update update : updates.updates) {
             if (update instanceof TL_update.TL_updateNewMessage) {
                 TL_update.TL_updateNewMessage u =
                         (TL_update.TL_updateNewMessage) update;
@@ -1912,7 +1912,7 @@ public final class FlashBridge {
         updates.seq = 0;
     }
 
-    static void pushUpdates(TLRPC.TL_updates updates) {
+    static void pushUpdates(TLGen_Updates_updates updates) {
         sanitizeIdentityResult(updates);
         AndroidUtilitiesRun(() -> {
             try {
@@ -1948,35 +1948,35 @@ public final class FlashBridge {
      *  recording voice, uploading photo, ...): the broadcast carries
      *  the class name so the original header shows the exact action,
      *  not generic typing for everything. */
-    static TLRPC.SendMessageAction typingActionOf(String name) {
-        if (name == null) return new TLRPC.TL_sendMessageTypingAction();
+    static TLGen_SendMessageAction typingActionOf(String name) {
+        if (name == null) return new TLGen_SendMessageAction_sendMessageTypingAction();
         switch (name) {
             case "TL_sendMessageRecordAudioAction":
-                return new TLRPC.TL_sendMessageRecordAudioAction();
+                return new TLGen_SendMessageAction_sendMessageRecordAudioAction();
             case "TL_sendMessageUploadAudioAction":
-                return new TLRPC.TL_sendMessageUploadAudioAction();
+                return new TLGen_SendMessageAction_sendMessageUploadAudioAction();
             case "TL_sendMessageRecordRoundAction":
-                return new TLRPC.TL_sendMessageRecordRoundAction();
+                return new TLGen_SendMessageAction_sendMessageRecordRoundAction();
             case "TL_sendMessageUploadRoundAction":
-                return new TLRPC.TL_sendMessageUploadRoundAction();
+                return new TLGen_SendMessageAction_sendMessageUploadRoundAction();
             case "TL_sendMessageUploadPhotoAction":
-                return new TLRPC.TL_sendMessageUploadPhotoAction();
+                return new TLGen_SendMessageAction_sendMessageUploadPhotoAction();
             case "TL_sendMessageUploadVideoAction":
-                return new TLRPC.TL_sendMessageUploadVideoAction();
+                return new TLGen_SendMessageAction_sendMessageUploadVideoAction();
             case "TL_sendMessageUploadDocumentAction":
-                return new TLRPC.TL_sendMessageUploadDocumentAction();
+                return new TLGen_SendMessageAction_sendMessageUploadDocumentAction();
             case "TL_sendMessageChooseStickerAction":
-                return new TLRPC.TL_sendMessageChooseStickerAction();
+                return new TLGen_SendMessageAction_sendMessageChooseStickerAction();
             case "TL_sendMessageGeoLocationAction":
-                return new TLRPC.TL_sendMessageGeoLocationAction();
+                return new TLGen_SendMessageAction_sendMessageGeoLocationAction();
             case "TL_sendMessageChooseContactAction":
-                return new TLRPC.TL_sendMessageChooseContactAction();
+                return new TLGen_SendMessageAction_sendMessageChooseContactAction();
             case "TL_sendMessageRecordVideoAction":
-                return new TLRPC.TL_sendMessageRecordVideoAction();
+                return new TLGen_SendMessageAction_sendMessageRecordVideoAction();
             case "TL_sendMessageGamePlayAction":
-                return new TLRPC.TL_sendMessageGamePlayAction();
+                return new TLGen_SendMessageAction_sendMessageGamePlayAction();
             default:
-                return new TLRPC.TL_sendMessageTypingAction();
+                return new TLGen_SendMessageAction_sendMessageTypingAction();
         }
     }
 
@@ -1987,7 +1987,7 @@ public final class FlashBridge {
     static void handleTyping(String chatId, String userId, boolean typing,
                              String actionName) {
         if (chatId == null || userId == null || userId.equals(client().getUserId())) return;
-        TLRPC.Peer peer = peerCache[currentAccount()].get(chatId);
+        TLGen_Peer peer = peerCache[currentAccount()].get(chatId);
         if (peer == null) {
             // Chat not in dialog cache yet (opened from search/profile):
             // resync dialogs so the peer exists; the sender repeats
@@ -1995,19 +1995,19 @@ public final class FlashBridge {
             loadDialogs(null);
             return;
         }
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
-        TLRPC.SendMessageAction action = !typing
-                ? new TLRPC.TL_sendMessageCancelAction()
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
+        TLGen_SendMessageAction action = !typing
+                ? new TLGen_SendMessageAction_sendMessageCancelAction()
                 : typingActionOf(actionName);
-        if (peer instanceof TLRPC.TL_peerUser) {
+        if (peer instanceof TLGen_Peer_peerUser) {
             TL_update.TL_updateUserTyping update = new TL_update.TL_updateUserTyping();
             update.user_id = longId(userId);
             update.action = action;
             updates.updates.add(update);
-        } else if (peer instanceof TLRPC.TL_peerChat) {
+        } else if (peer instanceof TLGen_Peer_peerChat) {
             TL_update.TL_updateChatUserTyping update = new TL_update.TL_updateChatUserTyping();
             update.chat_id = peer.chat_id;
-            TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
             from.user_id = longId(userId);
             update.from_id = from;
             update.action = action;
@@ -2015,7 +2015,7 @@ public final class FlashBridge {
         } else {
             TL_update.TL_updateChannelUserTyping update = new TL_update.TL_updateChannelUserTyping();
             update.channel_id = peer.channel_id;
-            TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
             from.user_id = longId(userId);
             update.from_id = from;
             update.action = action;
@@ -2030,7 +2030,7 @@ public final class FlashBridge {
     /** Push an outbox read marker unless either side hid read marks
      *  (original Premium privacy; dialogs already gate this, realtime
      *  did not, so ticks leaked live then vanished on reload). */
-    private static void pushOutboxMarker(String chatUuid, TLRPC.Peer peer,
+    private static void pushOutboxMarker(String chatUuid, TLGen_Peer peer,
                                          String readerId, int seq) {
         long[] cached = readMarksVisibleCache[currentAccount()].get(readerId);
         if (cached != null
@@ -2088,7 +2088,7 @@ public final class FlashBridge {
         if (chatUuid != null && userId != null && seqLong > oldSeq
                 && seqLong <= Integer.MAX_VALUE) {
             int seq = (int) seqLong;
-            TLRPC.Peer peer = peerCache[currentAccount()].get(chatUuid);
+            TLGen_Peer peer = peerCache[currentAccount()].get(chatUuid);
             boolean mine = userId.equals(client().getUserId());
             if (peer == null) {
                 Map<String, Integer> cache = mine
@@ -2135,7 +2135,7 @@ public final class FlashBridge {
                         == null) {
             return;
         }
-        TLRPC.Peer peer = peerCache[currentAccount()].get(chatUuid);
+        TLGen_Peer peer = peerCache[currentAccount()].get(chatUuid);
         resolveMessageSeq(messageId, seq -> {
             if (seq <= 0) return;
             if (peer == null) {
@@ -2321,7 +2321,7 @@ public final class FlashBridge {
                                         "created_at", null))
                                     < System.currentTimeMillis() / 1000
                                             - 30));
-                TLRPC.Peer peer = peerCache[currentAccount()].get(chatUuid);
+                TLGen_Peer peer = peerCache[currentAccount()].get(chatUuid);
                 if (peer == null) {
                     // Unknown chat (joined after start, dialogs not yet
                     // loaded, News-only channel): resync dialogs, and if
@@ -2351,7 +2351,7 @@ public final class FlashBridge {
                     }
                     return;
                 }
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
                 String type = chatTypeCache[currentAccount()].get(chatUuid);
                 if ("UPDATE".equals(event) && !scheduledReleased) {
                     TLRPC.Message message = toMessage(msg, peer);
@@ -2410,7 +2410,7 @@ public final class FlashBridge {
                 // chat. Deliver immediately when the sender is a bot /
                 // system row or already known to the controller; only a
                 // first-seen group sender waits for identity loads.
-                final TLRPC.TL_updates finalUpdates = updates;
+                final TLGen_Updates_updates finalUpdates = updates;
                 boolean senderKnown = sender == null;
                 if (!senderKnown) {
                     try {
@@ -2459,7 +2459,7 @@ public final class FlashBridge {
                 one.add(record.optString("id"));
                 loadProfiles(one, users -> {
                     if (users.isEmpty()) return;
-                    TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                    TLGen_Updates_updates updates = new TLGen_Updates_updates();
                     updates.users.addAll(users);
                     TL_update.TL_updateUserName update =
                             new TL_update.TL_updateUserName();
@@ -2512,8 +2512,8 @@ public final class FlashBridge {
                 loadDialogs(null);
             } else if ("profiles".equals(table) && record != null) {
                 invalidateAvatarCache(record.optString("id", null));
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
-                TLRPC.TL_user user = toUser(record,
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
+                TLGen_User_user user = toUser(record,
                         record.optString("id").equals(client().getUserId()));
                 updates.users.add(user);
                 TL_update.TL_updateUserName update = new TL_update.TL_updateUserName();
@@ -2562,8 +2562,8 @@ public final class FlashBridge {
                 botRowCacheAt[currentAccount()].put(record.optString("id"),
                         System.currentTimeMillis());
                 ensureSelfProfile(() -> {
-                    TLRPC.TL_updates updates = new TLRPC.TL_updates();
-                    TLRPC.TL_user user = botUser(record);
+                    TLGen_Updates_updates updates = new TLGen_Updates_updates();
+                    TLGen_User_user user = botUser(record);
                     updates.users.add(user);
                     TL_update.TL_updateUserName update =
                             new TL_update.TL_updateUserName();
@@ -2644,7 +2644,7 @@ public final class FlashBridge {
                         : presenceByUser[currentAccount()].get(presenceUid);
                 boolean approx = prev != null && prev[2] == 1;
                 notePresence(presenceUid, online, seen, approx);
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
                 TL_update.TL_updateUserStatus update = new TL_update.TL_updateUserStatus();
                 update.user_id = longId(presenceUid);
                 update.status = statusOf(online, seen, approx);
@@ -2695,7 +2695,7 @@ public final class FlashBridge {
                                         ? rows.optJSONObject(0) : null;
                                 if (poll == null) return;
                                 String chatUuid = poll.optString("chat_id", "");
-                                TLRPC.Peer peer = peerCache[currentAccount()].get(chatUuid);
+                                TLGen_Peer peer = peerCache[currentAccount()].get(chatUuid);
                                 if (peer == null) { loadDialogs(null); return; }
                                 loadMessageRow(poll.optString("message_id", ""),
                                         row -> {
@@ -2703,8 +2703,8 @@ public final class FlashBridge {
                                             ArrayList<JSONObject> list =
                                                     new ArrayList<>();
                                             list.add(row);
-                                            TLRPC.TL_messages_messages holder =
-                                                    new TLRPC.TL_messages_messages();
+                                            TLGen_messages_Messages holder =
+                                                    new TLGen_messages_Messages();
                                             TLRPC.Message message =
                                                     toMessage(row, peer);
                                             holder.messages.add(message);
@@ -2726,8 +2726,8 @@ public final class FlashBridge {
                                                 update.msg_id = message.id;
                                                 update.flags |= 1;
                                                 update.flags |= 1 << 1;
-                                                TLRPC.TL_updates updates =
-                                                        new TLRPC.TL_updates();
+                                                TLGen_Updates_updates updates =
+                                                        new TLGen_Updates_updates();
                                                 updates.updates.add(update);
                                                 updates.date = message.date;
                                                 pushUpdates(updates);
@@ -2748,8 +2748,8 @@ public final class FlashBridge {
                 // never touched chatFull theme/wallpaper, so the other
                 // side kept the old theme until re-entry - and re-entry
                 // then cleared it, see FlashChats.buildFullChat.)
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
-                TLRPC.Chat chat = toChat(record, 0);
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
+                TLGen_Chat chat = toChat(record, 0);
                 updates.chats.add(chat);
                 // Description edited by another admin/device (or
                 // cleared): the Chat object carries no about, so
@@ -2770,14 +2770,14 @@ public final class FlashBridge {
                     // service message does the same via original
                     // processUpdates; this covers request/accept races
                     // and chats-row-only changes.
-                    TLRPC.Peer directPeer = peerCache[currentAccount()].get(
+                    TLGen_Peer directPeer = peerCache[currentAccount()].get(
                             record.optString("id"));
-                    if (directPeer instanceof TLRPC.TL_peerUser) {
+                    if (directPeer instanceof TLGen_Peer_peerUser) {
                         try {
                             org.telegram.messenger.MessagesController mc =
                                     org.telegram.messenger.MessagesController
                                             .getInstance(currentAccount());
-                            TLRPC.UserFull full = mc.getUserFull(
+                            TLGen_UserFull full = mc.getUserFull(
                                     directPeer.user_id);
                             if (full != null) {
                                 boolean nf = record.optBoolean(
@@ -2845,7 +2845,7 @@ public final class FlashBridge {
                                 org.telegram.messenger.MessagesController
                                         .getInstance(
                                                 currentAccount());
-                        TLRPC.ChatFull full = mc.getChatFull(chat.id);
+                        TLGen_ChatFull full = mc.getChatFull(chat.id);
                         if (full != null) {
                             FlashChats.applyAvailableReactions(full,
                                     record,
@@ -2873,7 +2873,7 @@ public final class FlashBridge {
                         : oldRecord.optString("chat_theme_emoticon", "");
                 if (!emoticon.equals(oldEmoticon == null ? "" : oldEmoticon)) {
                     final long dialogId = -chat.id;
-                    final TLRPC.ChatTheme theme = emoticon.isEmpty()
+                    final TLGen_ChatTheme theme = emoticon.isEmpty()
                             || "null".equals(emoticon) ? null
                             : FlashThemes.themeForEmoticon(emoticon);
                     AndroidUtilitiesRun(() -> {
@@ -2932,14 +2932,14 @@ public final class FlashBridge {
                             rec.optString("chat_id", null));
                     String messageUuid = cleanText(
                             rec.optString("message_id", null));
-                    TLRPC.Peer peer = peerCache[currentAccount()].get(chatUuid);
+                    TLGen_Peer peer = peerCache[currentAccount()].get(chatUuid);
                     if (peer != null && messageUuid != null) {
                         boolean pinned = "INSERT".equals(event);
                         resolveMessageSeq(messageUuid, seq -> {
                             if (seq <= 0) return;
-                            TLRPC.TL_updates updates =
-                                    new TLRPC.TL_updates();
-                            if (peer instanceof TLRPC.TL_peerChannel) {
+                            TLGen_Updates_updates updates =
+                                    new TLGen_Updates_updates();
+                            if (peer instanceof TLGen_Peer_peerChannel) {
                                 TL_update.TL_updatePinnedChannelMessages
                                         update = new TL_update
                                         .TL_updatePinnedChannelMessages();
@@ -3064,13 +3064,13 @@ public final class FlashBridge {
                 JSONObject changed = record != null ? record : oldRecord;
                 String topicChat = changed == null ? null
                         : cleanText(changed.optString("chat_id", null));
-                TLRPC.Peer topicPeer = topicChat == null ? null
+                TLGen_Peer topicPeer = topicChat == null ? null
                         : peerCache[currentAccount()].get(topicChat);
                 if (topicPeer != null) {
                     TL_update.TL_updatePinnedForumTopics update =
                             new TL_update.TL_updatePinnedForumTopics();
                     update.peer = topicPeer;
-                    TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                    TLGen_Updates_updates updates = new TLGen_Updates_updates();
                     updates.updates.add(update);
                     pushUpdates(updates);
                 }
@@ -3094,7 +3094,7 @@ public final class FlashBridge {
                 }
                 loadDialogs(null);
             } else if ("stars_balances".equals(table) && record != null) {
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
                 TL_update.TL_updateStarsBalance update =
                         new TL_update.TL_updateStarsBalance();
                 TL_stars.TL_starsAmount amount = new TL_stars.TL_starsAmount();
@@ -3155,7 +3155,7 @@ public final class FlashBridge {
                 // Stars screen refresh live, not only on re-entry.
                 // updateStarsBalance repaints the balance; invalidating
                 // transactions reloads history from flash_stars_history.
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
                 TL_update.TL_updateStarsBalance update =
                         new TL_update.TL_updateStarsBalance();
                 TL_stars.TL_starsAmount amount = new TL_stars.TL_starsAmount();
@@ -3258,7 +3258,7 @@ public final class FlashBridge {
                         && realtimeRecoveredIds[currentAccount()]
                                 .add(id)) {
                     seenMessageIds[currentAccount()].remove(id);
-                    TLRPC.Peer peer =
+                    TLGen_Peer peer =
                             peerCache[currentAccount()].get(chatUuid);
                     if (peer != null) {
                         FlashGuard.delayed("rt-recover-" + id, 800,
@@ -3294,7 +3294,7 @@ public final class FlashBridge {
                                                 .MessagesController
                                                 .getInstance(
                                                         currentAccount());
-                                TLRPC.UserFull full =
+                                TLGen_UserFull full =
                                         mc.getUserFull(dialogId);
                                 if (full == null) return;
                                 full.stars_rating = starRatingOf(row);
@@ -3361,16 +3361,16 @@ public final class FlashBridge {
                         ids.add(chatUuid);
                         loadChats(ids, chats -> {
                             if (chats.isEmpty()) return;
-                            TLRPC.Chat chat = chats.get(0);
-                            if (!(chat instanceof TLRPC.TL_channel)
-                                    || !((TLRPC.TL_channel) chat).broadcast) {
+                            TLGen_Chat chat = chats.get(0);
+                            if (!(chat instanceof TLGen_Chat_channel)
+                                    || !((TLGen_Chat_channel) chat).broadcast) {
                                 return;
                             }
                             chat.in_news = rows.optJSONObject(0) != null
                                     && rows.optJSONObject(0)
                                             .optBoolean("in_news", false);
                             chat.left = false;
-                            TLRPC.Peer peer = peerFor("channel", chatUuid,
+                            TLGen_Peer peer = peerFor("channel", chatUuid,
                                     null);
                             cachePeer(chatUuid, "channel", peer);
                             TLRPC.Message message = toMessage(msg, peer);
@@ -3379,8 +3379,8 @@ public final class FlashBridge {
                                     new TL_update
                                             .TL_updateNewChannelMessage();
                             update.message = message;
-                            TLRPC.TL_updates updates =
-                                    new TLRPC.TL_updates();
+                            TLGen_Updates_updates updates =
+                                    new TLGen_Updates_updates();
                             updates.updates.add(update);
                             updates.chats.add(chat);
                             String sender = msg.optString("sender_id", null);
@@ -3638,7 +3638,7 @@ public final class FlashBridge {
      */
     static void pushDialogFiltersUpdate() {
         try {
-            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
             updates.updates.add(new TL_update.TL_updateDialogFilters());
             pushUpdates(updates);
         } catch (Throwable ignored) {}
@@ -3649,13 +3649,13 @@ public final class FlashBridge {
      *  resolution before reactions are aggregated. */
     static boolean isSelfChat(String chatUuid) {
         if (chatUuid == null) return false;
-        TLRPC.Peer peer = peerCache[currentAccount()].get(chatUuid);
-        return peer instanceof TLRPC.TL_peerUser
+        TLGen_Peer peer = peerCache[currentAccount()].get(chatUuid);
+        return peer instanceof TLGen_Peer_peerUser
                 && peer.user_id == longId(client().getUserId());
     }
 
-    static boolean isSelfPeer(TLRPC.Peer peer) {
-        return peer instanceof TLRPC.TL_peerUser
+    static boolean isSelfPeer(TLGen_Peer peer) {
+        return peer instanceof TLGen_Peer_peerUser
                 && peer.user_id == longId(client().getUserId());
     }
 
@@ -3690,7 +3690,7 @@ public final class FlashBridge {
             savedTagsPushAt[account] = System.currentTimeMillis();
         }
         try {
-            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
             updates.updates.add(
                     new TL_update.TL_updateSavedReactionTags());
             pushUpdates(updates);
@@ -3699,9 +3699,9 @@ public final class FlashBridge {
 
     private static boolean handleSavedTags(TLObject object,
                                            RequestDelegate cb) {
-        if (object instanceof TLRPC.TL_messages_getSavedReactionTags) {
-            TLRPC.TL_messages_getSavedReactionTags req =
-                    (TLRPC.TL_messages_getSavedReactionTags) object;
+        if (object instanceof TLMethod_messages_getSavedReactionTags) {
+            TLMethod_messages_getSavedReactionTags req =
+                    (TLMethod_messages_getSavedReactionTags) object;
             // Saved-dialog scope: peer = original dialog whose
             // forwarded messages are being viewed (topic_id in the
             // original screens). Anonymous forwarded-from is the
@@ -3779,9 +3779,9 @@ public final class FlashBridge {
             });
             return true;
         }
-        if (object instanceof TLRPC.TL_messages_updateSavedReactionTag) {
-            TLRPC.TL_messages_updateSavedReactionTag req =
-                    (TLRPC.TL_messages_updateSavedReactionTag) object;
+        if (object instanceof TLMethod_messages_updateSavedReactionTag) {
+            TLMethod_messages_updateSavedReactionTag req =
+                    (TLMethod_messages_updateSavedReactionTag) object;
             String emoji = req.reaction == null ? ""
                     : storedKeyOf(req.reaction);
             // No title flag (or blank) removes the name, original.
@@ -3808,7 +3808,7 @@ public final class FlashBridge {
                 client().rpc("flash_update_saved_tag", args,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        ok(cb, new TLRPC.TL_boolTrue());
+                        ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                     }
                     @Override public void onError(int code,
                                                   String msg) {
@@ -3842,7 +3842,7 @@ public final class FlashBridge {
         try {
             JSONArray tags = unwrapJsonArray(rows);
             java.util.LinkedHashMap<String,
-                    TLRPC.TL_savedReactionTag> byKey =
+                    TLGen_SavedReactionTag> byKey =
                     new java.util.LinkedHashMap<>();
             for (int i = 0; i < tags.length(); i++) {
                 JSONObject row = tags.optJSONObject(i);
@@ -3853,9 +3853,9 @@ public final class FlashBridge {
                         || "paid".equals(key)) continue;
                 TLRPC.Reaction reaction = reactionFromStored(key);
                 if (reaction == null) continue;
-                TLRPC.TL_savedReactionTag tag = byKey.get(key);
+                TLGen_SavedReactionTag tag = byKey.get(key);
                 if (tag == null) {
-                    tag = new TLRPC.TL_savedReactionTag();
+                    tag = new TLGen_SavedReactionTag();
                     tag.reaction = reaction;
                     byKey.put(key, tag);
                 }
@@ -3879,7 +3879,7 @@ public final class FlashBridge {
                 return b.count - a.count;
             });
             long hash = 0;
-            for (TLRPC.TL_savedReactionTag tag : res.tags) {
+            for (TLGen_SavedReactionTag tag : res.tags) {
                 if (tag.count <= 0) continue;
                 hash = calcSavedTagHash(hash,
                         savedTagLongId(tag.reaction));
@@ -4058,23 +4058,23 @@ public final class FlashBridge {
         // responses feed processNewDifferenceParams, which queued
         // the ack (clock stuck) when pts was the message seq.
         try {
-            if (res instanceof TLRPC.TL_updates) {
-                normalizeUpdatePts((TLRPC.TL_updates) res);
-            } else if (res instanceof TLRPC.TL_updateShortSentMessage) {
-                TLRPC.TL_updateShortSentMessage shortRes =
-                        (TLRPC.TL_updateShortSentMessage) res;
+            if (res instanceof TLGen_Updates_updates) {
+                normalizeUpdatePts((TLGen_Updates_updates) res);
+            } else if (res instanceof TLGen_Updates_updateShortSentMessage) {
+                TLGen_Updates_updateShortSentMessage shortRes =
+                        (TLGen_Updates_updateShortSentMessage) res;
                 shortRes.pts = MessagesStorage.getInstance(
                         currentAccount()).getLastPtsValue();
                 shortRes.pts_count = 0;
-            } else if (res instanceof TLRPC.TL_messages_affectedMessages) {
-                TLRPC.TL_messages_affectedMessages affected =
-                        (TLRPC.TL_messages_affectedMessages) res;
+            } else if (res instanceof TLGen_messages_AffectedMessages) {
+                TLGen_messages_AffectedMessages affected =
+                        (TLGen_messages_AffectedMessages) res;
                 affected.pts = MessagesStorage.getInstance(
                         currentAccount()).getLastPtsValue();
                 affected.pts_count = 0;
-            } else if (res instanceof TLRPC.TL_messages_affectedHistory) {
-                TLRPC.TL_messages_affectedHistory affected =
-                        (TLRPC.TL_messages_affectedHistory) res;
+            } else if (res instanceof TLGen_messages_AffectedHistory) {
+                TLGen_messages_AffectedHistory affected =
+                        (TLGen_messages_AffectedHistory) res;
                 affected.pts = MessagesStorage.getInstance(
                         currentAccount()).getLastPtsValue();
                 affected.pts_count = 0;
@@ -4353,12 +4353,12 @@ public final class FlashBridge {
                 FlashSupabaseClient client = clientFor(from);
                 String uid = client.getUserId();
                 if (uid == null) continue;
-                TLRPC.User own = UserConfig.getInstance(from)
+                TLGen_User own = UserConfig.getInstance(from)
                         .getCurrentUser();
                 if (own != null && own.id == longId(uid)) continue;
                 for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                     if (a == from) continue;
-                    TLRPC.User saved = UserConfig.getInstance(a)
+                    TLGen_User saved = UserConfig.getInstance(a)
                             .getCurrentUser();
                     if (saved != null && saved.id == longId(uid)) {
                         client.moveSessionTo(
@@ -4385,7 +4385,7 @@ public final class FlashBridge {
             UserConfig config = UserConfig.getInstance(account);
             config.loadConfig();
             String me = client().getUserId();
-            TLRPC.User saved = config.getCurrentUser();
+            TLGen_User saved = config.getCurrentUser();
             if (saved != null && me != null && saved.id != longId(me)) {
                 // Contaminated slot from the single-session builds:
                 // the saved identity is another account's. Never
@@ -4414,7 +4414,7 @@ public final class FlashBridge {
             }
             if (saved == null) {
                 JSONObject cached = cachedSelfProfile();
-                TLRPC.TL_user self = toUser(cached, true);
+                TLGen_User_user self = toUser(cached, true);
                 if (self.id == 0) {
                     // Tokens on disk but identity unreadable right
                     // now (partial/keystore read): keep the evidence,
@@ -4970,10 +4970,10 @@ public final class FlashBridge {
     }
 
     private static void restoreSelfUserIfNeeded(TLObject object) {
-        if (object instanceof TLRPC.TL_auth_sendCode
-                || object instanceof TLRPC.TL_auth_signIn
-                || object instanceof TLRPC.TL_auth_signUp
-                || object instanceof TLRPC.TL_auth_logOut) {
+        if (object instanceof TLMethod_auth_sendCode
+                || object instanceof TLMethod_auth_signIn
+                || object instanceof TLMethod_auth_signUp
+                || object instanceof TLMethod_auth_logOut) {
             return; // explicit login/logout is never fought
         }
         restoreSessionOnColdStart();
@@ -5015,11 +5015,11 @@ public final class FlashBridge {
                 // switch-off, Buy Ads never leaves the app)
             } else if (FlashWallet.handle(object, cb, currentAccount())) {
                 // internal wallet on our server, original Wallet screens
-            } else if (object instanceof TLRPC.TL_auth_sendCode) {
-                pendingPhone[currentAccount()] = ((TLRPC.TL_auth_sendCode) object).phone_number;
+            } else if (object instanceof TLMethod_auth_sendCode) {
+                pendingPhone[currentAccount()] = ((TLMethod_auth_sendCode) object).phone_number;
                 startPhoneVerification(cb);
-            } else if (object instanceof TLRPC.TL_auth_signIn) {
-                TLRPC.TL_auth_signIn req = (TLRPC.TL_auth_signIn) object;
+            } else if (object instanceof TLMethod_auth_signIn) {
+                TLMethod_auth_signIn req = (TLMethod_auth_signIn) object;
                 claimPhoneVerification(req.phone_code, cb, 0);
             } else if (object instanceof TLRPC.TL_auth_signInOld) {
                 // Old-layer sign-in (same phone/code fields): route into
@@ -5032,30 +5032,30 @@ public final class FlashBridge {
                     pendingPhone[currentAccount()] = req.phone_number;
                 }
                 claimPhoneVerification(req.phone_code, cb, 0);
-            } else if (object instanceof TLRPC.TL_auth_checkPassword) {
+            } else if (object instanceof TLMethod_auth_checkPassword) {
                 // Original login password screen (2SV): verify the SRP
                 // proof against the pending bot-verified phone session,
                 // then exchange it for the Supabase session. phone-login
                 // refuses to mint a session for a 2SV account until the
                 // server stamps two_step_passed_at for this session.
-                TLRPC.TL_auth_checkPassword req =
-                        (TLRPC.TL_auth_checkPassword) object;
+                TLMethod_auth_checkPassword req =
+                        (TLMethod_auth_checkPassword) object;
                 FlashTwoStep.checkLoginPassword(req.password,
                         () -> exchangePhoneSession(cb), cb);
-            } else if (object instanceof TLRPC.TL_auth_requestPasswordRecovery) {
+            } else if (object instanceof TLMethod_auth_requestPasswordRecovery) {
                 // Forgot password on the original login screen: code
                 // to the verified recovery email (no session yet).
                 FlashTwoStep.requestPasswordRecovery(cb);
-            } else if (object instanceof TLRPC.TL_auth_recoverPassword) {
+            } else if (object instanceof TLMethod_auth_recoverPassword) {
                 FlashTwoStep.recoverPassword(
-                        (TLRPC.TL_auth_recoverPassword) object,
+                        (TLMethod_auth_recoverPassword) object,
                         () -> exchangePhoneSession(cb), cb);
-} else if (object instanceof TLRPC.TL_auth_signUp) {
-                TLRPC.TL_auth_signUp req = (TLRPC.TL_auth_signUp) object;
+} else if (object instanceof TLMethod_auth_signUp) {
+                TLMethod_auth_signUp req = (TLMethod_auth_signUp) object;
                 String name = ((req.first_name == null ? "" : req.first_name) + " "
                         + (req.last_name == null ? "" : req.last_name)).trim();
                 updateProfileName(name, cb);
-            } else if (object instanceof TLRPC.TL_auth_logOut) {
+            } else if (object instanceof TLMethod_auth_logOut) {
                 String me = client().getUserId();
                 if (me != null) {
                     idMap().edit().remove("role_owner_" + me).apply();
@@ -5073,30 +5073,30 @@ public final class FlashBridge {
                 } catch (Throwable ignored) {}
                 clearAccountState(currentAccount());
                 new FlashAuth(client()).signOut();
-                ok(cb, new TLRPC.TL_auth_loggedOut());
-            } else if (object instanceof TLRPC.TL_messages_getDialogs) {
-                loadDialogs((TLRPC.TL_messages_getDialogs) object, cb);
+                ok(cb, new TLGen_auth_LoggedOut());
+            } else if (object instanceof TLMethod_messages_getDialogs) {
+                loadDialogs((TLMethod_messages_getDialogs) object, cb);
                 FlashSecret.syncSoon(false);
-            } else if (object instanceof TLRPC.TL_messages_getHistory) {
-                TLRPC.TL_messages_getHistory req = (TLRPC.TL_messages_getHistory) object;
+            } else if (object instanceof TLMethod_messages_getHistory) {
+                TLMethod_messages_getHistory req = (TLMethod_messages_getHistory) object;
                 loadHistory(req.peer, req.limit <= 0 ? 50 : req.limit,
                         req.offset_id, req.add_offset, req.min_id,
                         req.max_id, cb);
-            } else if (object instanceof TLRPC.TL_messages_getReplies) {
+            } else if (object instanceof TLMethod_messages_getReplies) {
                 // Channel comments / forum topic history. This was
                 // unhandled: the original screen got FLASH_UNSUPPORTED,
                 // its loading flag never cleared and the thread spun
                 // forever (2026-12-28).
-                TLRPC.TL_messages_getReplies req =
-                        (TLRPC.TL_messages_getReplies) object;
+                TLMethod_messages_getReplies req =
+                        (TLMethod_messages_getReplies) object;
                 loadThreadHistory(req.peer, req.msg_id,
                         req.limit <= 0 ? 50 : req.limit, req.offset_id,
                         req.add_offset, cb);
-            } else if (object instanceof TLRPC.TL_messages_getSavedHistory) {
+            } else if (object instanceof TLMethod_messages_getSavedHistory) {
                 // Saved-by-peer / channel direct-message thread.
                 // Same unhandled-request hang as getReplies.
-                TLRPC.TL_messages_getSavedHistory req =
-                        (TLRPC.TL_messages_getSavedHistory) object;
+                TLMethod_messages_getSavedHistory req =
+                        (TLMethod_messages_getSavedHistory) object;
                 loadSavedHistory(req.peer, req.parent_peer,
                         req.limit <= 0 ? 50 : req.limit, req.offset_id,
                         req.add_offset, cb);
@@ -5146,39 +5146,39 @@ public final class FlashBridge {
                         req.silent, req.schedule_date, req.random_id,
                         req.effect, req.no_webpage, req.invert_media,
                         req.rich_message, cb);
-            } else if (object instanceof TLRPC.TL_messages_getBotCallbackAnswer) {
+            } else if (object instanceof TLMethod_messages_getBotCallbackAnswer) {
                 // Inline keyboard taps (BotFather menus, bot buttons).
                 FlashEconomy.botCallback(
-                        (TLRPC.TL_messages_getBotCallbackAnswer) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_readHistory) {
-                TLRPC.TL_messages_readHistory req = (TLRPC.TL_messages_readHistory) object;
+                        (TLMethod_messages_getBotCallbackAnswer) object, cb);
+            } else if (object instanceof TLMethod_messages_readHistory) {
+                TLMethod_messages_readHistory req = (TLMethod_messages_readHistory) object;
                 readHistory(req.peer, req.max_id, cb);
-            } else if (object instanceof TLRPC.TL_contacts_search) {
-                search(((TLRPC.TL_contacts_search) object).q, cb);
-            } else if (object instanceof TLRPC.TL_contacts_getContacts) {
+            } else if (object instanceof TLMethod_contacts_search) {
+                search(((TLMethod_contacts_search) object).q, cb);
+            } else if (object instanceof TLMethod_contacts_getContacts) {
                 FlashChats.getContacts(cb);
-            } else if (object instanceof TLRPC.TL_users_getUsers) {
-                getUsers(((TLRPC.TL_users_getUsers) object).id, cb);
-            } else if (object instanceof TLRPC.TL_messages_createChat) {
-                TLRPC.TL_messages_createChat req = (TLRPC.TL_messages_createChat) object;
+            } else if (object instanceof TLMethod_users_getUsers) {
+                getUsers(((TLMethod_users_getUsers) object).id, cb);
+            } else if (object instanceof TLMethod_messages_createChat) {
+                TLMethod_messages_createChat req = (TLMethod_messages_createChat) object;
                 createGroup(req.title, req.users, req.ttl_period, cb);
-            } else if (object instanceof TLRPC.TL_channels_createChannel) {
-                TLRPC.TL_channels_createChannel req = (TLRPC.TL_channels_createChannel) object;
+            } else if (object instanceof TLMethod_channels_createChannel) {
+                TLMethod_channels_createChannel req = (TLMethod_channels_createChannel) object;
                 createChannel(req.title, req.about, req.broadcast, req.megagroup,
                         req.forum, cb);
-            } else if (object instanceof TLRPC.TL_messages_setTyping) {
-                TLRPC.TL_messages_setTyping req = (TLRPC.TL_messages_setTyping) object;
+            } else if (object instanceof TLMethod_messages_setTyping) {
+                TLMethod_messages_setTyping req = (TLMethod_messages_setTyping) object;
                 resolveChat(req.peer, new ChatResolver() {
-                    @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+                    @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                         FlashRealtimeTransport.sendTyping(chatUuid,
-                                !(req.action instanceof TLRPC.TL_sendMessageCancelAction),
+                                !(req.action instanceof TLGen_SendMessageAction_sendMessageCancelAction),
                                 req.action == null ? null
                                         : req.action.getClass()
                                                 .getSimpleName());
                     }
                     @Override public void onError() {}
                 });
-                ok(cb, new TLRPC.TL_boolTrue());
+                ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             } else if (object instanceof TL_fragment.TL_getCollectibleInfo) {
                 getCollectibleInfo(
                         (TL_fragment.TL_getCollectibleInfo) object, cb);
@@ -5219,29 +5219,29 @@ public final class FlashBridge {
                 // code was accepted and the unverified address stored.
                 TL_account.verifyEmail req = (TL_account.verifyEmail) object;
                 verifyEmailCode(emailCodeOf(req), emailPurpose(req.purpose), cb);
-            } else if (object instanceof TLRPC.TL_messages_sendReaction) {
-                sendReaction((TLRPC.TL_messages_sendReaction) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_editMessage) {
-                editMessage((TLRPC.TL_messages_editMessage) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_deleteMessages
-                    || object instanceof TLRPC.TL_channels_deleteMessages) {
-                ArrayList<Integer> ids = object instanceof TLRPC.TL_messages_deleteMessages
-                        ? ((TLRPC.TL_messages_deleteMessages) object).id
-                        : ((TLRPC.TL_channels_deleteMessages) object).id;
+            } else if (object instanceof TLMethod_messages_sendReaction) {
+                sendReaction((TLMethod_messages_sendReaction) object, cb);
+            } else if (object instanceof TLMethod_messages_editMessage) {
+                editMessage((TLMethod_messages_editMessage) object, cb);
+            } else if (object instanceof TLMethod_messages_deleteMessages
+                    || object instanceof TLMethod_channels_deleteMessages) {
+                ArrayList<Integer> ids = object instanceof TLMethod_messages_deleteMessages
+                        ? ((TLMethod_messages_deleteMessages) object).id
+                        : ((TLMethod_channels_deleteMessages) object).id;
                 // Original semantics: revoke = delete for everyone,
                 // no revoke = delete for me only. Channel deletes are
                 // always for everyone. The flag was previously dropped,
                 // so delete-for-me of another member's message failed
                 // server-side and the message resurrected on re-entry.
-                boolean revoke = object instanceof TLRPC.TL_channels_deleteMessages
-                        || ((TLRPC.TL_messages_deleteMessages) object).revoke;
+                boolean revoke = object instanceof TLMethod_channels_deleteMessages
+                        || ((TLMethod_messages_deleteMessages) object).revoke;
                 deleteMessages(ids, revoke, cb);
-            } else if (object instanceof TLRPC.TL_messages_updatePinnedMessage) {
-                TLRPC.TL_messages_updatePinnedMessage req =
-                        (TLRPC.TL_messages_updatePinnedMessage) object;
+            } else if (object instanceof TLMethod_messages_updatePinnedMessage) {
+                TLMethod_messages_updatePinnedMessage req =
+                        (TLMethod_messages_updatePinnedMessage) object;
                 resolveChat(req.peer, new ChatResolver() {
                     @Override public void onChat(String chatUuid,
-                                                 TLRPC.Peer peer) {
+                                                 TLGen_Peer peer) {
                         String messageUuid = uuidForInt(req.id);
                         if (messageUuid != null) {
                             applyPin(chatUuid, peer, req.id, messageUuid,
@@ -5278,18 +5278,18 @@ public final class FlashBridge {
                         err(cb, 400, "PEER_ID_INVALID");
                     }
                 });
-            } else if (object instanceof TLRPC.TL_messages_sendVote) {
-                sendVote((TLRPC.TL_messages_sendVote) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_toggleTodoCompleted) {
-                toggleTodo((TLRPC.TL_messages_toggleTodoCompleted) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_appendTodoList) {
-                appendTodo((TLRPC.TL_messages_appendTodoList) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_addPollAnswer) {
-                addPollAnswer((TLRPC.TL_messages_addPollAnswer) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_deletePollAnswer) {
-                deletePollAnswer((TLRPC.TL_messages_deletePollAnswer) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_getPollResults) {
-                pollResults((TLRPC.TL_messages_getPollResults) object, cb);
+            } else if (object instanceof TLMethod_messages_sendVote) {
+                sendVote((TLMethod_messages_sendVote) object, cb);
+            } else if (object instanceof TLMethod_messages_toggleTodoCompleted) {
+                toggleTodo((TLMethod_messages_toggleTodoCompleted) object, cb);
+            } else if (object instanceof TLMethod_messages_appendTodoList) {
+                appendTodo((TLMethod_messages_appendTodoList) object, cb);
+            } else if (object instanceof TLMethod_messages_addPollAnswer) {
+                addPollAnswer((TLMethod_messages_addPollAnswer) object, cb);
+            } else if (object instanceof TLMethod_messages_deletePollAnswer) {
+                deletePollAnswer((TLMethod_messages_deletePollAnswer) object, cb);
+            } else if (object instanceof TLMethod_messages_getPollResults) {
+                pollResults((TLMethod_messages_getPollResults) object, cb);
             } else if (object instanceof TL_iv.getRichMessage) {
                 // Full rich body read (original Show More): our rows
                 // always store the whole payload, so answer from the
@@ -5302,14 +5302,14 @@ public final class FlashBridge {
                 } else {
                     resolveChat(req.peer, new ChatResolver() {
                         @Override public void onChat(String chatUuid,
-                                TLRPC.Peer peer) {
+                                TLGen_Peer peer) {
                             loadMessageRow(messageUuid, row -> {
                                 if (row == null) {
                                     err(cb, 400, "MESSAGE_ID_INVALID");
                                     return;
                                 }
-                                TLRPC.TL_messages_messages res =
-                                        new TLRPC.TL_messages_messages();
+                                TLGen_messages_Messages res =
+                                        new TLGen_messages_Messages();
                                 res.messages.add(toMessage(row, peer));
                                 ok(cb, res);
                             });
@@ -5319,33 +5319,33 @@ public final class FlashBridge {
                         }
                     });
                 }
-            } else if (object instanceof TLRPC.TL_messages_getPollVotes) {
-                pollVotes((TLRPC.TL_messages_getPollVotes) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_sendScheduledMessages) {
+            } else if (object instanceof TLMethod_messages_getPollVotes) {
+                pollVotes((TLMethod_messages_getPollVotes) object, cb);
+            } else if (object instanceof TLMethod_messages_sendScheduledMessages) {
                 sendScheduledNow(
-                        (TLRPC.TL_messages_sendScheduledMessages) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_deleteScheduledMessages) {
+                        (TLMethod_messages_sendScheduledMessages) object, cb);
+            } else if (object instanceof TLMethod_messages_deleteScheduledMessages) {
                 deleteScheduled(
-                        (TLRPC.TL_messages_deleteScheduledMessages) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_getScheduledHistory
-                    || object instanceof TLRPC.TL_messages_getScheduledMessages) {
+                        (TLMethod_messages_deleteScheduledMessages) object, cb);
+            } else if (object instanceof TLMethod_messages_getScheduledHistory
+                    || object instanceof TLMethod_messages_getScheduledMessages) {
                 scheduledHistory(object, cb);
             } else if (object instanceof TL_account.getWebPagePreview) {
                 webPagePreview((TL_account.getWebPagePreview) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_getMessageEditData) {
+            } else if (object instanceof TLMethod_messages_getMessageEditData) {
                 // Original edit-data probe: caption/text editable on
                 // our server for own messages within the edit window
                 // the UI already enforced before showing Edit.
-                TLRPC.TL_messages_messageEditData data =
-                        new TLRPC.TL_messages_messageEditData();
+                TLGen_messages_MessageEditData data =
+                        new TLGen_messages_MessageEditData();
                 data.caption = true;
                 ok(cb, data);
-            } else if (object instanceof TLRPC.TL_updates_getState) {
+            } else if (object instanceof TLMethod_updates_getState) {
                 // Was FLASH_UNSUPPORTED: loadCurrentState retries on any
                 // non-401 error, so startup spun on this request and the
                 // chat list never got its sync trigger. Answer a real
                 // state and run a full dialog sync behind it.
-                TLRPC.TL_updates_state state = new TLRPC.TL_updates_state();
+                TLGen_updates_State state = new TLGen_updates_State();
                 state.pts = 1;
                 state.qts = 0;
                 state.seq = 0;
@@ -5358,9 +5358,9 @@ public final class FlashBridge {
                     client().ensureFreshSession();
                     loadDialogs(null);
                 }
-            } else if (object instanceof TLRPC.TL_updates_getDifference) {
-                TLRPC.TL_updates_getDifference req =
-                        (TLRPC.TL_updates_getDifference) object;
+            } else if (object instanceof TLMethod_updates_getDifference) {
+                TLMethod_updates_getDifference req =
+                        (TLMethod_updates_getDifference) object;
                 if (req.pts <= 1) {
                     // No pts log on our server: first sync is a full
                     // resetDialogs (getPinnedDialogs + getDialogs), which
@@ -5368,71 +5368,71 @@ public final class FlashBridge {
                     // is what unsticks a Welcome/empty list whose local
                     // cache and load offset were poisoned by an earlier
                     // empty page.
-                    TLRPC.TL_updates_differenceTooLong tooLong =
-                            new TLRPC.TL_updates_differenceTooLong();
+                    TLGen_updates_Difference_differenceTooLong tooLong =
+                            new TLGen_updates_Difference_differenceTooLong();
                     tooLong.pts = 2;
                     ok(cb, tooLong);
                 } else {
-                    TLRPC.TL_updates_differenceEmpty empty =
-                            new TLRPC.TL_updates_differenceEmpty();
+                    TLGen_updates_Difference_differenceEmpty empty =
+                            new TLGen_updates_Difference_differenceEmpty();
                     empty.date = (int) (System.currentTimeMillis() / 1000);
                     empty.seq = 0;
                     ok(cb, empty);
                     if (client().isLoggedIn()) loadDialogs(null);
                 }
-            } else if (object instanceof TLRPC.TL_messages_getOutboxReadDate) {
-                TLRPC.TL_messages_getOutboxReadDate req =
-                        (TLRPC.TL_messages_getOutboxReadDate) object;
+            } else if (object instanceof TLMethod_messages_getOutboxReadDate) {
+                TLMethod_messages_getOutboxReadDate req =
+                        (TLMethod_messages_getOutboxReadDate) object;
                 outboxReadDate(req.peer, req.msg_id, cb);
-            } else if (object instanceof TLRPC.TL_messages_getMessageReadParticipants) {
-                TLRPC.TL_messages_getMessageReadParticipants req =
-                        (TLRPC.TL_messages_getMessageReadParticipants) object;
+            } else if (object instanceof TLMethod_messages_getMessageReadParticipants) {
+                TLMethod_messages_getMessageReadParticipants req =
+                        (TLMethod_messages_getMessageReadParticipants) object;
                 messageReadParticipants(req.peer, req.msg_id, cb);
-            } else if (object instanceof TLRPC.TL_messages_readMessageContents) {
+            } else if (object instanceof TLMethod_messages_readMessageContents) {
                 readMessageContents(
-                        ((TLRPC.TL_messages_readMessageContents) object).id, cb);
-            } else if (object instanceof TLRPC.TL_channels_readMessageContents) {
+                        ((TLMethod_messages_readMessageContents) object).id, cb);
+            } else if (object instanceof TLMethod_channels_readMessageContents) {
                 readMessageContents(
-                        ((TLRPC.TL_channels_readMessageContents) object).id, cb);
-            } else if (object instanceof TLRPC.TL_messages_getMessagesViews) {
-                TLRPC.TL_messages_getMessagesViews req =
-                        (TLRPC.TL_messages_getMessagesViews) object;
+                        ((TLMethod_channels_readMessageContents) object).id, cb);
+            } else if (object instanceof TLMethod_messages_getMessagesViews) {
+                TLMethod_messages_getMessagesViews req =
+                        (TLMethod_messages_getMessagesViews) object;
                 messagesViews(req, cb);
-            } else if (object instanceof TLRPC.TL_messages_getOnlines) {
-                chatOnlines(((TLRPC.TL_messages_getOnlines) object).peer, cb);
-            } else if (object instanceof TLRPC.TL_messages_getPollResults) {
-                TLRPC.TL_messages_getPollResults req =
-                        (TLRPC.TL_messages_getPollResults) object;
+            } else if (object instanceof TLMethod_messages_getOnlines) {
+                chatOnlines(((TLMethod_messages_getOnlines) object).peer, cb);
+            } else if (object instanceof TLMethod_messages_getPollResults) {
+                TLMethod_messages_getPollResults req =
+                        (TLMethod_messages_getPollResults) object;
                 pollResults(req.peer, req.msg_id, cb);
-            } else if (object instanceof TLRPC.TL_messages_hidePeerSettingsBar) {
+            } else if (object instanceof TLMethod_messages_hidePeerSettingsBar) {
                 // Persisted per-peer in FlashLedger (was bare boolTrue,
                 // so the bar came back on every reopen/device).
                 FlashLedger.handle(object, cb);
-            } else if (object instanceof TLRPC.TL_updates_getChannelDifference) {
+            } else if (object instanceof TLMethod_updates_getChannelDifference) {
                 // No pts log on our server: realtime + dialog resync is
                 // the channel sync path. Answering empty/final stops the
                 // original difference loop erroring in the background;
                 // the resync behind it delivers anything missed.
-                TLRPC.TL_updates_getChannelDifference req =
-                        (TLRPC.TL_updates_getChannelDifference) object;
-                TLRPC.TL_updates_channelDifferenceEmpty empty =
-                        new TLRPC.TL_updates_channelDifferenceEmpty();
+                TLMethod_updates_getChannelDifference req =
+                        (TLMethod_updates_getChannelDifference) object;
+                TLGen_updates_ChannelDifference_channelDifferenceEmpty empty =
+                        new TLGen_updates_ChannelDifference_channelDifferenceEmpty();
                 empty.isFinal = true;
                 empty.pts = Math.max(1, req.pts);
                 ok(cb, empty);
                 if (client().isLoggedIn()) loadDialogs(null);
-            } else if (object instanceof TLRPC.TL_messages_unpinAllMessages) {
-                TLRPC.TL_messages_unpinAllMessages req =
-                        (TLRPC.TL_messages_unpinAllMessages) object;
+            } else if (object instanceof TLMethod_messages_unpinAllMessages) {
+                TLMethod_messages_unpinAllMessages req =
+                        (TLMethod_messages_unpinAllMessages) object;
                 unpinAllMessages(req.peer, cb);
-            } else if (object instanceof TLRPC.TL_messages_getMessageReactionsList) {
-                TLRPC.TL_messages_getMessageReactionsList req =
-                        (TLRPC.TL_messages_getMessageReactionsList) object;
+            } else if (object instanceof TLMethod_messages_getMessageReactionsList) {
+                TLMethod_messages_getMessageReactionsList req =
+                        (TLMethod_messages_getMessageReactionsList) object;
                 messageReactionsList(req.peer, req.id, req.reaction,
                         req.limit, req.offset, cb);
-            } else if (object instanceof TLRPC.TL_messages_getMessagesReactions) {
-                TLRPC.TL_messages_getMessagesReactions req =
-                        (TLRPC.TL_messages_getMessagesReactions) object;
+            } else if (object instanceof TLMethod_messages_getMessagesReactions) {
+                TLMethod_messages_getMessagesReactions req =
+                        (TLMethod_messages_getMessagesReactions) object;
                 messagesReactions(req.peer, req.id, cb);
             } else if (FlashSecret.handle(object, cb)) {
                 // secret chats: DH/invite/accept/ciphertext relay
@@ -5694,13 +5694,13 @@ public final class FlashBridge {
                                     FileLog.e(e);
                                 }
                             }
-                            TLRPC.TL_auth_sentCode res = new TLRPC.TL_auth_sentCode();
+                            TLGen_auth_SentCode res = new TLGen_auth_SentCode();
                             res.phone_code_hash = pendingSessionId[currentAccount()];
                             // Bot verification, NOT SMS: original code screen
                             // auto-completes behind itself once the bot
                             // session is verified (pollBotVerification).
-                            TLRPC.TL_auth_sentCodeTypeApp type =
-                                    new TLRPC.TL_auth_sentCodeTypeApp();
+                            TLGen_auth_SentCodeType_sentCodeTypeApp type =
+                                    new TLGen_auth_SentCodeType_sentCodeTypeApp();
                             type.length = 6;
                             res.type = type;
                             res.timeout = 60;
@@ -5866,10 +5866,10 @@ public final class FlashBridge {
                             if ((name == null || name.trim().isEmpty()
                                     || "Telegram".equals(name.trim()))
                                     && (first == null || first.trim().isEmpty())) {
-                                ok(cb, new TLRPC.TL_auth_authorizationSignUpRequired());
+                                ok(cb, new TLGen_auth_Authorization_authorizationSignUpRequired());
                             } else {
-                                TLRPC.TL_auth_authorization res =
-                                        new TLRPC.TL_auth_authorization();
+                                TLGen_auth_Authorization res =
+                                        new TLGen_auth_Authorization();
                                 res.user = toUser(profile, true);
                                 ok(cb, res);
                             }
@@ -6116,8 +6116,8 @@ public final class FlashBridge {
                     new JSONObject().put("p_users", array),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            TLRPC.TL_updates updates =
-                                    new TLRPC.TL_updates();
+                            TLGen_Updates_updates updates =
+                                    new TLGen_Updates_updates();
                             for (int i = 0; i < rows.length(); i++) {
                                 JSONObject row = rows.optJSONObject(i);
                                 if (row == null) continue;
@@ -6148,11 +6148,11 @@ public final class FlashBridge {
 
     /** Original status shapes: online / offline(expires=last seen) /
      *  recently / last week / last month for privacy-hidden stamps. */
-    static TLRPC.UserStatus statusOf(boolean online, long lastSeenEpoch,
+    static TLGen_UserStatus statusOf(boolean online, long lastSeenEpoch,
                                      boolean approx) {
         if (online && !approx) {
-            TLRPC.TL_userStatusOnline status =
-                    new TLRPC.TL_userStatusOnline();
+            TLGen_UserStatus_userStatusOnline status =
+                    new TLGen_UserStatus_userStatusOnline();
             status.expires = (int) (System.currentTimeMillis() / 1000)
                     + 150;
             return status;
@@ -6161,15 +6161,15 @@ public final class FlashBridge {
             long age = lastSeenEpoch <= 0 ? Long.MAX_VALUE
                     : System.currentTimeMillis() / 1000 - lastSeenEpoch;
             if (age < 3L * 24 * 3600) {
-                return new TLRPC.TL_userStatusRecently();
+                return new TLGen_UserStatus_userStatusRecently();
             }
             if (age < 7L * 24 * 3600) {
-                return new TLRPC.TL_userStatusLastWeek();
+                return new TLGen_UserStatus_userStatusLastWeek();
             }
-            return new TLRPC.TL_userStatusLastMonth();
+            return new TLGen_UserStatus_userStatusLastMonth();
         }
-        TLRPC.TL_userStatusOffline status =
-                new TLRPC.TL_userStatusOffline();
+        TLGen_UserStatus_userStatusOffline status =
+                new TLGen_UserStatus_userStatusOffline();
         status.expires = (int) lastSeenEpoch;
         return status;
     }
@@ -6198,15 +6198,15 @@ public final class FlashBridge {
 
     // ---------- conversion ----------
 
-    static TLRPC.TL_user toUser(JSONObject profile, boolean self) {
-        TLRPC.TL_user user = new TLRPC.TL_user();
+    static TLGen_User_user toUser(JSONObject profile, boolean self) {
+        TLGen_User_user user = new TLGen_User_user();
         if (profile == null) {
             user.id = longId(client().getUserId());
             user.first_name = "";
             user.last_name = "";
             user.self = self;
             user.photo = new TLRPC.TL_userProfilePhotoEmpty();
-            user.status = new TLRPC.TL_userStatusOffline();
+            user.status = new TLGen_UserStatus_userStatusOffline();
             user.access_hash = user.id;
             if (self && !selfPhone().isEmpty()) user.phone = selfPhone();
             applyUserFlags(user);
@@ -6264,7 +6264,7 @@ public final class FlashBridge {
             for (JSONObject r : rows) {
                 String name = cleanText(r.optString("username", null));
                 if (name == null) continue;
-                TLRPC.TL_username u = new TLRPC.TL_username();
+                TLGen_Username u = new TLGen_Username();
                 u.username = name;
                 u.active = r.optBoolean("is_active",
                         r.optBoolean("active", true));
@@ -6280,14 +6280,14 @@ public final class FlashBridge {
             }
             if (username != null) {
                 boolean present = false;
-                for (TLRPC.TL_username u : user.usernames) {
+                for (TLGen_Username u : user.usernames) {
                     if (username.equalsIgnoreCase(u.username)) {
                         present = true;
                         break;
                     }
                 }
                 if (!present) {
-                    TLRPC.TL_username active = new TLRPC.TL_username();
+                    TLGen_Username active = new TLGen_Username();
                     active.username = username;
                     active.active = true;
                     // Fallback primary with no premium row is an
@@ -6298,7 +6298,7 @@ public final class FlashBridge {
                 }
                 user.username = username;
             } else {
-                for (TLRPC.TL_username u : user.usernames) {
+                for (TLGen_Username u : user.usernames) {
                     if (u.active) {
                         user.username = u.username;
                         break;
@@ -6401,19 +6401,19 @@ public final class FlashBridge {
         user.emoji_status = emojiStatusOf(profile);
         Integer storyMax = storiesMaxByUser[currentAccount()].get(uid);
         if (storyMax != null && storyMax > 0) {
-            TLRPC.TL_recentStory recent = new TLRPC.TL_recentStory();
+            TLGen_RecentStory recent = new TLGen_RecentStory();
             recent.max_id = storyMax;
             recent.flags |= 1 << 1;
             user.stories_max_id = recent;
         }
         String lastSeen = profile.optString("last_seen_at", "");
         if (self) {
-            TLRPC.TL_userStatusOnline status = new TLRPC.TL_userStatusOnline();
+            TLGen_UserStatus_userStatusOnline status = new TLGen_UserStatus_userStatusOnline();
             status.expires = (int) (System.currentTimeMillis() / 1000) + 300;
             user.status = status;
         } else if (user.bot) {
             // Bots have no last-seen in the original UI.
-            user.status = new TLRPC.TL_userStatusOffline();
+            user.status = new TLGen_UserStatus_userStatusOffline();
         } else {
             long[] presence = uid == null ? null
                     : presenceByUser[currentAccount()].get(uid);
@@ -6427,15 +6427,15 @@ public final class FlashBridge {
             } else {
                 // Unknown yet (presence fetch in flight): original
                 // "recently", never a fake epoch-0 "long time ago".
-                user.status = new TLRPC.TL_userStatusRecently();
+                user.status = new TLGen_UserStatus_userStatusRecently();
             }
         }
         if (self && selfFreeze() != null) {
             JSONObject account = selfFreeze().optJSONObject("account");
             if (account != null && account.optBoolean("active")) {
                 user.restricted = true;
-                TLRPC.RestrictionReason reason =
-                        new TLRPC.RestrictionReason();
+                TLGen_RestrictionReason reason =
+                        new TLGen_RestrictionReason();
                 reason.platform = "all";
                 reason.reason = "freeze";
                 StringBuilder text = new StringBuilder(
@@ -6503,8 +6503,8 @@ public final class FlashBridge {
      *  fuller object in the same payload. Only keys ABSENT from the
      *  new row are unknown; an explicit "" is a server answer
      *  (removed/hidden) and is never overwritten. */
-    private static void mergeKnownIdentity(TLRPC.TL_user known,
-            TLRPC.TL_user user, JSONObject profile) {
+    private static void mergeKnownIdentity(TLGen_User_user known,
+            TLGen_User_user user, JSONObject profile) {
         try {
             if (!profile.has("avatar_url") && known.photo != null
                     && !(known.photo
@@ -6540,7 +6540,7 @@ public final class FlashBridge {
         } catch (Exception ignored) {}
     }
 
-    private static void preserveCachedIdentity(TLRPC.TL_user user,
+    private static void preserveCachedIdentity(TLGen_User_user user,
             JSONObject profile) {
         try {
             boolean needUsername = !profile.has("username")
@@ -6567,7 +6567,7 @@ public final class FlashBridge {
             if (!needUsername && !needName && !needPhoto
                     && !needBadges && !needEmoji && !needUsernames
                     && !needContact) return;
-            TLRPC.User cached = null;
+            TLGen_User cached = null;
             try {
                 cached = MessagesController.getInstance(
                         currentAccount()).getUser(user.id);
@@ -6585,8 +6585,8 @@ public final class FlashBridge {
                                 self.optString("username", null));
                         if (name != null) {
                             user.username = name;
-                            TLRPC.TL_username active =
-                                    new TLRPC.TL_username();
+                            TLGen_Username active =
+                                    new TLGen_Username();
                             active.username = name;
                             active.active = true;
                             active.editable = true;
@@ -6805,11 +6805,11 @@ public final class FlashBridge {
      * null user.photo / first_name when entering private, bot and group
      * chats. Set every flag for every field we populated.
      */
-    static void applyUserFlags(TLRPC.TL_user user) {
+    static void applyUserFlags(TLGen_User_user user) {
         if (user.first_name == null) user.first_name = "";
         if (user.last_name == null) user.last_name = "";
         if (user.photo == null) user.photo = new TLRPC.TL_userProfilePhotoEmpty();
-        if (user.status == null) user.status = new TLRPC.TL_userStatusOffline();
+        if (user.status == null) user.status = new TLGen_UserStatus_userStatusOffline();
         user.flags |= 1;          // access_hash
         user.flags |= 1 << 1;     // first_name
         user.flags |= 1 << 2;     // last_name
@@ -6908,8 +6908,8 @@ public final class FlashBridge {
         return idMapString("bot" + id);
     }
 
-    static TLRPC.TL_user botUser(JSONObject bot) {
-        TLRPC.TL_user user = new TLRPC.TL_user();
+    static TLGen_User_user botUser(JSONObject bot) {
+        TLGen_User_user user = new TLGen_User_user();
         String botId = bot.optString("id");
         user.id = longId(botId);
         String botName = cleanText(bot.optString("display_name", null));
@@ -6926,7 +6926,7 @@ public final class FlashBridge {
                 : me != null && me.equals(bot.optString("owner_id", ""));
         if (username != null) {
             user.username = username;
-            TLRPC.TL_username active = new TLRPC.TL_username();
+            TLGen_Username active = new TLGen_Username();
             active.username = username;
             active.active = true;
             // Bot usernames are ordinary names (tap copies); editing
@@ -6984,10 +6984,10 @@ public final class FlashBridge {
                 invalidateAvatarCache(botId);
             }
         }
-        user.status = new TLRPC.TL_userStatusOffline();
+        user.status = new TLGen_UserStatus_userStatusOffline();
         // Partial bot row: absent name/username/photo inherit cache.
         try {
-            TLRPC.User cachedBot = cachedUser(user.id);
+            TLGen_User cachedBot = cachedUser(user.id);
             if (cachedBot != null) {
                 if (!bot.has("display_name") && !bot.has("username")
                         && (user.first_name == null
@@ -7034,7 +7034,7 @@ public final class FlashBridge {
     }
 
     static void loadBots(ArrayList<String> ids, UsersCallback callback) {
-        ArrayList<TLRPC.User> result = new ArrayList<>();
+        ArrayList<TLGen_User> result = new ArrayList<>();
         // Exactly-once answer: a throw mapping one bot row was
         // swallowed by safeSuccess and every caller waiting on this
         // callback (chat list included) hung forever.
@@ -7130,8 +7130,8 @@ public final class FlashBridge {
         botRowCache[currentAccount()].put(bot.optString("id"), bot);
         botRowCacheAt[currentAccount()].put(bot.optString("id"),
                 System.currentTimeMillis());
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
-        TLRPC.TL_user user = botUser(bot);
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
+        TLGen_User_user user = botUser(bot);
         updates.users.add(user);
         TL_update.TL_updateUserName update = new TL_update.TL_updateUserName();
         update.user_id = user.id;
@@ -7209,14 +7209,14 @@ public final class FlashBridge {
     // row) always win. Server title/name can never be blank (v58
     // guard), so an empty title/name is always "unknown", never a
     // removal.
-    static TLRPC.Chat cachedChat(long id) {
+    static TLGen_Chat cachedChat(long id) {
         try {
             return MessagesController.getInstance(
                     currentAccount()).getChat(id);
         } catch (Exception ignored) { return null; }
     }
 
-    static TLRPC.User cachedUser(long id) {
+    static TLGen_User cachedUser(long id) {
         try {
             return MessagesController.getInstance(
                     currentAccount()).getUser(id);
@@ -7230,9 +7230,9 @@ public final class FlashBridge {
 
     /** Last-line merge for any Chat object about to enter the
      *  original cache, whatever constructed it. */
-    static void sanitizeChatIdentity(TLRPC.Chat chat) {
+    static void sanitizeChatIdentity(TLGen_Chat chat) {
         if (chat == null || chat.id == 0) return;
-        TLRPC.Chat cached = cachedChat(chat.id);
+        TLGen_Chat cached = cachedChat(chat.id);
         if (cached == null || cached == chat) return;
         if ((chat.title == null || chat.title.isEmpty())
                 && cached.title != null && !cached.title.isEmpty()) {
@@ -7256,9 +7256,9 @@ public final class FlashBridge {
         }
     }
 
-    static void sanitizeUserIdentity(TLRPC.User user) {
+    static void sanitizeUserIdentity(TLGen_User user) {
         if (user == null || user.id == 0) return;
-        TLRPC.User cached = cachedUser(user.id);
+        TLGen_User cached = cachedUser(user.id);
         if (cached == null || cached == user) return;
         if ((user.first_name == null || user.first_name.isEmpty())
                 && cached.first_name != null
@@ -7292,51 +7292,51 @@ public final class FlashBridge {
      *  from, so no construction path bypasses the merge. */
     static void sanitizeIdentityResult(Object res) {
         try {
-            java.util.List<TLRPC.Chat> chats = null;
-            java.util.List<TLRPC.User> users = null;
-            if (res instanceof TLRPC.TL_updates) {
-                chats = ((TLRPC.TL_updates) res).chats;
-                users = ((TLRPC.TL_updates) res).users;
-            } else if (res instanceof TLRPC.TL_messages_dialogs) {
-                chats = ((TLRPC.TL_messages_dialogs) res).chats;
-                users = ((TLRPC.TL_messages_dialogs) res).users;
-            } else if (res instanceof TLRPC.TL_messages_messages) {
-                chats = ((TLRPC.TL_messages_messages) res).chats;
-                users = ((TLRPC.TL_messages_messages) res).users;
-            } else if (res instanceof TLRPC.TL_messages_chatFull) {
-                chats = ((TLRPC.TL_messages_chatFull) res).chats;
-                users = ((TLRPC.TL_messages_chatFull) res).users;
-                TLRPC.ChatFull full =
-                        ((TLRPC.TL_messages_chatFull) res).full_chat;
+            java.util.List<TLGen_Chat> chats = null;
+            java.util.List<TLGen_User> users = null;
+            if (res instanceof TLGen_Updates_updates) {
+                chats = ((TLGen_Updates_updates) res).chats;
+                users = ((TLGen_Updates_updates) res).users;
+            } else if (res instanceof TLGen_messages_Dialogs) {
+                chats = ((TLGen_messages_Dialogs) res).chats;
+                users = ((TLGen_messages_Dialogs) res).users;
+            } else if (res instanceof TLGen_messages_Messages) {
+                chats = ((TLGen_messages_Messages) res).chats;
+                users = ((TLGen_messages_Messages) res).users;
+            } else if (res instanceof TLGen_messages_ChatFull) {
+                chats = ((TLGen_messages_ChatFull) res).chats;
+                users = ((TLGen_messages_ChatFull) res).users;
+                TLGen_ChatFull full =
+                        ((TLGen_messages_ChatFull) res).full_chat;
                 if (full != null && full.participants_count == 0) {
-                    TLRPC.Chat cached = cachedChat(full.id);
+                    TLGen_Chat cached = cachedChat(full.id);
                     if (cached != null
                             && cached.participants_count > 0) {
                         full.participants_count =
                                 cached.participants_count;
                     }
                 }
-            } else if (res instanceof TLRPC.TL_users_userFull) {
-                users = ((TLRPC.TL_users_userFull) res).users;
-                chats = ((TLRPC.TL_users_userFull) res).chats;
-            } else if (res instanceof TLRPC.TL_contacts_found) {
-                chats = ((TLRPC.TL_contacts_found) res).chats;
-                users = ((TLRPC.TL_contacts_found) res).users;
-            } else if (res instanceof TLRPC.TL_messages_chats) {
-                chats = ((TLRPC.TL_messages_chats) res).chats;
-            } else if (res instanceof TLRPC.TL_channels_channelParticipants) {
-                users = ((TLRPC.TL_channels_channelParticipants) res).users;
-                chats = ((TLRPC.TL_channels_channelParticipants) res).chats;
-            } else if (res instanceof TLRPC.Chat) {
-                sanitizeChatIdentity((TLRPC.Chat) res);
-            } else if (res instanceof TLRPC.User) {
-                sanitizeUserIdentity((TLRPC.User) res);
+            } else if (res instanceof TLGen_users_UserFull) {
+                users = ((TLGen_users_UserFull) res).users;
+                chats = ((TLGen_users_UserFull) res).chats;
+            } else if (res instanceof TLGen_contacts_Found) {
+                chats = ((TLGen_contacts_Found) res).chats;
+                users = ((TLGen_contacts_Found) res).users;
+            } else if (res instanceof TLGen_messages_Chats) {
+                chats = ((TLGen_messages_Chats) res).chats;
+            } else if (res instanceof TLGen_channels_ChannelParticipants_channelParticipants) {
+                users = ((TLGen_channels_ChannelParticipants_channelParticipants) res).users;
+                chats = ((TLGen_channels_ChannelParticipants_channelParticipants) res).chats;
+            } else if (res instanceof TLGen_Chat) {
+                sanitizeChatIdentity((TLGen_Chat) res);
+            } else if (res instanceof TLGen_User) {
+                sanitizeUserIdentity((TLGen_User) res);
             }
             if (chats != null) {
-                for (TLRPC.Chat chat : chats) sanitizeChatIdentity(chat);
+                for (TLGen_Chat chat : chats) sanitizeChatIdentity(chat);
             }
             if (users != null) {
-                for (TLRPC.User user : users) sanitizeUserIdentity(user);
+                for (TLGen_User user : users) sanitizeUserIdentity(user);
             }
         } catch (Exception ignored) {}
     }
@@ -7357,11 +7357,11 @@ public final class FlashBridge {
         ids.add(chatUuid);
         loadChatsIdentity(ids, chats -> {
             if (chats.isEmpty()) return;
-            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
             updates.chats.addAll(chats);
-            TLRPC.Chat chat = chats.get(0);
-            if (chat instanceof TLRPC.TL_channel
-                    || chat instanceof TLRPC.TL_community) {
+            TLGen_Chat chat = chats.get(0);
+            if (chat instanceof TLGen_Chat_channel
+                    || chat instanceof TLGen_Chat_community) {
                 TL_update.TL_updateChannel update =
                         new TL_update.TL_updateChannel();
                 update.channel_id = chat.id;
@@ -7380,7 +7380,7 @@ public final class FlashBridge {
      *  setof jsonb. Empty result = not visible / pre-v58 server. */
     static void loadChatsIdentity(ArrayList<String> ids,
             ChatsCallback callback) {
-        ArrayList<TLRPC.Chat> result = new ArrayList<>();
+        ArrayList<TLGen_Chat> result = new ArrayList<>();
         if (ids == null || ids.isEmpty()) {
             callback.onChats(result);
             return;
@@ -7416,7 +7416,7 @@ public final class FlashBridge {
         }
     }
 
-    static TLRPC.Chat toChat(JSONObject chat, int participants) {
+    static TLGen_Chat toChat(JSONObject chat, int participants) {
         String chatUuidEarly = cleanText(chat.optString("id", null));
         String type = cleanText(chat.optString("type", null));
         boolean typeKnown = type != null;
@@ -7425,12 +7425,12 @@ public final class FlashBridge {
             // channel into a basic group in profile/edit (0 members,
             // Add Member, Group name) while description still loaded.
             type = chatTypeCache[currentAccount()].get(chatUuidEarly);
-            TLRPC.Chat cachedEarly = cachedChat(longId(chatUuidEarly));
-            if (type == null && cachedEarly instanceof TLRPC.TL_community) {
+            TLGen_Chat cachedEarly = cachedChat(longId(chatUuidEarly));
+            if (type == null && cachedEarly instanceof TLGen_Chat_community) {
                 type = "community";
             } else if (type == null
-                    && cachedEarly instanceof TLRPC.TL_channel) {
-                TLRPC.TL_channel ch = (TLRPC.TL_channel) cachedEarly;
+                    && cachedEarly instanceof TLGen_Chat_channel) {
+                TLGen_Chat_channel ch = (TLGen_Chat_channel) cachedEarly;
                 type = ch.broadcast ? "channel"
                         : ch.forum ? "forum" : "megagroup";
             }
@@ -7438,12 +7438,12 @@ public final class FlashBridge {
         }
         if (type == null) type = "group";
         FlashCommunities.noteRow(chat);
-        TLRPC.Chat result;
+        TLGen_Chat result;
         if ("community".equals(type)) {
-            result = new TLRPC.TL_community();
+            result = new TLGen_Chat_community();
         } else if ("channel".equals(type) || "megagroup".equals(type) || "forum".equals(type)
                 || "monoforum".equals(type)) {
-            TLRPC.TL_channel channel = new TLRPC.TL_channel();
+            TLGen_Chat_channel channel = new TLGen_Chat_channel();
             channel.broadcast = "channel".equals(type)
                     || "monoforum".equals(type);
             channel.megagroup = !"channel".equals(type)
@@ -7452,7 +7452,7 @@ public final class FlashBridge {
                     || "monoforum".equals(type);
             result = channel;
         } else {
-            result = new TLRPC.TL_chat();
+            result = new TLGen_Chat_chat();
         }
         String chatId = chat.optString("id");
         result.id = longId(chatId);
@@ -7485,7 +7485,7 @@ public final class FlashBridge {
             result.level = chat.optInt("_boost_level",
                     chat.optInt("boost_level", 0));
         } else {
-            TLRPC.Chat cachedLevel = cachedChat(result.id);
+            TLGen_Chat cachedLevel = cachedChat(result.id);
             result.level = cachedLevel == null ? 0 : cachedLevel.level;
         }
         if (result.level > 0) result.flags |= 1024;
@@ -7536,7 +7536,7 @@ public final class FlashBridge {
             for (JSONObject r : rows) {
                 String name = cleanText(r.optString("username", null));
                 if (name == null) continue;
-                TLRPC.TL_username u = new TLRPC.TL_username();
+                TLGen_Username u = new TLGen_Username();
                 u.username = name;
                 u.active = r.optBoolean("is_active",
                         r.optBoolean("active", true));
@@ -7546,14 +7546,14 @@ public final class FlashBridge {
             }
             if (username != null) {
                 boolean present = false;
-                for (TLRPC.TL_username u : result.usernames) {
+                for (TLGen_Username u : result.usernames) {
                     if (username.equalsIgnoreCase(u.username)) {
                         present = true;
                         break;
                     }
                 }
                 if (!present) {
-                    TLRPC.TL_username active = new TLRPC.TL_username();
+                    TLGen_Username active = new TLGen_Username();
                     active.username = username;
                     active.active = true;
                     active.editable = true;
@@ -7561,7 +7561,7 @@ public final class FlashBridge {
                 }
                 result.username = username;
             } else {
-                for (TLRPC.TL_username u : result.usernames) {
+                for (TLGen_Username u : result.usernames) {
                     if (u.active) {
                         result.username = u.username;
                         break;
@@ -7571,7 +7571,7 @@ public final class FlashBridge {
         }
         result.linked_community_id =
                 FlashCommunities.linkedCommunityLong(chat);
-        if (result instanceof TLRPC.TL_community) {
+        if (result instanceof TLGen_Chat_community) {
             result.collapsed_in_dialogs =
                     chat.optBoolean("_collapsed", false);
             // TL_community wire: FLAG_13 access_hash, FLAG_14
@@ -7670,12 +7670,12 @@ public final class FlashBridge {
                 && exceptionActive(chat.optJSONObject("_banned_rights"))) {
             result.default_banned_rights = result.banned_rights;
         }
-        if (result instanceof TLRPC.TL_channel) {
-            ((TLRPC.TL_channel) result).signatures = chat.has("signatures")
+        if (result instanceof TLGen_Chat_channel) {
+            ((TLGen_Chat_channel) result).signatures = chat.has("signatures")
                     ? chat.optBoolean("signatures", false)
                     : Boolean.TRUE.equals(signaturesOf(chatId));
             JSONObject perms = chat.optJSONObject("permissions");
-            ((TLRPC.TL_channel) result).gigagroup = perms != null
+            ((TLGen_Chat_channel) result).gigagroup = perms != null
                     && perms.optBoolean("gigagroup", false);
         }
         preserveCachedChatIdentity(result, chat, typeKnown);
@@ -7691,7 +7691,7 @@ public final class FlashBridge {
         // access_hash, admin/banned/default rights, participants_count,
         // usernames, color and emoji status (null rights/photo fields
         // then crashed original group/channel screens on re-entry).
-        if (result instanceof TLRPC.TL_community) {
+        if (result instanceof TLGen_Chat_community) {
             // Only creator/left/min/collapsed/admin/default-banned are
             // on the TL_community wire; username/color/etc. do not exist
             // upstream for communities and must not be flagged.
@@ -7700,7 +7700,7 @@ public final class FlashBridge {
             if (result.default_banned_rights != null) {
                 result.flags |= 1 << 18;
             }
-        } else if (result instanceof TLRPC.TL_channel) {
+        } else if (result instanceof TLGen_Chat_channel) {
             result.flags |= 1 << 13; // access_hash
             if (result.username != null) result.flags |= 1 << 6;
             result.flags |= 1 << 14; // admin_rights
@@ -7730,10 +7730,10 @@ public final class FlashBridge {
     }
 
 
-    private static void preserveCachedChatIdentity(TLRPC.Chat result,
+    private static void preserveCachedChatIdentity(TLGen_Chat result,
             JSONObject chat, boolean typeKnown) {
         try {
-            TLRPC.Chat cached = cachedChat(result.id);
+            TLGen_Chat cached = cachedChat(result.id);
             if (cached == null || cached == result) return;
             String type = cleanText(chat.optString("type", null));
             if ((result.title == null || result.title.isEmpty())
@@ -7906,7 +7906,7 @@ public final class FlashBridge {
                 org.telegram.messenger.MessagesController mc =
                         org.telegram.messenger.MessagesController
                                 .getInstance(currentAccount());
-                TLRPC.ChatFull full = mc.getChatFull(chatLongId);
+                TLGen_ChatFull full = mc.getChatFull(chatLongId);
                 if (full != null) {
                     full.about = value;
                     org.telegram.messenger.NotificationCenter
@@ -7934,7 +7934,7 @@ public final class FlashBridge {
                 org.telegram.messenger.MessagesController mc =
                         org.telegram.messenger.MessagesController
                                 .getInstance(currentAccount());
-                TLRPC.UserFull full = mc.getUserFull(userLongId);
+                TLGen_UserFull full = mc.getUserFull(userLongId);
                 if (full != null) {
                     full.about = value;
                     if (value.isEmpty()) full.flags &= ~(1 << 1);
@@ -8114,9 +8114,9 @@ public final class FlashBridge {
         return json;
     }
 
-    static TLRPC.Peer peerFor(String type, String chatUuid, String otherUserUuid) {
+    static TLGen_Peer peerFor(String type, String chatUuid, String otherUserUuid) {
         if ("direct".equals(type) && otherUserUuid != null) {
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = longId(otherUserUuid);
             return peer;
         }
@@ -8126,11 +8126,11 @@ public final class FlashBridge {
             // toChat() builds a TL_channel for these types; the dialog /
             // message peer must be TL_peerChannel too, or original code
             // looks up a basic chat that does not exist.
-            TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
+            TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
             peer.channel_id = longId(chatUuid);
             return peer;
         }
-        TLRPC.TL_peerChat peer = new TLRPC.TL_peerChat();
+        TLGen_Peer_peerChat peer = new TLGen_Peer_peerChat();
         peer.chat_id = longId(chatUuid);
         return peer;
     }
@@ -8168,7 +8168,7 @@ public final class FlashBridge {
         }
     }
 
-    static TLRPC.Message toMessage(JSONObject msg, TLRPC.Peer peer) {
+    static TLRPC.Message toMessage(JSONObject msg, TLGen_Peer peer) {
         // Star-gift service message (v40): original gift tile in chat,
         // history and realtime, rebuilt from the media snapshot.
         JSONObject giftMedia = msg.optJSONObject("media");
@@ -8229,7 +8229,7 @@ public final class FlashBridge {
                     catalog.put("supply_minted",
                             giftMedia.optInt("supply_minted", 0));
                 }
-                TLRPC.Peer giftPeer = peer != null ? peer
+                TLGen_Peer giftPeer = peer != null ? peer
                         : peerFor("group", msg.optString("chat_id", ""),
                                 null);
                 TLRPC.TL_messageService service =
@@ -8237,7 +8237,7 @@ public final class FlashBridge {
                                 msg.optString("id"),
                                 msg.optString("sender_id", null),
                                 giftPeer, giftMedia);
-                service.post = giftPeer instanceof TLRPC.TL_peerChannel;
+                service.post = giftPeer instanceof TLGen_Peer_peerChannel;
                 return service;
             } catch (Exception e) {
                 FileLog.e(e);
@@ -8271,14 +8271,14 @@ public final class FlashBridge {
             String ttlSender = cleanText(
                     msg.optString("sender_id", null));
             if (ttlSender != null) {
-                TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
                 from.user_id = longId(ttlSender);
                 service.from_id = from;
                 service.flags |= 1 << 8;
                 service.out = ttlSender.equals(client().getUserId());
             }
-            TLRPC.TL_messageActionSetMessagesTTL action =
-                    new TLRPC.TL_messageActionSetMessagesTTL();
+            TLGen_MessageAction_messageActionSetMessagesTTL action =
+                    new TLGen_MessageAction_messageActionSetMessagesTTL();
             action.period = Math.max(0,
                     topicMedia.optInt("period", 0));
             String autoFrom = cleanText(
@@ -8304,7 +8304,7 @@ public final class FlashBridge {
             service.message = "";
             String nfSender = cleanText(msg.optString("sender_id", null));
             if (nfSender != null) {
-                TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
                 from.user_id = longId(nfSender);
                 service.from_id = from;
                 service.flags |= 1 << 8;
@@ -8313,16 +8313,16 @@ public final class FlashBridge {
             boolean nfPrev = topicMedia.optBoolean("prev_value", false);
             boolean nfNew = topicMedia.optBoolean("new_value", false);
             if ("noforwards_request".equals(topicMediaType)) {
-                TLRPC.TL_messageActionNoForwardsRequest action =
-                        new TLRPC.TL_messageActionNoForwardsRequest();
+                TLGen_MessageAction_messageActionNoForwardsRequest action =
+                        new TLGen_MessageAction_messageActionNoForwardsRequest();
                 action.prev_value = nfPrev;
                 action.new_value = nfNew;
                 action.expired = topicMedia.optBoolean("expired", false);
                 if (action.expired) action.flags |= 1;
                 service.action = action;
             } else {
-                TLRPC.TL_messageActionNoForwardsToggle action =
-                        new TLRPC.TL_messageActionNoForwardsToggle();
+                TLGen_MessageAction_messageActionNoForwardsToggle action =
+                        new TLGen_MessageAction_messageActionNoForwardsToggle();
                 action.prev_value = nfPrev;
                 action.new_value = nfNew;
                 service.action = action;
@@ -8339,7 +8339,7 @@ public final class FlashBridge {
             service.message = "";
             String topicSender = cleanText(msg.optString("sender_id", null));
             if (topicSender != null) {
-                TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
                 from.user_id = longId(topicSender);
                 service.from_id = from;
                 service.flags |= 1 << 8;
@@ -8347,8 +8347,8 @@ public final class FlashBridge {
             }
             long topicSeq = msg.optLong("topic_seq", 0);
             if ("forum_topic_create".equals(topicMediaType)) {
-                TLRPC.TL_messageActionTopicCreate action =
-                        new TLRPC.TL_messageActionTopicCreate();
+                TLGen_MessageAction_messageActionTopicCreate action =
+                        new TLGen_MessageAction_messageActionTopicCreate();
                 String title = cleanText(topicMedia.optString("title", null));
                 action.title = title == null ? "" : title;
                 action.icon_color = topicMedia.optInt("icon_color", 0);
@@ -8362,8 +8362,8 @@ public final class FlashBridge {
                 }
                 service.action = action;
             } else {
-                TLRPC.TL_messageActionTopicEdit action =
-                        new TLRPC.TL_messageActionTopicEdit();
+                TLGen_MessageAction_messageActionTopicEdit action =
+                        new TLGen_MessageAction_messageActionTopicEdit();
                 if (topicMedia.has("title")
                         && !topicMedia.isNull("title")) {
                     action.title = topicMedia.optString("title", "");
@@ -8421,12 +8421,12 @@ public final class FlashBridge {
         boolean broadcast = "channel".equals(type);
         boolean groupLike = "megagroup".equals(type) || "forum".equals(type)
                 || "group".equals(type)
-                || (type == null && !(peer instanceof TLRPC.TL_peerUser));
+                || (type == null && !(peer instanceof TLGen_Peer_peerUser));
         MemberInfo member = memberInfo(chatUuid, sender);
         boolean anonymousAdmin = groupLike && member != null
                 && member.anonymous
                 && ("owner".equals(member.role) || "admin".equals(member.role))
-                && !(peer instanceof TLRPC.TL_peerUser);
+                && !(peer instanceof TLGen_Peer_peerUser);
         if (broadcast) {
             // Original channel post: the message is FROM the channel
             // itself (header = channel name/avatar), never from the
@@ -8451,7 +8451,7 @@ public final class FlashBridge {
                     // the author avatar + name header and tapping it
                     // opens the author profile. Keeping from_id=peer
                     // showed the channel avatar/name instead.
-                    TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                    TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
                     from.user_id = longId(sender);
                     message.from_id = from;
                 }
@@ -8464,7 +8464,7 @@ public final class FlashBridge {
             message.post_author = member.rank != null ? member.rank
                     : "owner".equals(member.role) ? "Owner" : "Admin";
         } else if (sender != null) {
-            TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
             from.user_id = longId(sender);
             message.from_id = from;
         }
@@ -9360,7 +9360,7 @@ public final class FlashBridge {
 
     static TLRPC.TL_messageMediaPoll pollMedia(JSONObject msg, JSONObject media) {
         TLRPC.TL_messageMediaPoll result = new TLRPC.TL_messageMediaPoll();
-        TLRPC.TL_poll poll = new TLRPC.TL_poll();
+        TLGen_Poll_poll poll = new TLGen_Poll_poll();
         String pollId = media.optString("poll_id", msg.optString("id"));
         poll.id = longId(pollId);
         poll.question = textWithEntities(media.optString("question", ""),
@@ -9393,7 +9393,7 @@ public final class FlashBridge {
         JSONArray answerMedia = media.optJSONArray("answer_media");
         JSONArray votes = media.optJSONArray("votes");
         JSONArray correct = media.optJSONArray("correct_options");
-        TLRPC.TL_pollResults results = new TLRPC.TL_pollResults();
+        TLGen_PollResults_pollResults results = new TLGen_PollResults_pollResults();
         int total = 0;
         if (options != null) {
             for (int i = 0; i < options.length(); i++) {
@@ -9409,7 +9409,7 @@ public final class FlashBridge {
                     if (answer.media != null) answer.flags |= 1;
                 }
                 poll.answers.add(answer);
-                TLRPC.TL_pollAnswerVoters voters = new TLRPC.TL_pollAnswerVoters();
+                TLGen_PollAnswerVoters_pollAnswerVoters voters = new TLGen_PollAnswerVoters_pollAnswerVoters();
                 voters.option = new byte[]{(byte) i};
                 voters.voters = votes == null ? 0 : votes.optInt(i, 0);
                 JSONArray chosen = media.optJSONArray("chosen");
@@ -9469,7 +9469,7 @@ public final class FlashBridge {
     static TLRPC.TL_messageMediaToDo todoMedia(JSONObject msg,
                                                JSONObject media) {
         TLRPC.TL_messageMediaToDo result = new TLRPC.TL_messageMediaToDo();
-        TLRPC.TodoList todo = new TLRPC.TodoList();
+        TLGen_TodoList todo = new TLGen_TodoList();
         todo.others_can_append = media.optBoolean("others_can_append", false);
         todo.others_can_complete =
                 media.optBoolean("others_can_complete", false);
@@ -9480,7 +9480,7 @@ public final class FlashBridge {
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.optJSONObject(i);
                 if (item == null) continue;
-                TLRPC.TodoItem task = new TLRPC.TodoItem();
+                TLGen_TodoItem task = new TLGen_TodoItem();
                 task.id = item.optInt("id", i + 1);
                 task.title = textWithEntities(item.optString("title", ""),
                         item.optJSONArray("entities"));
@@ -9493,10 +9493,10 @@ public final class FlashBridge {
             for (int i = 0; i < completions.length(); i++) {
                 JSONObject done = completions.optJSONObject(i);
                 if (done == null) continue;
-                TLRPC.TL_todoCompletion completion =
-                        new TLRPC.TL_todoCompletion();
+                TLGen_TodoCompletion_todoCompletion completion =
+                        new TLGen_TodoCompletion_todoCompletion();
                 completion.id = done.optInt("id", 0);
-                TLRPC.TL_peerUser by = new TLRPC.TL_peerUser();
+                TLGen_Peer_peerUser by = new TLGen_Peer_peerUser();
                 by.user_id = longId(done.optString("completed_by", ""));
                 completion.completed_by = by;
                 completion.date = done.optInt("date", 0);
@@ -9509,7 +9509,7 @@ public final class FlashBridge {
 
     /** Plain / live / venue location in the exact original shapes. */
     static TLRPC.MessageMedia geoMedia(JSONObject msg, JSONObject media) {
-        TLRPC.TL_geoPoint point = new TLRPC.TL_geoPoint();
+        TLGen_GeoPoint_geoPoint point = new TLGen_GeoPoint_geoPoint();
         point.lat = media.optDouble("lat", 0);
         point._long = media.optDouble("long", media.optDouble("lng", 0));
         point.access_hash = messageIdOf(msg);
@@ -9552,7 +9552,7 @@ public final class FlashBridge {
 
     static TLRPC.MessageMedia gameMedia(JSONObject media) {
         TLRPC.TL_messageMediaGame result = new TLRPC.TL_messageMediaGame();
-        TLRPC.TL_game game = new TLRPC.TL_game();
+        TLGen_Game game = new TLGen_Game();
         game.id = longId(media.optString("game_id",
                 media.optString("short_name", "game")));
         game.access_hash = game.id;
@@ -9588,7 +9588,7 @@ public final class FlashBridge {
         String photoUrl = photo == null ? null
                 : cleanText(photo.optString("external_url", null));
         if (photoUrl != null) {
-            TLRPC.TL_webDocument webPhoto = new TLRPC.TL_webDocument();
+            TLGen_WebDocument_webDocument webPhoto = new TLGen_WebDocument_webDocument();
             webPhoto.url = photoUrl;
             webPhoto.access_hash = longId(photoUrl);
             webPhoto.mime_type = photo.optString("mime", "image/jpeg");
@@ -9605,7 +9605,7 @@ public final class FlashBridge {
         if (url == null) return null;
         TLRPC.TL_messageMediaWebPage result =
                 new TLRPC.TL_messageMediaWebPage();
-        TLRPC.TL_webPage page = new TLRPC.TL_webPage();
+        TLGen_WebPage_webPage page = new TLGen_WebPage_webPage();
         page.id = longId(url);
         page.url = url;
         page.display_url = webpage.optString("display_url", url);
@@ -9663,11 +9663,11 @@ public final class FlashBridge {
         return null;
     }
 
-    static TLRPC.TL_messageFwdHeader forwardHeader(JSONObject forward,
-                                                   TLRPC.Peer peer) {
+    static TLGen_MessageFwdHeader_messageFwdHeader forwardHeader(JSONObject forward,
+                                                   TLGen_Peer peer) {
         try {
-            TLRPC.TL_messageFwdHeader header =
-                    new TLRPC.TL_messageFwdHeader();
+            TLGen_MessageFwdHeader_messageFwdHeader header =
+                    new TLGen_MessageFwdHeader_messageFwdHeader();
             String fromUser = cleanText(forward.optString("from_user", null));
             String fromChat = cleanText(forward.optString("from_chat", null));
             String fromName = cleanText(forward.optString("from_name", null));
@@ -9677,7 +9677,7 @@ public final class FlashBridge {
                         fromChat, null);
                 header.flags |= 1;
             } else if (fromUser != null) {
-                TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
                 from.user_id = longId(fromUser);
                 header.from_id = from;
                 header.flags |= 1;
@@ -9814,7 +9814,7 @@ public final class FlashBridge {
      *  data written): chatCreate for groups, channelCreate for
      *  channels/megagroups, dated at creation, from the owner. */
     static TLRPC.TL_messageService serviceCreateMessage(JSONObject chat,
-            String type, TLRPC.Peer peer) {
+            String type, TLGen_Peer peer) {
         if (chat == null || peer == null || "direct".equals(type)) return null;
         TLRPC.TL_messageService message = new TLRPC.TL_messageService();
         String chatUuid = chat.optString("id", "");
@@ -9826,7 +9826,7 @@ public final class FlashBridge {
         message.date = (int) epochSeconds(chat.optString("created_at", null));
         String owner = chat.optString("owner_id", "");
         if (owner != null && !owner.isEmpty() && !"null".equals(owner)) {
-            TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
             from.user_id = longId(owner);
             message.from_id = from;
             message.flags |= 1 << 8;
@@ -9835,14 +9835,14 @@ public final class FlashBridge {
         String title = chat.optString("title", "");
         if ("channel".equals(type) || "megagroup".equals(type)
                 || "forum".equals(type)) {
-            TLRPC.TL_messageActionChannelCreate action =
-                    new TLRPC.TL_messageActionChannelCreate();
+            TLGen_MessageAction_messageActionChannelCreate action =
+                    new TLGen_MessageAction_messageActionChannelCreate();
             action.title = title == null || "null".equals(title) ? "" : title;
             message.action = action;
             message.post = "channel".equals(type);
         } else {
-            TLRPC.TL_messageActionChatCreate action =
-                    new TLRPC.TL_messageActionChatCreate();
+            TLGen_MessageAction_messageActionChatCreate action =
+                    new TLGen_MessageAction_messageActionChatCreate();
             action.title = title == null || "null".equals(title) ? "" : title;
             if (message.from_id != null) {
                 action.users.add(message.from_id.user_id);
@@ -9865,7 +9865,7 @@ public final class FlashBridge {
     private static final long[] dialogsDebounceUntil = new long[4];
     private static final boolean[] dialogsDebounceArmed = new boolean[4];
 
-    static void loadDialogs(TLRPC.TL_messages_getDialogs req, RequestDelegate cb) {
+    static void loadDialogs(TLMethod_messages_getDialogs req, RequestDelegate cb) {
         if (cb == null && bootstrapLoaded[currentAccount()]
                 && System.currentTimeMillis() < dialogsDebounceUntil[currentAccount()]) {
             // Debounce (speed round 2): nearly every realtime table
@@ -9971,7 +9971,7 @@ public final class FlashBridge {
      * is replaced in place when the single bootstrap answer lands.
      */
     static void processDialogsRows(JSONArray rows,
-            TLRPC.TL_messages_getDialogs req, RequestDelegate cb) {
+            TLMethod_messages_getDialogs req, RequestDelegate cb) {
                         if (cb == null) {
                             dialogsLoadRetries[currentAccount()] = 0;
                             finishDialogsLoad();
@@ -10014,9 +10014,9 @@ public final class FlashBridge {
                                 dialogs = FlashSupabaseClient.stripNulls(
                                         new JSONArray((String) rows.opt(0)));
                             }
-                            TLRPC.TL_messages_dialogs res = new TLRPC.TL_messages_dialogs();
+                            TLGen_messages_Dialogs res = new TLGen_messages_Dialogs();
                             String me = client().getUserId();
-                            Map<Long, TLRPC.User> users = new HashMap<>();
+                            Map<Long, TLGen_User> users = new HashMap<>();
                             ArrayList<String> botIds = new ArrayList<>();
                             Map<String, String> botCommunity =
                                     new HashMap<>();
@@ -10058,7 +10058,7 @@ public final class FlashBridge {
                                         registerMember(chatUuid, member);
                                         JSONObject profile = member.optJSONObject("profile");
                                         if (profile != null) {
-                                            TLRPC.TL_user user = toUser(profile,
+                                            TLGen_User_user user = toUser(profile,
                                                     me != null && me.equals(profile.optString("id")));
                                             // Same peer appears in many
                                             // dialogs; a later partial
@@ -10066,10 +10066,10 @@ public final class FlashBridge {
                                             // overwrite the fuller user
                                             // built earlier in this
                                             // payload (photo/name -> #).
-                                            TLRPC.User earlier = users.get(user.id);
-                                            if (earlier instanceof TLRPC.TL_user) {
+                                            TLGen_User earlier = users.get(user.id);
+                                            if (earlier instanceof TLGen_User_user) {
                                                 mergeKnownIdentity(
-                                                        (TLRPC.TL_user) earlier,
+                                                        (TLGen_User_user) earlier,
                                                         user, profile);
                                             }
                                             users.put(user.id, user);
@@ -10135,7 +10135,7 @@ public final class FlashBridge {
                                 JSONObject linkedCommunity = entry
                                         .optJSONObject("linked_community");
                                 if (linkedCommunity != null) {
-                                    TLRPC.Chat communityChat = toChat(
+                                    TLGen_Chat communityChat = toChat(
                                             linkedCommunity,
                                             linkedCommunity.optInt(
                                                     "_participants_count",
@@ -10156,7 +10156,7 @@ public final class FlashBridge {
                                     other = botId;
                                     if (!botIds.contains(botId)) botIds.add(botId);
                                 }
-                                TLRPC.Peer peer = peerFor(type, chat.optString("id"),
+                                TLGen_Peer peer = peerFor(type, chat.optString("id"),
                                         other == null && "direct".equals(type) ? me : other);
                                 cachePeer(chat.optString("id"), type, peer);
                                 if ("direct".equals(type) && me != null
@@ -10169,24 +10169,24 @@ public final class FlashBridge {
                                 // upstream: TL_dialogCommunity is what
                                 // the collapsed grouping, sheet entry
                                 // and Show-as-one-chat toggle key on.
-                                TLRPC.Dialog dialog;
+                                TLGen_Dialog dialog;
                                 if ("community".equals(type)) {
-                                    TLRPC.TL_dialogCommunity communityDialog =
-                                            new TLRPC.TL_dialogCommunity();
+                                    TLGen_Dialog_dialogCommunity communityDialog =
+                                            new TLGen_Dialog_dialogCommunity();
                                     communityDialog.community_id =
                                             longId(chatUuid);
                                     dialog = communityDialog;
                                 } else {
-                                    dialog = new TLRPC.TL_dialog();
+                                    dialog = new TLGen_Dialog_dialog();
                                 }
                                 dialog.peer = peer;
                                 // Original code keys dialogs by dialog.id
                                 // everywhere; leaving it 0 collapsed every
                                 // dialog onto one entry until initDialog
                                 // happened to run on that exact object.
-                                dialog.id = peer instanceof TLRPC.TL_peerUser
+                                dialog.id = peer instanceof TLGen_Peer_peerUser
                                         ? peer.user_id
-                                        : peer instanceof TLRPC.TL_peerChannel
+                                        : peer instanceof TLGen_Peer_peerChannel
                                                 ? -peer.channel_id
                                                 : -peer.chat_id;
                                 if (dialog.id == 0
@@ -10231,7 +10231,7 @@ public final class FlashBridge {
                                 // cached marker must never raise it
                                 // (one false marker poisoned ticks for
                                 // the whole session via Math.max).
-                                dialog.notify_settings = new TLRPC.TL_peerNotifySettings();
+                                dialog.notify_settings = new TLGen_PeerNotifySettings_peerNotifySettings();
                                 if (entry.optBoolean("is_muted", false)) {
                                     dialog.notify_settings.mute_until =
                                             Integer.MAX_VALUE;
@@ -10243,8 +10243,8 @@ public final class FlashBridge {
                                 String draft = entry.has("draft_text")
                                         ? entry.optString("draft_text", "") : "";
                                 if (draft != null && !draft.isEmpty()) {
-                                    TLRPC.TL_draftMessage draftMessage =
-                                            new TLRPC.TL_draftMessage();
+                                    TLGen_DraftMessage_draftMessage draftMessage =
+                                            new TLGen_DraftMessage_draftMessage();
                                     draftMessage.message = draft;
                                     // Never "now": sorting uses draft
                                     // date, so stamping every sync
@@ -10416,7 +10416,7 @@ public final class FlashBridge {
                                                                 : lastAt);
                                     }
                                 }
-                                if (peer instanceof TLRPC.TL_peerChannel
+                                if (peer instanceof TLGen_Peer_peerChannel
                                         && !"community".equals(type)) {
                                     // DialogObject.isChannel() is flags&1
                                     // (pts present); without it channel
@@ -10465,7 +10465,7 @@ public final class FlashBridge {
                             res.users.addAll(users.values());
                             res.count = res.dialogs.size();
                             loadBots(botIds, bots -> {
-                                for (TLRPC.User bot : bots) {
+                                for (TLGen_User bot : bots) {
                                     String botUuid = uuidForLong(bot.id);
                                     String linked = botUuid == null ? null
                                             : botCommunity.get(botUuid);
@@ -10482,9 +10482,9 @@ public final class FlashBridge {
                                 // is missing or inactive.
                                 ArrayList<String> peerUserIds =
                                         new ArrayList<>();
-                                for (TLRPC.Dialog dialog : res.dialogs) {
+                                for (TLGen_Dialog dialog : res.dialogs) {
                                     if (dialog.peer
-                                            instanceof TLRPC.TL_peerUser) {
+                                            instanceof TLGen_Peer_peerUser) {
                                         String uuid = uuidForLong(
                                                 dialog.peer.user_id);
                                         if (uuid != null) {
@@ -10492,7 +10492,7 @@ public final class FlashBridge {
                                         }
                                     }
                                 }
-                                ArrayList<TLRPC.User> allUsers =
+                                ArrayList<TLGen_User> allUsers =
                                         new ArrayList<>(res.users);
                                 ensureUsers(allUsers, peerUserIds);
                                 res.users.clear();
@@ -10702,7 +10702,7 @@ public final class FlashBridge {
      */
     private static void reconcileDialogsOwner(
             MessagesController controller,
-            TLRPC.TL_messages_dialogs res) {
+            TLGen_messages_Dialogs res) {
         try {
             String me = client().getUserId();
             if (me == null || res == null || res.dialogs.isEmpty()) return;
@@ -10710,7 +10710,7 @@ public final class FlashBridge {
             String recorded = idMapString(key);
             if (me.equals(recorded)) return;
             java.util.HashSet<Long> serverIds = new java.util.HashSet<>();
-            for (TLRPC.Dialog dialog : res.dialogs) {
+            for (TLGen_Dialog dialog : res.dialogs) {
                 if (dialog != null) serverIds.add(dialog.id);
             }
             java.util.ArrayList<Long> stale = new java.util.ArrayList<>();
@@ -10747,19 +10747,19 @@ public final class FlashBridge {
      */
     private static void reconcileMonoForumDialogs(
             MessagesController controller,
-            TLRPC.TL_messages_dialogs res) {
+            TLGen_messages_Dialogs res) {
         try {
             if (controller == null || res == null
                     || res.dialogs.isEmpty()) return;
             java.util.HashSet<Long> serverIds = new java.util.HashSet<>();
-            for (TLRPC.Dialog dialog : res.dialogs) {
+            for (TLGen_Dialog dialog : res.dialogs) {
                 if (dialog != null) serverIds.add(dialog.id);
             }
             java.util.ArrayList<Long> stale = new java.util.ArrayList<>();
             for (int i = 0; i < controller.dialogs_dict.size(); i++) {
                 long did = controller.dialogs_dict.keyAt(i);
                 if (did >= 0 || serverIds.contains(did)) continue;
-                TLRPC.Chat chat = controller.getChat(-did);
+                TLGen_Chat chat = controller.getChat(-did);
                 if (chat != null && chat.monoforum) stale.add(did);
             }
             for (long did : stale) {
@@ -10787,7 +10787,7 @@ public final class FlashBridge {
 
     /** Resolve an InputPeer to a Supabase chat UUID (creating direct chat). */
     interface ChatResolver {
-        void onChat(String chatUuid, TLRPC.Peer peer);
+        void onChat(String chatUuid, TLGen_Peer peer);
         void onError();
         // Send paths override this to surface the real failure
         // (401 -> AUTH_KEY_UNREGISTERED, 429 -> FLOOD_WAIT) instead of
@@ -10849,7 +10849,7 @@ public final class FlashBridge {
         }
     }
 
-    static void resolveChat(TLRPC.InputPeer input, ChatResolver resolver) {
+    static void resolveChat(TLGen_InputPeer input, ChatResolver resolver) {
         resolveChatAttempt(input, resolver, 0);
     }
 
@@ -10870,7 +10870,7 @@ public final class FlashBridge {
      * bot_id direct row), else onError and the caller answers
      * the original empty result.
      */
-    static void resolveChatReadOnly(TLRPC.InputPeer input,
+    static void resolveChatReadOnly(TLGen_InputPeer input,
                                     ChatResolver resolver) {
         if (input == null) {
             resolver.onError();
@@ -10883,13 +10883,13 @@ public final class FlashBridge {
             resolveChatAttempt(input, resolver, 0);
             return;
         }
-        String other = input instanceof TLRPC.TL_inputPeerSelf
+        String other = input instanceof TLGen_InputPeer_inputPeerSelf
                 ? me : uuidForLong(input.user_id);
         if (me == null || other == null) {
             resolver.onError();
             return;
         }
-        TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+        TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
         peer.user_id = longId(other);
         String directKey = me + ":" + other;
         String cached = directChatCache.get(directKey);
@@ -10962,7 +10962,7 @@ public final class FlashBridge {
     // backoff (bounded, ~2 min) instead of red-failing the send
     // (BotFather cold-cache path). Deterministic errors still
     // surface immediately through the branches below.
-    private static void retryResolveChat(TLRPC.InputPeer input,
+    private static void retryResolveChat(TLGen_InputPeer input,
                                          ChatResolver resolver,
                                          int attempt, int code,
                                          String msg) {
@@ -10975,7 +10975,7 @@ public final class FlashBridge {
                 () -> resolveChatAttempt(input, resolver, attempt + 1));
     }
 
-    private static void resolveChatAttempt(TLRPC.InputPeer input,
+    private static void resolveChatAttempt(TLGen_InputPeer input,
                                            ChatResolver resolver,
                                            int attempt) {
         if (input == null) {
@@ -10990,7 +10990,7 @@ public final class FlashBridge {
         // create_direct_chat(p_other = me) raised 'invalid direct chat
         // peer', so every Saved Messages send failed red and its history
         // never loaded.
-        boolean selfPeer = input instanceof TLRPC.TL_inputPeerSelf
+        boolean selfPeer = input instanceof TLGen_InputPeer_inputPeerSelf
                 || (input.user_id != 0 && me != null
                         && me.equals(uuidForLong(input.user_id)));
         if (selfPeer) {
@@ -11000,7 +11000,7 @@ public final class FlashBridge {
                 resolver.onError(401, "not authenticated");
                 return;
             }
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = longId(me);
             String selfCached = directChatCache.get(me + ":" + me);
             if (selfCached != null) {
@@ -11054,7 +11054,7 @@ public final class FlashBridge {
                 resolver.onError();
                 return;
             }
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = input.user_id;
             String directKey = me == null ? null : me + ":" + other;
             String directCached = directKey == null ? null
@@ -11147,7 +11147,7 @@ public final class FlashBridge {
             }
         } else if (input.chat_id != 0) {
             String chatUuid = uuidForLong(input.chat_id);
-            TLRPC.TL_peerChat peer = new TLRPC.TL_peerChat();
+            TLGen_Peer_peerChat peer = new TLGen_Peer_peerChat();
             peer.chat_id = input.chat_id;
             if (chatUuid == null) {
                 logSendError("resolveChat group (no uuid mapping)", 400,
@@ -11156,7 +11156,7 @@ public final class FlashBridge {
             } else resolveGroupPeer(chatUuid, peer, "group", resolver);
         } else if (input.channel_id != 0) {
             String chatUuid = uuidForLong(input.channel_id);
-            TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
+            TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
             peer.channel_id = input.channel_id;
             if (chatUuid == null) {
                 logSendError("resolveChat channel (no uuid mapping)", 400,
@@ -11174,7 +11174,7 @@ public final class FlashBridge {
      * megagroup history/realtime messages were built as channel posts
      * (group-title header) and delivered as channel updates.
      */
-    private static void resolveGroupPeer(String chatUuid, TLRPC.Peer peer,
+    private static void resolveGroupPeer(String chatUuid, TLGen_Peer peer,
                                          String fallbackType,
                                          ChatResolver resolver) {
         String cached = chatTypeCache[currentAccount()].get(chatUuid);
@@ -11208,9 +11208,9 @@ public final class FlashBridge {
                 });
     }
 
-    private static void openBotChat(String botUsername, TLRPC.TL_peerUser peer,
+    private static void openBotChat(String botUsername, TLGen_Peer_peerUser peer,
                                     String directKey, ChatResolver resolver,
-                                    TLRPC.InputPeer input, int attempt) {
+                                    TLGen_InputPeer input, int attempt) {
         try {
             client().rpc("bot_open_chat",
                     new JSONObject().put("p_bot_username", botUsername),
@@ -11270,7 +11270,7 @@ public final class FlashBridge {
             org.telegram.messenger.MessagesController mc =
                     org.telegram.messenger.MessagesController
                             .getInstance(currentAccount());
-            TLRPC.UserFull full = mc.getUserFull(dialogId);
+            TLGen_UserFull full = mc.getUserFull(dialogId);
             if (full != null) {
                 full.blocked = blocked;
                 if (blocked) full.flags |= 1;
@@ -11289,7 +11289,7 @@ public final class FlashBridge {
         }
     }
 
-    static void applyPeerPhoneSettings(TLRPC.TL_peerSettings settings,
+    static void applyPeerPhoneSettings(TLGen_PeerSettings settings,
             String otherId,
             java.util.function.Consumer<JSONObject> done) {
         if (otherId == null || otherId.equals(client().getUserId())) {
@@ -11434,12 +11434,12 @@ public final class FlashBridge {
         }
     }
 
-    static void loadHistory(TLRPC.InputPeer input, int limit,
+    static void loadHistory(TLGen_InputPeer input, int limit,
                             RequestDelegate cb) {
         loadHistory(input, limit, 0, 0, 0, 0, cb);
     }
 
-    static void loadHistory(TLRPC.InputPeer input, int limit, int offsetId,
+    static void loadHistory(TLGen_InputPeer input, int limit, int offsetId,
                             RequestDelegate cb) {
         loadHistory(input, limit, offsetId, 0, 0, 0, cb);
     }
@@ -11460,7 +11460,7 @@ public final class FlashBridge {
      * like the original server; ignoring add_offset returned only the
      * older half and messages vanished until re-entry.
      */
-    static void loadHistory(TLRPC.InputPeer input, int limit, int offsetId,
+    static void loadHistory(TLGen_InputPeer input, int limit, int offsetId,
                             int addOffset, int minId, int maxId,
                             RequestDelegate rawCb) {
         final RequestDelegate cb = historyWatchdog(rawCb);
@@ -11476,15 +11476,15 @@ public final class FlashBridge {
         // still creates the chat through resolveChat as before.
         if (offsetId == 0 && addOffset == 0 && minId == 0 && maxId == 0
                 && input != null && input.user_id != 0
-                && !(input instanceof TLRPC.TL_inputPeerSelf)) {
+                && !(input instanceof TLGen_InputPeer_inputPeerSelf)) {
             String me = client().getUserId();
             String other = uuidForLong(input.user_id);
-            TLRPC.User cached = cachedUser(input.user_id);
+            TLGen_User cached = cachedUser(input.user_id);
             String directKey = me == null || other == null ? null
                     : me + ":" + other;
             boolean knownChat = directKey != null
                     && directChatCache.containsKey(directKey);
-            TLRPC.Dialog dialog = null;
+            TLGen_Dialog dialog = null;
             try {
                 dialog = MessagesController.getInstance(
                         currentAccount()).dialogs_dict.get(input.user_id);
@@ -11495,11 +11495,11 @@ public final class FlashBridge {
                     && other != null && !other.equals(me) && cached != null
                     && !cached.bot && !knownChat && !hasLocalHistory
                     && botUsernameForLong(input.user_id) == null) {
-                TLRPC.TL_messages_messages empty =
-                        new TLRPC.TL_messages_messages();
+                TLGen_messages_Messages empty =
+                        new TLGen_messages_Messages();
                 empty.count = 0;
                 empty.users.add(cached);
-                TLRPC.User selfUser = me == null ? null
+                TLGen_User selfUser = me == null ? null
                         : cachedUser(longId(me));
                 if (selfUser != null && selfUser.id != cached.id) {
                     empty.users.add(selfUser);
@@ -11511,7 +11511,7 @@ public final class FlashBridge {
         }
         resolveChat(input, new ChatResolver() {
             @Override public void onChat(String chatUuid,
-                                         TLRPC.Peer peer) {
+                                         TLGen_Peer peer) {
                 if (addOffset == 0 && minId == 0 && maxId == 0) {
                     singleRequestHistory(chatUuid, peer, limit, offsetId,
                             cb);
@@ -11551,22 +11551,22 @@ public final class FlashBridge {
                                 directChatCache.put(me + ":" + other,
                                         chatUuid);
                             }
-                            TLRPC.TL_peerUser peer =
-                                    new TLRPC.TL_peerUser();
+                            TLGen_Peer_peerUser peer =
+                                    new TLGen_Peer_peerUser();
                             peer.user_id = peerLong;
                             cachePeer(chatUuid, "direct", peer);
                             fetchHistoryPage(chatUuid, peer,
                                     limit <= 0 ? 50 : limit, 0,
                                     (response, error) -> {
                                 if (!(response
-                                        instanceof TLRPC.messages_Messages)) {
+                                        instanceof TLGen_messages_Messages)) {
                                     return;
                                 }
-                                TLRPC.messages_Messages res =
-                                        (TLRPC.messages_Messages) response;
+                                TLGen_messages_Messages res =
+                                        (TLGen_messages_Messages) response;
                                 if (res.messages.isEmpty()) return;
-                                TLRPC.TL_updates updates =
-                                        new TLRPC.TL_updates();
+                                TLGen_Updates_updates updates =
+                                        new TLGen_Updates_updates();
                                 // Oldest first so the original
                                 // loader appends in order.
                                 for (int i = res.messages.size() - 1;
@@ -11602,7 +11602,7 @@ public final class FlashBridge {
     }
 
     private static void singleRequestHistory(String chatUuid,
-                                             TLRPC.Peer peer, int limit,
+                                             TLGen_Peer peer, int limit,
                                              int offsetId,
                                              RequestDelegate cb) {
         if (offsetId == 0) {
@@ -11657,7 +11657,7 @@ public final class FlashBridge {
      *  reordering and no scroll jump. On failure the last good
      *  prefetched page answers instead of a truncated chat. */
     private static void fetchHistoryPage(String chatUuid,
-                                         TLRPC.Peer peer, int limit,
+                                         TLGen_Peer peer, int limit,
                                          int offsetId,
                                          RequestDelegate cb) {
         try {
@@ -11775,7 +11775,7 @@ public final class FlashBridge {
     /** Serve the last good history page when the server request fails
      *  (dead session/offline) instead of painting a truncated chat. */
     private static boolean buildCachedHistory(String chatUuid,
-                                              TLRPC.Peer peer,
+                                              TLGen_Peer peer,
                                               RequestDelegate cb) {
         JSONObject cached = historyPrefetch[currentAccount()].get(chatUuid);
         JSONArray msgs = cached == null ? null
@@ -11785,7 +11785,7 @@ public final class FlashBridge {
         return true;
     }
 
-    private static void windowHistory(String chatUuid, TLRPC.Peer peer,
+    private static void windowHistory(String chatUuid, TLGen_Peer peer,
                                       int limit, int offsetId,
                                       int addOffset, int minId, int maxId,
                                       RequestDelegate cb) {
@@ -11830,7 +11830,7 @@ public final class FlashBridge {
         }
     }
 
-    private static void legacyHistory(String chatUuid, TLRPC.Peer peer,
+    private static void legacyHistory(String chatUuid, TLGen_Peer peer,
                                       int limit, int offsetId,
                                       RequestDelegate cb) {
         loadHistoryPage(chatUuid, peer, limit,
@@ -11849,14 +11849,14 @@ public final class FlashBridge {
      *  by message id. Pre-migration servers answer the plain page
      *  shape and the multi-wave builder below still serves it;
      *  a failed RPC falls back to the direct select. */
-    private static void loadThreadHistory(TLRPC.InputPeer input,
+    private static void loadThreadHistory(TLGen_InputPeer input,
                                           int rootSeq, int limit,
                                           int offsetId, int addOffset,
                                           RequestDelegate rawCb) {
         final RequestDelegate cb = historyWatchdog(rawCb);
         resolveChat(input, new ChatResolver() {
             @Override public void onChat(String chatUuid,
-                                         TLRPC.Peer peer) {
+                                         TLGen_Peer peer) {
                 try {
                     java.util.concurrent.atomic.AtomicInteger pending =
                             new java.util.concurrent.atomic.AtomicInteger(2);
@@ -11920,7 +11920,7 @@ public final class FlashBridge {
     }
 
     private static void threadHistoryFallback(String chatUuid,
-                                              TLRPC.Peer peer,
+                                              TLGen_Peer peer,
                                               int rootSeq, int limit,
                                               int offsetId,
                                               RequestDelegate cb) {
@@ -11958,8 +11958,8 @@ public final class FlashBridge {
      *  storage and this sync merges in bulk (dedup by id, strict
      *  seq cursor, original screen). Pre-migration servers (RPC
      *  absent) fall back to the direct select + builder below. */
-    private static void loadSavedHistory(TLRPC.InputPeer input,
-                                         TLRPC.InputPeer parent,
+    private static void loadSavedHistory(TLGen_InputPeer input,
+                                         TLGen_InputPeer parent,
                                          int limit, int offsetId,
                                          int addOffset,
                                          RequestDelegate rawCb) {
@@ -11969,11 +11969,11 @@ public final class FlashBridge {
                 : input.chat_id != 0 ? input.chat_id
                 : input.channel_id;
         String peerUuid = peerLong == 0 ? null : uuidForLong(peerLong);
-        TLRPC.InputPeer host = parent != null ? parent
-                : new TLRPC.TL_inputPeerSelf();
+        TLGen_InputPeer host = parent != null ? parent
+                : new TLGen_InputPeer_inputPeerSelf();
         resolveChat(host, new ChatResolver() {
             @Override public void onChat(String chatUuid,
-                                         TLRPC.Peer peer) {
+                                         TLGen_Peer peer) {
                 try {
                     java.util.concurrent.atomic.AtomicInteger pending =
                             new java.util.concurrent.atomic.AtomicInteger(2);
@@ -12037,7 +12037,7 @@ public final class FlashBridge {
     /** Pre-migration saved/channel-DM page: direct select, strict
      *  seq cursor, then the shared builder. */
     private static void savedHistoryFallback(String chatUuid,
-                                             TLRPC.Peer peer,
+                                             TLGen_Peer peer,
                                              String peerUuid,
                                              boolean parent,
                                              int limit, int offsetId,
@@ -12084,14 +12084,14 @@ public final class FlashBridge {
      *  chat object the controller does not know yet are the only
      *  possible extra loads, fired in parallel. */
     private static void buildEmbeddedHistory(String chatUuid,
-                                             TLRPC.Peer peer,
+                                             TLGen_Peer peer,
                                              JSONObject result,
                                              RequestDelegate cb) {
         buildEmbeddedHistory(chatUuid, peer, result, 0, cb);
     }
 
     private static void buildEmbeddedHistory(String chatUuid,
-                                             TLRPC.Peer peer,
+                                             TLGen_Peer peer,
                                              JSONObject result,
                                              int offsetId,
                                              RequestDelegate cb) {
@@ -12109,7 +12109,7 @@ public final class FlashBridge {
         }
         JSONArray members = result.optJSONArray("members");
         if (members != null) registerMembers(chatUuid, members);
-        boolean channelPeer = peer instanceof TLRPC.TL_peerChannel;
+        boolean channelPeer = peer instanceof TLGen_Peer_peerChannel;
         int total = (int) result.optLong("count", 0);
         // Rows filtered locally (tombstoned delete racing this page)
         // must not stay in count: count > messages made the original
@@ -12120,11 +12120,11 @@ public final class FlashBridge {
         if (filteredOut > 0 && total > 0) {
             total = Math.max(sorted.size(), total - filteredOut);
         }
-        TLRPC.messages_Messages res = channelPeer
-                ? new TLRPC.TL_messages_channelMessages()
+        TLGen_messages_Messages res = channelPeer
+                ? new TLGen_messages_Messages_channelMessages()
                 : total > sorted.size()
-                        ? new TLRPC.TL_messages_messagesSlice()
-                        : new TLRPC.TL_messages_messages();
+                        ? new TLGen_messages_Messages_messagesSlice()
+                        : new TLGen_messages_Messages();
         String me = client().getUserId();
         JSONArray profiles = result.optJSONArray("profiles");
         if (profiles != null) {
@@ -12148,7 +12148,7 @@ public final class FlashBridge {
             }
             res.messages.add(toMessage(msg, peer));
         }
-        if (peer instanceof TLRPC.TL_peerUser) {
+        if (peer instanceof TLGen_Peer_peerUser) {
             String peerUuid = uuidForLong(peer.user_id);
             if (peerUuid != null) senderIds.add(peerUuid);
             if (me != null) senderIds.add(me);
@@ -12169,7 +12169,7 @@ public final class FlashBridge {
                 : res.messages.size() + 1;
         if (channelPeer) {
             res.pts = res.messages.isEmpty() ? 0 : res.messages.get(0).id;
-            if (peer instanceof TLRPC.TL_peerChannel) {
+            if (peer instanceof TLGen_Peer_peerChannel) {
                 noteChannelPts(peer.channel_id, res.pts);
             }
         }
@@ -12201,8 +12201,8 @@ public final class FlashBridge {
         Runnable join = () -> {
             if (pending.decrementAndGet() <= 0) finish.run();
         };
-        boolean needChat = (peer instanceof TLRPC.TL_peerChat
-                || peer instanceof TLRPC.TL_peerChannel)
+        boolean needChat = (peer instanceof TLGen_Peer_peerChat
+                || peer instanceof TLGen_Peer_peerChannel)
                 && MessagesController.getInstance(
                         currentAccount())
                         .getChat(Math.abs(dialogIdOfPeer(peer))) == null;
@@ -12222,9 +12222,9 @@ public final class FlashBridge {
         }
         if (!botSenderIds.isEmpty()) {
             loadProfiles(new ArrayList<>(botSenderIds), users -> {
-                for (TLRPC.User user : users) {
+                for (TLGen_User user : users) {
                     boolean present = false;
-                    for (TLRPC.User existing : res.users) {
+                    for (TLGen_User existing : res.users) {
                         if (existing.id == user.id) {
                             present = true;
                             break;
@@ -12376,7 +12376,7 @@ public final class FlashBridge {
      *  loader, so no duplicates or scroll jumps). */
     private static void storePrefetchedHistory(String chatUuid,
                                               JSONObject result) {
-        TLRPC.Peer peer = peerCache[currentAccount()].get(chatUuid);
+        TLGen_Peer peer = peerCache[currentAccount()].get(chatUuid);
         if (peer == null) return;
         storeHistoryPage(chatUuid, peer, result, 2, 0, 0, 0);
     }
@@ -12391,7 +12391,7 @@ public final class FlashBridge {
      *  within the minute paints cache-only instead of re-syncing
      *  the identical page. */
     private static void storeHistoryPage(String chatUuid,
-                                         TLRPC.Peer peer,
+                                         TLGen_Peer peer,
                                          JSONObject result,
                                          int loadType, int cursorSeq,
                                          long threadMessageId,
@@ -12404,11 +12404,11 @@ public final class FlashBridge {
             buildEmbeddedHistory(chatUuid, peer, result, cursorSeq,
                     (response, error) -> {
                         if (!(response
-                                instanceof TLRPC.messages_Messages)) {
+                                instanceof TLGen_messages_Messages)) {
                             return;
                         }
-                        TLRPC.messages_Messages res =
-                                (TLRPC.messages_Messages) response;
+                        TLGen_messages_Messages res =
+                                (TLGen_messages_Messages) response;
                         if (res.messages.isEmpty()) return;
                         MessagesController controller =
                                 MessagesController.getInstance(account);
@@ -12503,7 +12503,7 @@ public final class FlashBridge {
     }
 
     private static void prefetchOlderChatPage(String chatUuid,
-                                              TLRPC.Peer peer,
+                                              TLGen_Peer peer,
                                               int oldest, int depth) {
         try {
             historyRpc("h|" + chatUuid + "|" + oldest + "|50",
@@ -12525,7 +12525,7 @@ public final class FlashBridge {
     }
 
     private static void prefetchOlderThreadPage(String chatUuid,
-                                                TLRPC.Peer peer,
+                                                TLGen_Peer peer,
                                                 int rootSeq, int oldest,
                                                 int depth) {
         try {
@@ -12556,7 +12556,7 @@ public final class FlashBridge {
     }
 
     private static void prefetchOlderSavedPage(String chatUuid,
-                                               TLRPC.Peer peer,
+                                               TLGen_Peer peer,
                                                String peerUuid,
                                                boolean parent,
                                                long peerLong,
@@ -12682,7 +12682,7 @@ public final class FlashBridge {
                     String chatUuid = cleanText(
                             row.optString("chat_id", null));
                     long seq = row.optLong("last_read_seq", 0);
-                    TLRPC.Peer peer = chatUuid == null ? null
+                    TLGen_Peer peer = chatUuid == null ? null
                             : peerCache[currentAccount()].get(chatUuid);
                     if (peer != null && seq > 0
                             && seq <= Integer.MAX_VALUE) {
@@ -12695,7 +12695,7 @@ public final class FlashBridge {
     }
 
     /** Fetch and merge just the missed seq range of one chat. */
-    private static void deltaSyncChat(String chatUuid, TLRPC.Peer peer,
+    private static void deltaSyncChat(String chatUuid, TLGen_Peer peer,
                                       int afterSeq, int topSeq) {
         client().select("messages",
                 "chat_id=eq." + chatUuid + "&seq=gt." + afterSeq
@@ -12715,7 +12715,7 @@ public final class FlashBridge {
         });
     }
 
-    private static void loadHistoryPage(String chatUuid, TLRPC.Peer peer,
+    private static void loadHistoryPage(String chatUuid, TLGen_Peer peer,
                                         int limit, long beforeSeq,
                                         String beforeIso,
                                         String excludeUuid,
@@ -12772,7 +12772,7 @@ public final class FlashBridge {
     }
 
     private static void loadHistoryPageFiltered(String chatUuid,
-                                                TLRPC.Peer peer, int limit,
+                                                TLGen_Peer peer, int limit,
                                                 long beforeSeq,
                                                 String beforeIso,
                                                 String excludeUuid,
@@ -12809,7 +12809,7 @@ public final class FlashBridge {
                 });
     }
 
-    private static void buildHistoryResult(String chatUuid, TLRPC.Peer peer,
+    private static void buildHistoryResult(String chatUuid, TLGen_Peer peer,
                                            JSONArray rows,
                                            String excludeUuid,
                                            RequestDelegate cb) {
@@ -12817,7 +12817,7 @@ public final class FlashBridge {
                 0, -1, -1);
     }
 
-    private static void buildHistoryResult(String chatUuid, TLRPC.Peer peer,
+    private static void buildHistoryResult(String chatUuid, TLGen_Peer peer,
                                            JSONArray rows,
                                            String excludeUuid,
                                            RequestDelegate cb,
@@ -12827,7 +12827,7 @@ public final class FlashBridge {
                 totalCount, inboxPreset, outboxPreset, true);
     }
 
-    private static void buildHistoryResult(String chatUuid, TLRPC.Peer peer,
+    private static void buildHistoryResult(String chatUuid, TLGen_Peer peer,
                                            JSONArray rows,
                                            String excludeUuid,
                                            RequestDelegate cb,
@@ -12849,7 +12849,7 @@ public final class FlashBridge {
                 hasMore);
     }
 
-    private static void finishHistoryResult(String chatUuid, TLRPC.Peer peer,
+    private static void finishHistoryResult(String chatUuid, TLGen_Peer peer,
                                             ArrayList<JSONObject> sorted,
                                             Set<String> missingReplyIds,
                                             String excludeUuid,
@@ -12861,7 +12861,7 @@ public final class FlashBridge {
         // (pts-bearing); a plain TL_messages_messages made the original
         // channel entry path skip dialog/pts setup. Non-channel pages
         // are a slice with the real total when more history exists.
-        boolean channelPeer = peer instanceof TLRPC.TL_peerChannel;
+        boolean channelPeer = peer instanceof TLGen_Peer_peerChannel;
         int pageSize = 0;
         for (JSONObject msg : sorted) {
             if (excludeUuid == null
@@ -12871,11 +12871,11 @@ public final class FlashBridge {
         // a slice total: original screen would load forever on a
         // history that no longer exists (2026-12-25 delete-stuck).
         int effectiveTotal = pageSize == 0 ? 0 : totalCount;
-        TLRPC.messages_Messages res = channelPeer
-                ? new TLRPC.TL_messages_channelMessages()
+        TLGen_messages_Messages res = channelPeer
+                ? new TLGen_messages_Messages_channelMessages()
                 : effectiveTotal > pageSize
-                        ? new TLRPC.TL_messages_messagesSlice()
-                        : new TLRPC.TL_messages_messages();
+                        ? new TLGen_messages_Messages_messagesSlice()
+                        : new TLGen_messages_Messages();
         Set<String> senderIds = new HashSet<>();
         for (JSONObject msg : sorted) {
             if (excludeUuid != null
@@ -12888,7 +12888,7 @@ public final class FlashBridge {
             }
             if (sender != null) senderIds.add(sender);
         }
-        if (peer instanceof TLRPC.TL_peerUser) {
+        if (peer instanceof TLGen_Peer_peerUser) {
             String peerUuid = uuidForLong(peer.user_id);
             if (peerUuid != null) senderIds.add(peerUuid);
             String me = client().getUserId();
@@ -12917,7 +12917,7 @@ public final class FlashBridge {
             if (channelPeer) {
                 res.pts = res.messages.isEmpty() ? 0
                         : res.messages.get(0).id;
-                if (peer instanceof TLRPC.TL_peerChannel) {
+                if (peer instanceof TLGen_Peer_peerChannel) {
                     noteChannelPts(peer.channel_id, res.pts);
                 }
             }
@@ -12948,8 +12948,8 @@ public final class FlashBridge {
             res.users.addAll(users);
             join.run();
         });
-        if (peer instanceof TLRPC.TL_peerChat
-                || peer instanceof TLRPC.TL_peerChannel) {
+        if (peer instanceof TLGen_Peer_peerChat
+                || peer instanceof TLGen_Peer_peerChannel) {
             ArrayList<String> chatIds = new ArrayList<>();
             chatIds.add(chatUuid);
             loadChats(chatIds, chats -> {
@@ -12980,21 +12980,21 @@ public final class FlashBridge {
     }
 
     interface UsersCallback {
-        void onUsers(ArrayList<TLRPC.User> users);
+        void onUsers(ArrayList<TLGen_User> users);
     }
 
     /** Minimal non-null user for a missing/deleted/bot row. Original
      *  screens dereference user.photo/first_name; a peer with no user
      *  object at all is a crash class in private/bot/group entry. */
-    static TLRPC.TL_user placeholderUser(String uuid) {
+    static TLGen_User_user placeholderUser(String uuid) {
         // profile-identity: a missing/failed profile row must not
         // blank a user we already know (username/photo/badges) in
         // the original cache. Only a truly unknown peer gets the
         // empty placeholder.
         try {
-            TLRPC.User cached = MessagesController.getInstance(
+            TLGen_User cached = MessagesController.getInstance(
                     currentAccount()).getUser(longId(uuid));
-            if (cached instanceof TLRPC.TL_user
+            if (cached instanceof TLGen_User_user
                     && ((cached.first_name != null
                             && !cached.first_name.isEmpty())
                         || (cached.username != null
@@ -13002,14 +13002,14 @@ public final class FlashBridge {
                         || cached.bot
                         || (cached.photo != null && !(cached.photo
                             instanceof TLRPC.TL_userProfilePhotoEmpty)))) {
-                return (TLRPC.TL_user) cached;
+                return (TLGen_User_user) cached;
             }
             if (uuid != null && uuid.equals(client().getUserId())) {
                 JSONObject self = cachedSelfProfile();
                 if (self != null) return toUser(self, true);
             }
         } catch (Exception ignored) {}
-        TLRPC.TL_user user = new TLRPC.TL_user();
+        TLGen_User_user user = new TLGen_User_user();
         user.id = longId(uuid);
         user.access_hash = user.id;
         // A failed/empty profile read (slow server) must paint the
@@ -13028,20 +13028,20 @@ public final class FlashBridge {
                 ? FlashFiles.userPhoto(
                         cachedAvatar.substring(avatarSep + 1), uuid)
                 : new TLRPC.TL_userProfilePhotoEmpty();
-        user.status = new TLRPC.TL_userStatusOffline();
+        user.status = new TLGen_UserStatus_userStatusOffline();
         user.min = true;
         applyUserFlags(user);
         return user;
     }
 
-    private static void ensureUsers(ArrayList<TLRPC.User> result,
+    private static void ensureUsers(ArrayList<TLGen_User> result,
                                     ArrayList<String> ids) {
         if (ids == null) return;
         for (String id : ids) {
             if (id == null || id.isEmpty() || "null".equals(id)) continue;
             long longId = longId(id);
             boolean present = false;
-            for (TLRPC.User user : result) {
+            for (TLGen_User user : result) {
                 if (user != null && user.id == longId) {
                     present = true;
                     break;
@@ -13066,7 +13066,7 @@ public final class FlashBridge {
 
     private static void loadProfiles(ArrayList<String> ids,
                                      UsersCallback callback, boolean ensure) {
-        ArrayList<TLRPC.User> result = new ArrayList<>();
+        ArrayList<TLGen_User> result = new ArrayList<>();
         if (ids == null || ids.isEmpty()) {
             callback.onUsers(result);
             return;
@@ -13083,7 +13083,7 @@ public final class FlashBridge {
         // select bypassed every privacy setting.
         java.util.concurrent.atomic.AtomicInteger pending =
                 new java.util.concurrent.atomic.AtomicInteger(3);
-        ArrayList<TLRPC.User> bots = new ArrayList<>();
+        ArrayList<TLGen_User> bots = new ArrayList<>();
         ArrayList<JSONObject> profileRows = new ArrayList<>();
         Runnable join = () -> {
             if (pending.decrementAndGet() > 0) return;
@@ -13107,9 +13107,9 @@ public final class FlashBridge {
                         FileLog.e("loadProfiles toUser", e);
                     }
                 }
-                for (TLRPC.User bot : bots) {
+                for (TLGen_User bot : bots) {
                     boolean present = false;
-                    for (TLRPC.User u : result) {
+                    for (TLGen_User u : result) {
                         if (u.id == bot.id) { present = true; break; }
                     }
                     if (!present) result.add(bot);
@@ -13148,17 +13148,17 @@ public final class FlashBridge {
         }
     }
 
-    static void sendMessage(TLRPC.InputPeer input, String text, RequestDelegate cb) {
+    static void sendMessage(TLGen_InputPeer input, String text, RequestDelegate cb) {
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 FlashChatRepository repo = new FlashChatRepository(client());
                 repo.sendText(chatUuid, text == null ? "" : text, null,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
                                 JSONObject msg = rows.length() > 0
                                         ? rows.optJSONObject(0) : null;
-                                TLRPC.TL_updateShortSentMessage res =
-                                        new TLRPC.TL_updateShortSentMessage();
+                                TLGen_Updates_updateShortSentMessage res =
+                                        new TLGen_Updates_updateShortSentMessage();
                                 res.out = true;
                                 if (msg != null) {
                                     seenMessageIds[currentAccount()].add(msg.optString("id"));
@@ -13190,11 +13190,11 @@ public final class FlashBridge {
 
     // ---------- read receipts / views truth ----------
 
-    private static void welcomeMessages(TLRPC.InputPeer peer,
+    private static void welcomeMessages(TLGen_InputPeer peer,
                                         RequestDelegate cb) {
         resolveChat(peer, new ChatResolver() {
             @Override public void onChat(String chatUuid,
-                                         TLRPC.Peer resolved) {
+                                         TLGen_Peer resolved) {
                 try {
                     client().rpc("flash_welcome_get",
                             new JSONObject().put("p_chat", chatUuid),
@@ -13251,17 +13251,17 @@ public final class FlashBridge {
         });
     }
 
-    private static void welcomeSet(TLRPC.InputPeer peer, String text,
+    private static void welcomeSet(TLGen_InputPeer peer, String text,
                                    RequestDelegate cb) {
         welcomeSet(peer, text, false, cb);
     }
 
-    private static void welcomeSet(TLRPC.InputPeer peer, String text,
+    private static void welcomeSet(TLGen_InputPeer peer, String text,
                                    boolean boolResponse,
                                    RequestDelegate cb) {
         resolveChat(peer, new ChatResolver() {
             @Override public void onChat(String chatUuid,
-                                         TLRPC.Peer resolved) {
+                                         TLGen_Peer resolved) {
                 try {
                     client().rpc("flash_welcome_set",
                             new JSONObject().put("p_chat", chatUuid)
@@ -13270,7 +13270,7 @@ public final class FlashBridge {
                             new FlashSupabaseClient.Callback<JSONArray>() {
                                 @Override public void onSuccess(
                                         JSONArray rows) {
-                                    ok(cb, new TLRPC.TL_updates());
+                                    ok(cb, new TLGen_Updates_updates());
                                     loadDialogs(null);
                                 }
                                 @Override public void onError(int c,
@@ -13294,7 +13294,7 @@ public final class FlashBridge {
      *  reopening/scrolling/multi-account can never inflate it.
      *  Previously unhandled: views never incremented at all. */
     private static void messagesViews(
-            TLRPC.TL_messages_getMessagesViews req, RequestDelegate cb) {
+            TLMethod_messages_getMessagesViews req, RequestDelegate cb) {
         try {
             JSONArray ids = new JSONArray();
             java.util.ArrayList<Integer> localIds =
@@ -13309,12 +13309,12 @@ public final class FlashBridge {
                     }
                 }
             }
-            TLRPC.TL_messages_messageViews res =
-                    new TLRPC.TL_messages_messageViews();
+            TLGen_messages_MessageViews res =
+                    new TLGen_messages_MessageViews();
             if (ids.length() == 0) {
                 if (req.id != null) {
                     for (int i = 0; i < req.id.size(); i++) {
-                        res.views.add(new TLRPC.TL_messageViews());
+                        res.views.add(new TLGen_MessageViews());
                     }
                 }
                 ok(cb, res);
@@ -13345,8 +13345,8 @@ public final class FlashBridge {
                             }
                             if (req.id != null) {
                                 for (Integer id : req.id) {
-                                    TLRPC.TL_messageViews view =
-                                            new TLRPC.TL_messageViews();
+                                    TLGen_MessageViews view =
+                                            new TLGen_MessageViews();
                                     String uuid = id == null ? null
                                             : uuidForInt(id);
                                     JSONObject row = uuid == null ? null
@@ -13370,7 +13370,7 @@ public final class FlashBridge {
                             if (req.id != null) {
                                 for (int i = 0; i < req.id.size(); i++) {
                                     res.views.add(
-                                            new TLRPC.TL_messageViews());
+                                            new TLGen_MessageViews());
                                 }
                             }
                             ok(cb, res);
@@ -13383,12 +13383,12 @@ public final class FlashBridge {
 
     /** Overwrite the original monotonic read-marker maps with the server
      *  dialog values (heals false two-tick state from older builds). */
-    static void healDialogReadMarkers(TLRPC.TL_messages_dialogs res) {
+    static void healDialogReadMarkers(TLGen_messages_Dialogs res) {
         if (res == null) return;
         try {
             MessagesController controller = MessagesController.getInstance(
                     currentAccount());
-            for (TLRPC.Dialog dialog : res.dialogs) {
+            for (TLGen_Dialog dialog : res.dialogs) {
                 if (dialog.id == 0) continue;
                 controller.dialogs_read_outbox_max.put(dialog.id,
                         dialog.read_outbox_max_id);
@@ -13400,16 +13400,16 @@ public final class FlashBridge {
         }
     }
 
-    private static long dialogIdOfPeer(TLRPC.Peer peer) {
+    private static long dialogIdOfPeer(TLGen_Peer peer) {
         if (peer == null) return 0;
-        if (peer instanceof TLRPC.TL_peerUser) return peer.user_id;
-        if (peer instanceof TLRPC.TL_peerChannel) return -peer.channel_id;
+        if (peer instanceof TLGen_Peer_peerUser) return peer.user_id;
+        if (peer instanceof TLGen_Peer_peerChannel) return -peer.channel_id;
         return -peer.chat_id;
     }
 
     /** Push original read-marker updates so an OPEN chat repaints ticks
      *  live (realtime receipt / history sync), without a dialogs reload. */
-    static void pushReadMarkers(String chatUuid, TLRPC.Peer peer,
+    static void pushReadMarkers(String chatUuid, TLGen_Peer peer,
                                 int inboxMax, int outboxMax) {
         if (peer == null) return;
         if (chatUuid != null) {
@@ -13424,9 +13424,9 @@ public final class FlashBridge {
                         : Math.max(prev, inboxMax));
             }
         }
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         if (outboxMax > 0) {
-            if (peer instanceof TLRPC.TL_peerChannel) {
+            if (peer instanceof TLGen_Peer_peerChannel) {
                 TL_update.TL_updateReadChannelOutbox update =
                         new TL_update.TL_updateReadChannelOutbox();
                 update.channel_id = peer.channel_id;
@@ -13441,7 +13441,7 @@ public final class FlashBridge {
             }
         }
         if (inboxMax > 0) {
-            if (peer instanceof TLRPC.TL_peerChannel) {
+            if (peer instanceof TLGen_Peer_peerChannel) {
                 TL_update.TL_updateReadChannelInbox update =
                         new TL_update.TL_updateReadChannelInbox();
                 update.channel_id = peer.channel_id;
@@ -13554,15 +13554,15 @@ public final class FlashBridge {
     /** Stamp history messages with truthful unread / played flags from
      *  the server markers (and receipts for voice/video-note content). */
     private static void applyHistoryReadState(String chatUuid,
-            TLRPC.Peer peer, ArrayList<JSONObject> sorted,
-            TLRPC.messages_Messages res, Runnable done) {
+            TLGen_Peer peer, ArrayList<JSONObject> sorted,
+            TLGen_messages_Messages res, Runnable done) {
         applyHistoryReadState(chatUuid, peer, sorted, res, -1, -1, null,
                 done);
     }
 
     private static void applyHistoryReadState(String chatUuid,
-            TLRPC.Peer peer, ArrayList<JSONObject> sorted,
-            TLRPC.messages_Messages res, int inboxPreset,
+            TLGen_Peer peer, ArrayList<JSONObject> sorted,
+            TLGen_messages_Messages res, int inboxPreset,
             int outboxPreset, JSONArray embeddedReceipts,
             Runnable done) {
         ReadMarkersCallback stamp = (inboxMax, outboxMax, selfChat) -> {
@@ -13579,7 +13579,7 @@ public final class FlashBridge {
                             (int) row.optLong("seq", 0));
                 }
             }
-            if (latestBotSeq > 1 && peer instanceof TLRPC.TL_peerUser) {
+            if (latestBotSeq > 1 && peer instanceof TLGen_Peer_peerUser) {
                 // Direct bot chat only: in a group a bot reply is not
                 // a human member's read receipt.
                 outbox = Math.max(outbox, latestBotSeq - 1);
@@ -13588,7 +13588,7 @@ public final class FlashBridge {
             for (TLRPC.Message message : res.messages) {
                 topId = Math.max(topId, message.id);
             }
-            if (selfChat && peer instanceof TLRPC.TL_peerUser
+            if (selfChat && peer instanceof TLGen_Peer_peerUser
                     && client().getUserId() != null
                     && client().getUserId().equals(
                             uuidForLong(peer.user_id))) {
@@ -13641,7 +13641,7 @@ public final class FlashBridge {
     }
 
     private static void applyEmbeddedContentReadState(
-            JSONArray receipts, TLRPC.messages_Messages res) {
+            JSONArray receipts, TLGen_messages_Messages res) {
         String me = client().getUserId();
         Set<String> playedByMe = new HashSet<>();
         Set<String> playedByOther = new HashSet<>();
@@ -13674,7 +13674,7 @@ public final class FlashBridge {
      *  (content_read_at, v43). Pre-v43 the column is absent: the select
      *  errors and content stays unread rather than claiming played. */
     private static void applyContentReadState(String chatUuid,
-            ArrayList<JSONObject> sorted, TLRPC.messages_Messages res,
+            ArrayList<JSONObject> sorted, TLGen_messages_Messages res,
             Runnable done) {
         boolean anyContent = false;
         for (TLRPC.Message message : res.messages) {
@@ -13729,11 +13729,11 @@ public final class FlashBridge {
     /** Long-press header in a private chat (original MessagePrivateSeenView):
      *  when the recipient read this message. Was unhandled, so the header
      *  showed "Unknown error" plus the generic error banner. */
-    static void outboxReadDate(TLRPC.InputPeer input, int msgId,
+    static void outboxReadDate(TLGen_InputPeer input, int msgId,
                                RequestDelegate cb) {
         String messageUuid = uuidForInt(msgId);
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 if (messageUuid == null) {
                     err(cb, 400, "MSG_ID_INVALID");
                     return;
@@ -13760,8 +13760,8 @@ public final class FlashBridge {
                         err(cb, 403, "USER_PRIVACY_RESTRICTED");
                         return;
                     }
-                    TLRPC.TL_outboxReadDate res =
-                            new TLRPC.TL_outboxReadDate();
+                    TLGen_OutboxReadDate res =
+                            new TLGen_OutboxReadDate();
                     res.date = (int) earliest;
                     ok(cb, res);
                 });
@@ -13775,27 +13775,27 @@ public final class FlashBridge {
     /** Long-press header in a group (original ReactedHeaderView /
      *  MessageSeenView): who read this message and when. Was unhandled,
      *  so the header never loaded. */
-    static void messageReadParticipants(TLRPC.InputPeer input, int msgId,
+    static void messageReadParticipants(TLGen_InputPeer input, int msgId,
                                         RequestDelegate cb) {
         String messageUuid = uuidForInt(msgId);
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 if (messageUuid == null) {
                     ok(cb, new org.telegram.tgnet.Vector<>(
-                            TLRPC.TL_readParticipantDate::TLdeserialize));
+                            TLGen_ReadParticipantDate::TLdeserialize));
                     return;
                 }
                 messageReaders(chatUuid, messageUuid, (readers, restricted) -> {
-                    org.telegram.tgnet.Vector<TLRPC.TL_readParticipantDate>
+                    org.telegram.tgnet.Vector<TLGen_ReadParticipantDate>
                             res = new org.telegram.tgnet.Vector<>(
-                                    TLRPC.TL_readParticipantDate::TLdeserialize);
+                                    TLGen_ReadParticipantDate::TLdeserialize);
                     if (!restricted) {
                         for (JSONObject reader : readers) {
                             String userId = cleanText(
                                     reader.optString("user_id", null));
                             if (userId == null) continue;
-                            TLRPC.TL_readParticipantDate entry =
-                                    new TLRPC.TL_readParticipantDate();
+                            TLGen_ReadParticipantDate entry =
+                                    new TLGen_ReadParticipantDate();
                             entry.user_id = longId(userId);
                             entry.date = (int) epochSeconds(
                                     reader.optString("read_at", null));
@@ -13807,7 +13807,7 @@ public final class FlashBridge {
             }
             @Override public void onError() {
                 ok(cb, new org.telegram.tgnet.Vector<>(
-                        TLRPC.TL_readParticipantDate::TLdeserialize));
+                        TLGen_ReadParticipantDate::TLdeserialize));
             }
         });
     }
@@ -14025,8 +14025,8 @@ public final class FlashBridge {
      *  sender. Answer is always the original affectedMessages shape. */
     static void readMessageContents(ArrayList<Integer> ids,
                                     RequestDelegate cb) {
-        TLRPC.TL_messages_affectedMessages res =
-                new TLRPC.TL_messages_affectedMessages();
+        TLGen_messages_AffectedMessages res =
+                new TLGen_messages_AffectedMessages();
         res.pts = 1;
         res.pts_count = 0;
         if (ids == null || ids.isEmpty()) {
@@ -14081,9 +14081,9 @@ public final class FlashBridge {
 
     /** Group header online count (original getOnlines, short-polled by
      *  MessagesController): members currently present on our server. */
-    static void chatOnlines(TLRPC.InputPeer input, RequestDelegate cb) {
+    static void chatOnlines(TLGen_InputPeer input, RequestDelegate cb) {
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 client().select("chat_members",
                         "chat_id=eq." + chatUuid + "&select=user_id",
                         new FlashSupabaseClient.Callback<JSONArray>() {
@@ -14097,7 +14097,7 @@ public final class FlashBridge {
                                     if (id != null) ids.add(id);
                                 }
                                 if (ids.isEmpty()) {
-                                    ok(cb, new TLRPC.TL_chatOnlines());
+                                    ok(cb, new TLGen_ChatOnlines());
                                     return;
                                 }
                                 client().select("user_presence",
@@ -14112,25 +14112,25 @@ public final class FlashBridge {
                                         new FlashSupabaseClient.Callback<JSONArray>() {
                                             @Override public void onSuccess(
                                                     JSONArray online) {
-                                                TLRPC.TL_chatOnlines res =
-                                                        new TLRPC.TL_chatOnlines();
+                                                TLGen_ChatOnlines res =
+                                                        new TLGen_ChatOnlines();
                                                 res.onlines = online.length();
                                                 ok(cb, res);
                                             }
                                             @Override public void onError(
                                                     int c, String m) {
-                                                ok(cb, new TLRPC.TL_chatOnlines());
+                                                ok(cb, new TLGen_ChatOnlines());
                                             }
                                         });
                             }
                             @Override public void onError(int code,
                                     String msg) {
-                                ok(cb, new TLRPC.TL_chatOnlines());
+                                ok(cb, new TLGen_ChatOnlines());
                             }
                         });
             }
             @Override public void onError() {
-                ok(cb, new TLRPC.TL_chatOnlines());
+                ok(cb, new TLGen_ChatOnlines());
             }
         });
     }
@@ -14138,13 +14138,13 @@ public final class FlashBridge {
     /** Poll refresh (original getPollResults, short-polled while a poll
      *  is on screen): current results as updateMessagePoll. Was
      *  unhandled, so votes never refreshed live. */
-    static void pollResults(TLRPC.InputPeer input, int msgId,
+    static void pollResults(TLGen_InputPeer input, int msgId,
                             RequestDelegate cb) {
         String messageUuid = uuidForInt(msgId);
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 if (messageUuid == null) {
-                    ok(cb, new TLRPC.TL_updates());
+                    ok(cb, new TLGen_Updates_updates());
                     return;
                 }
                 client().select("messages",
@@ -14154,18 +14154,18 @@ public final class FlashBridge {
                                 JSONObject row = rows.length() > 0
                                         ? rows.optJSONObject(0) : null;
                                 if (row == null) {
-                                    ok(cb, new TLRPC.TL_updates());
+                                    ok(cb, new TLGen_Updates_updates());
                                     return;
                                 }
-                                TLRPC.TL_messages_messages holder =
-                                        new TLRPC.TL_messages_messages();
+                                TLGen_messages_Messages holder =
+                                        new TLGen_messages_Messages();
                                 holder.messages.add(toMessage(row, peer));
                                 ArrayList<JSONObject> sorted =
                                         new ArrayList<>();
                                 sorted.add(row);
                                 attachPolls(sorted, holder, peer, () -> {
-                                    TLRPC.TL_updates updates =
-                                            new TLRPC.TL_updates();
+                                    TLGen_Updates_updates updates =
+                                            new TLGen_Updates_updates();
                                     TLRPC.Message message =
                                             holder.messages.get(0);
                                     if (message.media instanceof
@@ -14187,12 +14187,12 @@ public final class FlashBridge {
                             }
                             @Override public void onError(int code,
                                     String msg) {
-                                ok(cb, new TLRPC.TL_updates());
+                                ok(cb, new TLGen_Updates_updates());
                             }
                         });
             }
             @Override public void onError() {
-                ok(cb, new TLRPC.TL_updates());
+                ok(cb, new TLGen_Updates_updates());
             }
         });
     }
@@ -14200,7 +14200,7 @@ public final class FlashBridge {
     /** Pin/unpin one message; answer carries the original pinned
      *  update so the open chat bar/list repaint from the response,
      *  not only from a later realtime echo. */
-    private static void applyPin(String chatUuid, TLRPC.Peer peer,
+    private static void applyPin(String chatUuid, TLGen_Peer peer,
                                  int msgSeq, String messageUuid,
                                  boolean unpin, RequestDelegate cb) {
         FlashSupabaseClient.Callback<JSONArray> done =
@@ -14214,8 +14214,8 @@ public final class FlashBridge {
                 } else {
                     pinnedMsgByChat[currentAccount()].put(chatUuid, msgSeq);
                 }
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
-                if (peer instanceof TLRPC.TL_peerChannel) {
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
+                if (peer instanceof TLGen_Peer_peerChannel) {
                     TL_update.TL_updatePinnedChannelMessages update =
                             new TL_update.TL_updatePinnedChannelMessages();
                     update.pinned = !unpin;
@@ -14260,15 +14260,15 @@ public final class FlashBridge {
     }
 
     /** Original unpin-all in chat settings/menu. */
-    static void unpinAllMessages(TLRPC.InputPeer input, RequestDelegate cb) {
+    static void unpinAllMessages(TLGen_InputPeer input, RequestDelegate cb) {
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 client().delete("pinned_messages",
                         "chat_id=eq." + chatUuid,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
                                 pinnedMsgByChat[currentAccount()].remove(chatUuid);
-                                ok(cb, new TLRPC.TL_messages_affectedHistory());
+                                ok(cb, new TLGen_messages_AffectedHistory());
                                 loadDialogs(null);
                             }
                             @Override public void onError(int code,
@@ -14301,12 +14301,12 @@ public final class FlashBridge {
                 big ? "1" : "0", addToRecent ? "1" : "0"});
     }
 
-    interface PeerCallback { void onPeer(TLRPC.Peer peer); }
+    interface PeerCallback { void onPeer(TLGen_Peer peer); }
 
     /** Peer for a chat uuid even when this device never opened it. */
     private static void resolvePeerForChat(String chatUuid,
                                            PeerCallback callback) {
-        TLRPC.Peer cached = peerCache[currentAccount()].get(chatUuid);
+        TLGen_Peer cached = peerCache[currentAccount()].get(chatUuid);
         if (cached != null) {
             callback.onPeer(cached);
             return;
@@ -14350,8 +14350,8 @@ public final class FlashBridge {
                                                     break;
                                                 }
                                             }
-                                            TLRPC.TL_peerUser peer =
-                                                    new TLRPC.TL_peerUser();
+                                            TLGen_Peer_peerUser peer =
+                                                    new TLGen_Peer_peerUser();
                                             peer.user_id = longId(other);
                                             cachePeer(chatUuid, type, peer);
                                             callback.onPeer(peer);
@@ -14363,16 +14363,16 @@ public final class FlashBridge {
                                     });
                             return;
                         }
-                        TLRPC.Peer peer;
+                        TLGen_Peer peer;
                         if ("group".equals(type)) {
-                            TLRPC.TL_peerChat chatPeer =
-                                    new TLRPC.TL_peerChat();
+                            TLGen_Peer_peerChat chatPeer =
+                                    new TLGen_Peer_peerChat();
                             chatPeer.chat_id = longId(chatUuid);
                             peer = chatPeer;
                         } else {
                             // channel / megagroup / forum / monoforum
-                            TLRPC.TL_peerChannel channelPeer =
-                                    new TLRPC.TL_peerChannel();
+                            TLGen_Peer_peerChannel channelPeer =
+                                    new TLGen_Peer_peerChannel();
                             channelPeer.channel_id = longId(chatUuid);
                             peer = channelPeer;
                         }
@@ -14422,8 +14422,8 @@ public final class FlashBridge {
                             update.peer = peer;
                             update.msg_id = seq;
                             update.reactions = reactions;
-                            TLRPC.TL_updates updates =
-                                    new TLRPC.TL_updates();
+                            TLGen_Updates_updates updates =
+                                    new TLGen_Updates_updates();
                             updates.updates.add(update);
                             pushUpdates(updates);
                             if (isSelfPeer(peer)) {
@@ -14442,14 +14442,14 @@ public final class FlashBridge {
 
     static void reactionUpdate(String chatUuid,
                                        String messageUuid,
-                                       TLRPC.Peer peer, int msgId,
+                                       TLGen_Peer peer, int msgId,
                                        RequestDelegate cb) {
         loadReactions(chatUuid, messageUuid, reactions -> {
             if (reactions == null) {
                 // Transient load failure: answer empty updates so
                 // the optimistic chip stays instead of being wiped
                 // by an empty reaction set.
-                ok(cb, new TLRPC.TL_updates());
+                ok(cb, new TLGen_Updates_updates());
                 return;
             }
             TL_update.TL_updateMessageReactions update =
@@ -14457,7 +14457,7 @@ public final class FlashBridge {
             update.peer = peer;
             update.msg_id = msgId;
             update.reactions = reactions;
-            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
             updates.updates.add(update);
             ok(cb, updates);
         });
@@ -14476,7 +14476,7 @@ public final class FlashBridge {
      * premium, cap) stayed as a fake optimistic chip until reload.
      */
     private static void sendReaction(
-            TLRPC.TL_messages_sendReaction req, RequestDelegate cb) {
+            TLMethod_messages_sendReaction req, RequestDelegate cb) {
         JSONArray emojis = new JSONArray();
         if (req.reaction != null) {
             java.util.Set<String> seen = new java.util.HashSet<>();
@@ -14497,7 +14497,7 @@ public final class FlashBridge {
                 || (tap != null && "1".equals(tap[2]));
         resolveChat(req.peer, new ChatResolver() {
             @Override public void onChat(String chatUuid,
-                                         TLRPC.Peer peer) {
+                                         TLGen_Peer peer) {
                 String known = uuidForInt(req.msg_id);
                 if (known != null) {
                     applyReaction(chatUuid, known, peer, req, emojis,
@@ -14538,8 +14538,8 @@ public final class FlashBridge {
     }
 
     private static void applyReaction(String chatUuid,
-            String messageUuid, TLRPC.Peer peer,
-            TLRPC.TL_messages_sendReaction req, JSONArray emojis,
+            String messageUuid, TLGen_Peer peer,
+            TLMethod_messages_sendReaction req, JSONArray emojis,
             String tappedKey, boolean addToRecent,
             RequestDelegate cb) {
         applyReaction(chatUuid, messageUuid, peer, req, emojis,
@@ -14547,8 +14547,8 @@ public final class FlashBridge {
     }
 
     private static void applyReaction(String chatUuid,
-            String messageUuid, TLRPC.Peer peer,
-            TLRPC.TL_messages_sendReaction req, JSONArray emojis,
+            String messageUuid, TLGen_Peer peer,
+            TLMethod_messages_sendReaction req, JSONArray emojis,
             String tappedKey, boolean addToRecent,
             RequestDelegate cb, boolean withBigEmoji) {
         try {
@@ -14611,19 +14611,19 @@ public final class FlashBridge {
     /** Long-press reactions header/list (original getMessageReactionsList):
      *  real reactors from message_reactions. Was answered empty, so the
      *  header count/list never matched the bubble. */
-    static void messageReactionsList(TLRPC.InputPeer input, int msgId,
+    static void messageReactionsList(TLGen_InputPeer input, int msgId,
             TLRPC.Reaction filter, int limit, RequestDelegate cb) {
         messageReactionsList(input, msgId, filter, limit, null, cb);
     }
 
-    static void messageReactionsList(TLRPC.InputPeer input, int msgId,
+    static void messageReactionsList(TLGen_InputPeer input, int msgId,
             TLRPC.Reaction filter, int limit, String offset,
             RequestDelegate cb) {
         String knownUuid = uuidForInt(msgId);
-        TLRPC.TL_messages_messageReactionsList res =
-                new TLRPC.TL_messages_messageReactionsList();
+        TLGen_messages_MessageReactionsList res =
+                new TLGen_messages_MessageReactionsList();
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 if (knownUuid == null) {
                     // Unmapped seq on this device (reopened chat,
                     // second account): resolve it like sendReaction
@@ -14703,11 +14703,11 @@ public final class FlashBridge {
                                     if (!userIds.contains(userId)) {
                                         userIds.add(userId);
                                     }
-                                    TLRPC.TL_messagePeerReaction entry =
+                                    TLGen_MessagePeerReaction_messagePeerReaction entry =
                                             new TLRPC
                                                     .TL_messagePeerReaction();
-                                    TLRPC.TL_peerUser from =
-                                            new TLRPC.TL_peerUser();
+                                    TLGen_Peer_peerUser from =
+                                            new TLGen_Peer_peerUser();
                                     from.user_id = longId(userId);
                                     entry.peer_id = from;
                                     entry.reaction = reaction;
@@ -14761,7 +14761,7 @@ public final class FlashBridge {
     /** Pre-202612270011 who-list (DM/group only, caller gates). */
     private static void legacyMessageReactionsList(String chatUuid,
             String messageUuid, TLRPC.Reaction filter, int limit,
-            String offset, TLRPC.TL_messages_messageReactionsList res,
+            String offset, TLGen_messages_MessageReactionsList res,
             RequestDelegate cb) {
         client().select("message_reactions",
                 "message_id=eq." + messageUuid
@@ -14803,10 +14803,10 @@ public final class FlashBridge {
                             if (!userIds.contains(userId)) {
                                 userIds.add(userId);
                             }
-                            TLRPC.TL_messagePeerReaction entry =
-                                    new TLRPC.TL_messagePeerReaction();
-                            TLRPC.TL_peerUser from =
-                                    new TLRPC.TL_peerUser();
+                            TLGen_MessagePeerReaction_messagePeerReaction entry =
+                                    new TLGen_MessagePeerReaction_messagePeerReaction();
+                            TLGen_Peer_peerUser from =
+                                    new TLGen_Peer_peerUser();
                             from.user_id = longId(userId);
                             entry.peer_id = from;
                             entry.reaction = reaction;
@@ -14833,11 +14833,11 @@ public final class FlashBridge {
     }
 
     /** Original getMessagesReactions refresh for visible messages. */
-    static void messagesReactions(TLRPC.InputPeer input,
+    static void messagesReactions(TLGen_InputPeer input,
             ArrayList<Integer> ids, RequestDelegate cb) {
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
                 if (ids == null || ids.isEmpty()) {
                     ok(cb, updates);
                     return;
@@ -14873,16 +14873,16 @@ public final class FlashBridge {
                 }
             }
             @Override public void onError() {
-                ok(cb, new TLRPC.TL_updates());
+                ok(cb, new TLGen_Updates_updates());
             }
         });
     }
 
-    static void readHistory(TLRPC.InputPeer input, int maxId, RequestDelegate cb) {
+    static void readHistory(TLGen_InputPeer input, int maxId, RequestDelegate cb) {
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 if (maxId <= 0) {
-                    ok(cb, new TLRPC.TL_messages_affectedHistory());
+                    ok(cb, new TLGen_messages_AffectedHistory());
                     return;
                 }
                 Integer prev = inboxSeqByChat[currentAccount()].get(chatUuid);
@@ -14904,7 +14904,7 @@ public final class FlashBridge {
                             .put("p_seq", maxId),
                             new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            ok(cb, new TLRPC.TL_messages_affectedHistory());
+                            ok(cb, new TLGen_messages_AffectedHistory());
                         }
                         @Override public void onError(int code, String msg) {
                             String uuid = uuidForInt(maxId);
@@ -14918,11 +14918,11 @@ public final class FlashBridge {
                         }
                     });
                 } catch (Exception e) {
-                    ok(cb, new TLRPC.TL_messages_affectedHistory());
+                    ok(cb, new TLGen_messages_AffectedHistory());
                 }
             }
             @Override public void onError() {
-                ok(cb, new TLRPC.TL_messages_affectedHistory());
+                ok(cb, new TLGen_messages_AffectedHistory());
             }
         });
     }
@@ -14933,13 +14933,13 @@ public final class FlashBridge {
         repo.markRead(chatUuid, messageUuid,
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        ok(cb, new TLRPC.TL_messages_affectedHistory());
+                        ok(cb, new TLGen_messages_AffectedHistory());
                     }
                     @Override public void onError(int code, String msg) {
                         // Read marking is best-effort background sync;
                         // the original screen must not banner for it.
                         FileLog.e("FlashBridge mark_read failed: " + msg);
-                        ok(cb, new TLRPC.TL_messages_affectedHistory());
+                        ok(cb, new TLGen_messages_AffectedHistory());
                     }
                 });
     }
@@ -14954,7 +14954,7 @@ public final class FlashBridge {
         String q = query == null ? ""
                 : query.replace("@", "").replaceAll("[,()*%\\\\]", " ").trim();
         FlashChatRepository repo = new FlashChatRepository(client());
-        TLRPC.TL_contacts_found res = new TLRPC.TL_contacts_found();
+        TLGen_contacts_Found res = new TLGen_contacts_Found();
         if (q.isEmpty()) {
             ok(cb, res);
             return;
@@ -14983,7 +14983,7 @@ public final class FlashBridge {
 
     private static void searchUsers(FlashChatRepository repo, String q,
                                     Set<String> contactIds,
-                                    TLRPC.TL_contacts_found res,
+                                    TLGen_contacts_Found res,
                                     RequestDelegate cb) {
         String me = client().getUserId();
         repo.searchUsers(q, new FlashSupabaseClient.Callback<JSONArray>() {
@@ -14992,11 +14992,11 @@ public final class FlashBridge {
                     JSONObject profile = rows.optJSONObject(i);
                     if (profile == null) continue;
                     String profileId = profile.optString("id");
-                    TLRPC.TL_user user = toUser(profile,
+                    TLGen_User_user user = toUser(profile,
                             me != null && me.equals(profileId));
                     user.contact = contactIds.contains(profileId);
                     res.users.add(user);
-                    TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+                    TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
                     peer.user_id = user.id;
                     if (user.contact || user.self) res.my_results.add(peer);
                     else res.results.add(peer);
@@ -15014,14 +15014,14 @@ public final class FlashBridge {
                         for (int i = 0; i < bots.length(); i++) {
                             JSONObject bot = bots.optJSONObject(i);
                             if (bot == null) continue;
-                            TLRPC.TL_user botUser = botUser(bot);
+                            TLGen_User_user botUser = botUser(bot);
                             boolean present = false;
-                            for (TLRPC.User existing : res.users) {
+                            for (TLGen_User existing : res.users) {
                                 if (existing.id == botUser.id) present = true;
                             }
                             if (present) continue;
                             res.users.add(botUser);
-                            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+                            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
                             peer.user_id = botUser.id;
                             res.my_results.add(peer);
                         }
@@ -15039,7 +15039,7 @@ public final class FlashBridge {
     }
 
     private static void searchChats(FlashChatRepository repo, String q,
-                                    TLRPC.TL_contacts_found res,
+                                    TLGen_contacts_Found res,
                                     RequestDelegate cb) {
         // Public chats (global) AND chats I am a member of (my_results):
         // searching my own private group/channel by title used to find
@@ -15064,7 +15064,7 @@ public final class FlashBridge {
     }
 
     private static void searchMyChats(String q, Set<String> seenChatIds,
-                                      TLRPC.TL_contacts_found res,
+                                      TLGen_contacts_Found res,
                                       RequestDelegate cb) {
         String me = client().getUserId();
         client().select("chat_members",
@@ -15146,11 +15146,11 @@ public final class FlashBridge {
                 });
     }
 
-    static void getUsers(ArrayList<TLRPC.InputUser> input, RequestDelegate cb) {
+    static void getUsers(ArrayList<TLGen_InputUser> input, RequestDelegate cb) {
         ArrayList<String> ids = new ArrayList<>();
         if (input != null) {
-            for (TLRPC.InputUser user : input) {
-                String uuid = user instanceof TLRPC.TL_inputUserSelf
+            for (TLGen_InputUser user : input) {
+                String uuid = user instanceof TLGen_InputUser_inputUserSelf
                         ? client().getUserId() : uuidForLong(user.user_id);
                 if (uuid != null && !ids.contains(uuid)) ids.add(uuid);
             }
@@ -15162,37 +15162,37 @@ public final class FlashBridge {
             ArrayList<String> missing = new ArrayList<>();
             for (String id : ids) {
                 boolean present = false;
-                for (TLRPC.User user : users) {
+                for (TLGen_User user : users) {
                     if (user.id == longId(id)) present = true;
                 }
                 if (!present) missing.add(id);
             }
             loadBots(missing, bots -> {
-                ArrayList<TLRPC.User> all = new ArrayList<>(users);
+                ArrayList<TLGen_User> all = new ArrayList<>(users);
                 all.addAll(bots);
                 ensureUsers(all, ids);
-                org.telegram.tgnet.Vector<TLRPC.User> res =
-                        new org.telegram.tgnet.Vector<>(TLRPC.User::TLdeserialize);
+                org.telegram.tgnet.Vector<TLGen_User> res =
+                        new org.telegram.tgnet.Vector<>(TLGen_User::TLdeserialize);
                 res.objects.addAll(all);
                 ok(cb, res);
             });
         });
     }
 
-    private static void createGroup(String title, ArrayList<TLRPC.InputUser> members,
+    private static void createGroup(String title, ArrayList<TLGen_InputUser> members,
                                     int ttlPeriod, RequestDelegate cb) {
         ArrayList<String> memberIds = new ArrayList<>();
         if (members != null) {
-            for (TLRPC.InputUser member : members) {
-                String uuid = member instanceof TLRPC.TL_inputUserSelf
+            for (TLGen_InputUser member : members) {
+                String uuid = member instanceof TLGen_InputUser_inputUserSelf
                         ? client().getUserId() : uuidForLong(member.user_id);
                 if (uuid != null && !memberIds.contains(uuid)) memberIds.add(uuid);
             }
         }
         createChatRpc("group", title, "", null, false, memberIds,
                 ttlPeriod > 0 ? ttlPeriod : null, chat -> {
-                    TLRPC.TL_messages_invitedUsers res =
-                            new TLRPC.TL_messages_invitedUsers();
+                    TLGen_messages_InvitedUsers res =
+                            new TLGen_messages_InvitedUsers();
                     res.updates = updatesForChat(chat, memberIds.size() + 1);
                     loadProfiles(memberIds, users -> {
                         res.updates.users.addAll(users);
@@ -15211,7 +15211,7 @@ public final class FlashBridge {
         String type = broadcast ? "channel" : forum ? "forum" : "megagroup";
         createChatRpc(type, title, about == null ? "" : about, null, true,
                 new ArrayList<>(), null, chat -> {
-                    TLRPC.TL_updates res = updatesForChat(chat, 1);
+                    TLGen_Updates_updates res = updatesForChat(chat, 1);
                     if (selfProfile() != null) res.users.add(toUser(selfProfile(), true));
                     ok(cb, res);
                     loadDialogs(null);
@@ -15250,7 +15250,7 @@ public final class FlashBridge {
                                 // TL object agree (v29 stores megagroup/
                                 // forum as themselves).
                                 String rowType = chat.optString("type", type);
-                                TLRPC.Peer peer = peerFor(rowType,
+                                TLGen_Peer peer = peerFor(rowType,
                                         chatUuid, null);
                                 cachePeer(chatUuid, rowType, peer);
                                 callback.onChat(chat);
@@ -15266,19 +15266,19 @@ public final class FlashBridge {
         }
     }
 
-    static TLRPC.TL_updates updatesForChat(JSONObject chat, int participants) {
-        TLRPC.TL_updates res = new TLRPC.TL_updates();
+    static TLGen_Updates_updates updatesForChat(JSONObject chat, int participants) {
+        TLGen_Updates_updates res = new TLGen_Updates_updates();
         res.chats.add(toChat(chat, participants));
         res.date = (int) (System.currentTimeMillis() / 1000);
         // Original create response carries the creation service message;
         // without it the new dialog was created locally with no top
         // message/preview until the next full dialog reload.
         String type = chat.optString("type", "group");
-        TLRPC.Peer peer = peerFor(type, chat.optString("id"), null);
+        TLGen_Peer peer = peerFor(type, chat.optString("id"), null);
         TLRPC.TL_messageService service =
                 serviceCreateMessage(chat, type, peer);
         if (service != null) {
-            if (peer instanceof TLRPC.TL_peerChannel) {
+            if (peer instanceof TLGen_Peer_peerChannel) {
                 TL_update.TL_updateNewChannelMessage update =
                         new TL_update.TL_updateNewChannelMessage();
                 update.message = service;
@@ -15326,7 +15326,7 @@ public final class FlashBridge {
     }
 
     private interface ReactionsCallback {
-        void onReactions(TLRPC.TL_messageReactions reactions);
+        void onReactions(TLGen_MessageReactions_messageReactions reactions);
     }
 
     /** Stored reaction value -> original TL reaction. Custom pack
@@ -15418,9 +15418,9 @@ public final class FlashBridge {
      * Rows may arrive unordered; sort by created_at so chip order
      * and chosen_order are stable instead of flipping per reload.
      */
-    static TLRPC.TL_messageReactions aggregateReactions(JSONArray rows,
+    static TLGen_MessageReactions_messageReactions aggregateReactions(JSONArray rows,
                                                         String chatUuid) {
-        TLRPC.TL_messageReactions res = new TLRPC.TL_messageReactions();
+        TLGen_MessageReactions_messageReactions res = new TLGen_MessageReactions_messageReactions();
         // Saved Messages: reactions ARE tags. Without
         // reactions_as_tags the original screens rendered loaded
         // tags as ordinary reactions (count + reactor avatar, no
@@ -15445,7 +15445,7 @@ public final class FlashBridge {
         sorted.sort((a, b) -> a.optString("created_at", "")
                 .compareTo(b.optString("created_at", "")));
         Map<String, TLRPC.TL_reactionCount> byEmoji = new HashMap<>();
-        Map<String, TLRPC.TL_messageReactor> paidByUser =
+        Map<String, TLGen_MessageReactor_messageReactor> paidByUser =
                 new HashMap<>();
         // No duplicates: the same row can arrive twice (history
         // embed + RPC, inbox + per-chat signal reload, FE0F twin
@@ -15517,10 +15517,10 @@ public final class FlashBridge {
                             row.optString("paid_privacy_peer", null));
                     String reactorKey = anonymous && !mine
                             ? "anon|" + userId : userId;
-                    TLRPC.TL_messageReactor reactor =
+                    TLGen_MessageReactor_messageReactor reactor =
                             paidByUser.get(reactorKey);
                     if (reactor == null) {
-                        reactor = new TLRPC.TL_messageReactor();
+                        reactor = new TLGen_MessageReactor_messageReactor();
                         reactor.my = mine;
                         if (mine) reactor.flags |= 1 << 1;
                         if (anonymous) {
@@ -15529,14 +15529,14 @@ public final class FlashBridge {
                             reactor.peer_id = null;
                         } else if ("peer".equals(privacy)
                                 && peerChat != null) {
-                            TLRPC.TL_peerChannel peer =
-                                    new TLRPC.TL_peerChannel();
+                            TLGen_Peer_peerChannel peer =
+                                    new TLGen_Peer_peerChannel();
                             peer.channel_id = longId(peerChat);
                             reactor.peer_id = peer;
                             reactor.flags |= 1 << 3;
                         } else {
-                            TLRPC.TL_peerUser peer =
-                                    new TLRPC.TL_peerUser();
+                            TLGen_Peer_peerUser peer =
+                                    new TLGen_Peer_peerUser();
                             peer.user_id = longId(userId);
                             reactor.peer_id = peer;
                             reactor.flags |= 1 << 3;
@@ -15555,9 +15555,9 @@ public final class FlashBridge {
                 count.chosen_order = chosenOrder++;
             }
             if (canSee && userId != null) {
-                TLRPC.TL_messagePeerReaction recent =
-                        new TLRPC.TL_messagePeerReaction();
-                TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+                TLGen_MessagePeerReaction_messagePeerReaction recent =
+                        new TLGen_MessagePeerReaction_messagePeerReaction();
+                TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
                 peer.user_id = longId(userId);
                 recent.peer_id = peer;
                 recent.reaction = reactionFromStored(emoji);
@@ -15577,7 +15577,7 @@ public final class FlashBridge {
         res.top_reactors.sort((a, b) ->
                 Integer.compare(b.count, a.count));
         for (int i = 0; i < res.top_reactors.size(); i++) {
-            TLRPC.MessageReactor reactor = res.top_reactors.get(i);
+            TLGen_MessageReactor reactor = res.top_reactors.get(i);
             reactor.top = i == 0;
             if (reactor.top) reactor.flags |= 1;
         }
@@ -15672,8 +15672,8 @@ public final class FlashBridge {
                 if (uuid != null) uuids.add(uuid);
             }
         }
-        TLRPC.TL_messages_affectedMessages res =
-                new TLRPC.TL_messages_affectedMessages();
+        TLGen_messages_AffectedMessages res =
+                new TLGen_messages_AffectedMessages();
         if (uuids.isEmpty()) { ok(cb, res); return; }
         // Tombstone locally first: any history page or realtime edit
         // racing this delete is dropped by isDeletedRow/sortMessageRows.
@@ -15715,7 +15715,7 @@ public final class FlashBridge {
     }
 
     private static void legacyDeleteMessages(ArrayList<String> uuids,
-            TLRPC.TL_messages_affectedMessages res, RequestDelegate cb) {
+            TLGen_messages_AffectedMessages res, RequestDelegate cb) {
         StringBuilder in = new StringBuilder("id=in.(");
         for (int i = 0; i < uuids.size(); i++) {
             if (i > 0) in.append(",");
@@ -15809,7 +15809,7 @@ public final class FlashBridge {
 
     /** Attach aggregated reactions to history messages (original bubbles). */
     static void attachReactions(String chatUuid,
-                                        TLRPC.messages_Messages res,
+                                        TLGen_messages_Messages res,
                                         Runnable done) {
         // Scope to this page's messages: loading every reaction in the
         // chat on every history page was a growing sequential cost.
@@ -15832,12 +15832,12 @@ public final class FlashBridge {
 
     /** Reactions already embedded in the history payload. */
     static void attachReactionsRows(JSONArray rows,
-                                    TLRPC.messages_Messages res) {
+                                    TLGen_messages_Messages res) {
         attachReactionsRows(rows, res, null);
     }
 
     static void attachReactionsRows(JSONArray rows,
-                                    TLRPC.messages_Messages res,
+                                    TLGen_messages_Messages res,
                                     String chatUuid) {
         Map<Integer, JSONArray> byMessage = new HashMap<>();
         for (int i = 0; i < rows.length(); i++) {
@@ -15869,7 +15869,7 @@ public final class FlashBridge {
 
     /** Polls + votes already embedded in the history payload. */
     static void attachPollsEmbedded(ArrayList<JSONObject> rows,
-                                    TLRPC.messages_Messages res,
+                                    TLGen_messages_Messages res,
                                     JSONArray polls) {
         if (polls == null || polls.length() == 0) return;
         Map<Integer, JSONObject> byIntId = new HashMap<>();
@@ -15946,16 +15946,16 @@ public final class FlashBridge {
         }
     }
 
-    interface ChatsCallback { void onChats(ArrayList<TLRPC.Chat> chats); }
+    interface ChatsCallback { void onChats(ArrayList<TLGen_Chat> chats); }
 
-    private static void ensureChats(ArrayList<TLRPC.Chat> result,
+    private static void ensureChats(ArrayList<TLGen_Chat> result,
                                     ArrayList<String> ids) {
         if (ids == null) return;
         for (String id : ids) {
             if (id == null || id.isEmpty() || "null".equals(id)) continue;
             long longId = longId(id);
             boolean present = false;
-            for (TLRPC.Chat chat : result) {
+            for (TLGen_Chat chat : result) {
                 if (chat != null && chat.id == longId) {
                     present = true;
                     break;
@@ -15965,7 +15965,7 @@ public final class FlashBridge {
                 // A failed/partial read must not blank a chat we
                 // already know (this placeholder, persisted by the
                 // original cache, is the nameless-group glitch).
-                TLRPC.Chat cached = cachedChat(longId);
+                TLGen_Chat cached = cachedChat(longId);
                 if (cached != null && cached.title != null
                         && !cached.title.isEmpty()) {
                     result.add(cached);
@@ -15973,12 +15973,12 @@ public final class FlashBridge {
                     continue;
                 }
                 String knownType = chatTypeCache[currentAccount()].get(id);
-                TLRPC.Chat chat;
+                TLGen_Chat chat;
                 if ("channel".equals(knownType)
                         || "megagroup".equals(knownType)
                         || "forum".equals(knownType)
                         || "monoforum".equals(knownType)) {
-                    TLRPC.TL_channel channel = new TLRPC.TL_channel();
+                    TLGen_Chat_channel channel = new TLGen_Chat_channel();
                     channel.broadcast = "channel".equals(knownType)
                             || "monoforum".equals(knownType);
                     channel.megagroup = !"channel".equals(knownType)
@@ -15986,9 +15986,9 @@ public final class FlashBridge {
                     channel.forum = "forum".equals(knownType);
                     chat = channel;
                 } else if ("community".equals(knownType)) {
-                    chat = new TLRPC.TL_community();
+                    chat = new TLGen_Chat_community();
                 } else {
-                    chat = new TLRPC.TL_chat();
+                    chat = new TLGen_Chat_chat();
                 }
                 chat.id = longId;
                 chat.access_hash = longId;
@@ -16005,7 +16005,7 @@ public final class FlashBridge {
                 chat.default_banned_rights = bannedRights(false);
                 chat.flags |= 1 << 14;
                 chat.flags |= 1 << 18;
-                if (chat instanceof TLRPC.TL_channel) {
+                if (chat instanceof TLGen_Chat_channel) {
                     chat.flags |= 1 << 13;
                     chat.flags |= 1 << 17;
                 }
@@ -16019,7 +16019,7 @@ public final class FlashBridge {
     }
 
     static void loadChats(ArrayList<String> ids, ChatsCallback callback) {
-        ArrayList<TLRPC.Chat> result = new ArrayList<>();
+        ArrayList<TLGen_Chat> result = new ArrayList<>();
         if (ids == null || ids.isEmpty()) { callback.onChats(result); return; }
         // Authoritative identity (real type/title/photo/count/role)
         // first; the plain chats select below is the pre-v58 /
@@ -16037,7 +16037,7 @@ public final class FlashBridge {
 
     private static void loadChatsLegacy(ArrayList<String> ids,
             ChatsCallback callback) {
-        ArrayList<TLRPC.Chat> result = new ArrayList<>();
+        ArrayList<TLGen_Chat> result = new ArrayList<>();
         client().select("chats",
                 "id=in.(" + String.join(",", ids) + ")&select=*",
                 new FlashSupabaseClient.Callback<JSONArray>() {
@@ -16057,34 +16057,34 @@ public final class FlashBridge {
     }
 
     interface PeerIdsCallback {
-        void onPeer(String authorId, String chatId, TLRPC.Peer peer);
+        void onPeer(String authorId, String chatId, TLGen_Peer peer);
     }
 
-    static void peerIds(TLRPC.InputPeer input, PeerIdsCallback callback) {
+    static void peerIds(TLGen_InputPeer input, PeerIdsCallback callback) {
         String me = client().getUserId();
-        if (input instanceof TLRPC.TL_inputPeerSelf
+        if (input instanceof TLGen_InputPeer_inputPeerSelf
                 || (input != null && input.user_id != 0 && me != null
                         && me.equals(uuidForLong(input.user_id)))) {
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = longId(me);
             callback.onPeer(me, null, peer);
         } else if (input != null && input.user_id != 0) {
             // Covers TL_inputPeerUser and TL_inputPeerUserFromMessage.
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = input.user_id;
             callback.onPeer(uuidForLong(input.user_id), null, peer);
         } else if (input != null && input.chat_id != 0) {
-            TLRPC.TL_peerChat peer = new TLRPC.TL_peerChat();
+            TLGen_Peer_peerChat peer = new TLGen_Peer_peerChat();
             peer.chat_id = input.chat_id;
             callback.onPeer(null, uuidForLong(input.chat_id), peer);
         } else if (input != null && input.channel_id != 0) {
             // Covers TL_inputPeerChannel and
             // TL_inputPeerChannelFromMessage.
-            TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
+            TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
             peer.channel_id = input.channel_id;
             callback.onPeer(null, uuidForLong(input.channel_id), peer);
         } else {
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = longId(me);
             callback.onPeer(me, null, peer);
         }
@@ -16106,7 +16106,7 @@ public final class FlashBridge {
      * bot, leaving the letter avatar in list/profile/search even
      * though botUser() had built a real photo object.
      */
-    static void resolvePeerAvatar(TLRPC.InputPeer input,
+    static void resolvePeerAvatar(TLGen_InputPeer input,
                                   AvatarFileCallback callback) {
         peerIds(input, (authorId, chatId, peer) -> {
             String cacheKey = chatId != null ? "chat:" + chatId
@@ -16236,7 +16236,7 @@ public final class FlashBridge {
 
     interface MediaCallback { void onMedia(JSONObject media, String kind); }
 
-    static JSONObject todoJson(TLRPC.TodoList todo) throws Exception {
+    static JSONObject todoJson(TLGen_TodoList todo) throws Exception {
         JSONObject media = new JSONObject().put("kind", "todo");
         if (todo == null) return media;
         media.put("title", todo.title == null ? "" : todo.title.text)
@@ -16248,7 +16248,7 @@ public final class FlashBridge {
         }
         JSONArray items = new JSONArray();
         if (todo.list != null) {
-            for (TLRPC.TodoItem item : todo.list) {
+            for (TLGen_TodoItem item : todo.list) {
                 JSONObject row = new JSONObject()
                         .put("id", item.id)
                         .put("title", item.title == null
@@ -16615,7 +16615,7 @@ public final class FlashBridge {
                     if (chatId != null) {
                         media.put("peer_id", chatId)
                              .put("peer_type",
-                                     peer instanceof TLRPC.TL_peerChannel
+                                     peer instanceof TLGen_Peer_peerChannel
                                              ? "channel" : "group");
                     } else if (authorId != null) {
                         media.put("peer_id", authorId)
@@ -16692,9 +16692,9 @@ public final class FlashBridge {
                     (TLRPC.TL_inputMediaGame) input;
             String shortName = "";
             String botUuid = null;
-            if (gameInput.id instanceof TLRPC.TL_inputGameShortName) {
-                TLRPC.TL_inputGameShortName byName =
-                        (TLRPC.TL_inputGameShortName) gameInput.id;
+            if (gameInput.id instanceof TLGen_InputGame_inputGameShortName) {
+                TLGen_InputGame_inputGameShortName byName =
+                        (TLGen_InputGame_inputGameShortName) gameInput.id;
                 shortName = byName.short_name == null ? "" : byName.short_name;
                 if (byName.bot_id != null) {
                     botUuid = uuidForLong(byName.bot_id.user_id);
@@ -16758,7 +16758,7 @@ public final class FlashBridge {
                     currency = invoice.invoice.currency == null
                             ? currency : invoice.invoice.currency;
                     if (invoice.invoice.prices != null) {
-                        for (TLRPC.TL_labeledPrice price
+                        for (TLGen_LabeledPrice price
                                 : invoice.invoice.prices) {
                             total += price.amount;
                         }
@@ -16981,7 +16981,7 @@ public final class FlashBridge {
             }
             return;
         }
-        TLRPC.InputFile file = input.file;
+        TLGen_InputFile file = input.file;
         if (file == null) {
             // Already-uploaded photo/document reference: keep its file_reference.
             byte[] reference = null;
@@ -17118,13 +17118,13 @@ public final class FlashBridge {
                     stickerEmoji = attribute.alt;
                     stickerMask = attribute.mask;
                     if (attribute.stickerset instanceof
-                            TLRPC.TL_inputStickerSetShortName) {
+                            TLGen_InputStickerSet_inputStickerSetShortName) {
                         stickerSetShortName = ((TLRPC
                                 .TL_inputStickerSetShortName)
                                 attribute.stickerset).short_name;
                     } else if (attribute.stickerset instanceof
-                            TLRPC.TL_inputStickerSetID) {
-                        stickerSetId = ((TLRPC.TL_inputStickerSetID)
+                            TLGen_InputStickerSet_inputStickerSetID) {
+                        stickerSetId = ((TLGen_InputStickerSet_inputStickerSetID)
                                 attribute.stickerset).id;
                     }
                 }
@@ -17132,13 +17132,13 @@ public final class FlashBridge {
                     kind = "custom_emoji";
                     stickerEmoji = attribute.alt;
                     if (attribute.stickerset instanceof
-                            TLRPC.TL_inputStickerSetShortName) {
+                            TLGen_InputStickerSet_inputStickerSetShortName) {
                         stickerSetShortName = ((TLRPC
                                 .TL_inputStickerSetShortName)
                                 attribute.stickerset).short_name;
                     } else if (attribute.stickerset instanceof
-                            TLRPC.TL_inputStickerSetID) {
-                        stickerSetId = ((TLRPC.TL_inputStickerSetID)
+                            TLGen_InputStickerSet_inputStickerSetID) {
+                        stickerSetId = ((TLGen_InputStickerSet_inputStickerSetID)
                                 attribute.stickerset).id;
                     }
                 }
@@ -17251,7 +17251,7 @@ public final class FlashBridge {
                                     String prefix, JSONObject media,
                                     Runnable done) {
         try {
-            TLRPC.InputFile thumb = input == null ? null : input.thumb;
+            TLGen_InputFile thumb = input == null ? null : input.thumb;
             byte[] thumbBytes = thumb == null
                     ? null : FlashFiles.assemble(thumb);
             if (thumbBytes == null || thumbBytes.length == 0) {
@@ -17399,11 +17399,11 @@ public final class FlashBridge {
      *  auto-replies inserted by server triggers during send). Same
      *  dedup + update shape as realtime INSERT, so whichever arrives
      *  first wins and the other is dropped. */
-    private static boolean isBotPeer(TLRPC.Peer peer) {
+    private static boolean isBotPeer(TLGen_Peer peer) {
         try {
-            if (peer instanceof TLRPC.TL_peerUser) {
-                long id = ((TLRPC.TL_peerUser) peer).user_id;
-                TLRPC.User user = cachedUser(id);
+            if (peer instanceof TLGen_Peer_peerUser) {
+                long id = ((TLGen_Peer_peerUser) peer).user_id;
+                TLGen_User user = cachedUser(id);
                 return (user != null && user.bot)
                         || botUsernameForLong(id) != null;
             }
@@ -17411,13 +17411,13 @@ public final class FlashBridge {
         return false;
     }
 
-    static void fetchNewerMessages(String chatUuid, TLRPC.Peer peer,
+    static void fetchNewerMessages(String chatUuid, TLGen_Peer peer,
                                    int afterSeq) {
         fetchNewerMessages(chatUuid, peer, afterSeq, 0);
     }
 
     private static void fetchNewerMessages(String chatUuid,
-            TLRPC.Peer peer, int afterSeq, int attempt) {
+            TLGen_Peer peer, int afterSeq, int attempt) {
         if (chatUuid == null || peer == null || afterSeq <= 0) return;
         client().select("messages",
                 "chat_id=eq." + chatUuid + "&seq=gt." + afterSeq
@@ -17462,8 +17462,8 @@ public final class FlashBridge {
                                 continue;
                             }
                             message.unread = true;
-                            TLRPC.TL_updates updates =
-                                    new TLRPC.TL_updates();
+                            TLGen_Updates_updates updates =
+                                    new TLGen_Updates_updates();
                             if ("channel".equals(type)) {
                                 TL_update.TL_updateNewChannelMessage update =
                                         new TL_update.TL_updateNewChannelMessage();
@@ -17530,7 +17530,7 @@ public final class FlashBridge {
      * server seq, never arrival order.
      */
     static void deliverBotCallbackMessage(String chatUuid,
-            TLRPC.Peer peer, String tappedUuid, String resultUuid,
+            TLGen_Peer peer, String tappedUuid, String resultUuid,
             int tappedSeq) {
         if (chatUuid == null || peer == null) return;
         cachePeer(chatUuid,
@@ -17686,7 +17686,7 @@ public final class FlashBridge {
             // images/videos on every other account. The block
             // references the INPUT id, so keep it.
             if (input.photos != null) {
-                for (TLRPC.InputPhoto photo : input.photos) {
+                for (TLGen_InputPhoto photo : input.photos) {
                     if (photo == null) continue;
                     TLRPC.TL_photo converted =
                             FlashFiles.photo(mediaFromReference(
@@ -17703,7 +17703,7 @@ public final class FlashBridge {
                 }
             }
             if (input.documents != null) {
-                for (TLRPC.InputDocument document : input.documents) {
+                for (TLGen_InputDocument document : input.documents) {
                     if (document == null) continue;
                     TLRPC.TL_document converted = FlashFiles.document(
                             mediaFromReference(document.file_reference));
@@ -17759,42 +17759,42 @@ public final class FlashBridge {
         return result.isEmpty() ? null : result;
     }
 
-    private static TLRPC.Peer peerForDialogId(long dialogId) {
+    private static TLGen_Peer peerForDialogId(long dialogId) {
         if (dialogId > 0) {
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = dialogId;
             return peer;
         }
         if (dialogId < 0) {
             try {
-                TLRPC.Chat chat = MessagesController.getInstance(
+                TLGen_Chat chat = MessagesController.getInstance(
                         currentAccount()).getChat(-dialogId);
                 if (chat != null && (chat.megagroup || chat.broadcast
                         || chat.forum)) {
-                    TLRPC.TL_peerChannel peer =
-                            new TLRPC.TL_peerChannel();
+                    TLGen_Peer_peerChannel peer =
+                            new TLGen_Peer_peerChannel();
                     peer.channel_id = -dialogId;
                     return peer;
                 }
             } catch (Exception ignored) {}
-            TLRPC.TL_peerChat peer = new TLRPC.TL_peerChat();
+            TLGen_Peer_peerChat peer = new TLGen_Peer_peerChat();
             peer.chat_id = -dialogId;
             return peer;
         }
         return null;
     }
 
-    private static long dialogIdOfInputPeer(TLRPC.InputPeer input) {
-        if (input instanceof TLRPC.TL_inputPeerUser) {
-            return ((TLRPC.TL_inputPeerUser) input).user_id;
+    private static long dialogIdOfInputPeer(TLGen_InputPeer input) {
+        if (input instanceof TLGen_InputPeer_inputPeerUser) {
+            return ((TLGen_InputPeer_inputPeerUser) input).user_id;
         }
-        if (input instanceof TLRPC.TL_inputPeerChat) {
-            return -((TLRPC.TL_inputPeerChat) input).chat_id;
+        if (input instanceof TLGen_InputPeer_inputPeerChat) {
+            return -((TLGen_InputPeer_inputPeerChat) input).chat_id;
         }
-        if (input instanceof TLRPC.TL_inputPeerChannel) {
-            return -((TLRPC.TL_inputPeerChannel) input).channel_id;
+        if (input instanceof TLGen_InputPeer_inputPeerChannel) {
+            return -((TLGen_InputPeer_inputPeerChannel) input).channel_id;
         }
-        if (input instanceof TLRPC.TL_inputPeerSelf) {
+        if (input instanceof TLGen_InputPeer_inputPeerSelf) {
             try {
                 return UserConfig.getInstance(currentAccount())
                         .getClientUserId();
@@ -17803,8 +17803,8 @@ public final class FlashBridge {
         return 0;
     }
 
-    static void sendMessageFull(TLRPC.InputPeer input, String text,
-                                TLRPC.InputReplyTo replyTo,
+    static void sendMessageFull(TLGen_InputPeer input, String text,
+                                TLGen_InputReplyTo replyTo,
                                 ArrayList<TLRPC.MessageEntity> entities,
                                 boolean silent, int scheduleDate,
                                 RequestDelegate cb) {
@@ -17812,8 +17812,8 @@ public final class FlashBridge {
                 scheduleDate, 0, 0, false, false, cb);
     }
 
-    static void sendMessageFull(TLRPC.InputPeer input, String text,
-                                TLRPC.InputReplyTo replyTo,
+    static void sendMessageFull(TLGen_InputPeer input, String text,
+                                TLGen_InputReplyTo replyTo,
                                 ArrayList<TLRPC.MessageEntity> entities,
                                 boolean silent, int scheduleDate,
                                 long randomId, long effect,
@@ -17822,8 +17822,8 @@ public final class FlashBridge {
                 scheduleDate, randomId, effect, false, false, cb);
     }
 
-    static void sendMessageFull(TLRPC.InputPeer input, String text,
-                                TLRPC.InputReplyTo replyTo,
+    static void sendMessageFull(TLGen_InputPeer input, String text,
+                                TLGen_InputReplyTo replyTo,
                                 ArrayList<TLRPC.MessageEntity> entities,
                                 boolean silent, int scheduleDate,
                                 long randomId, long effect,
@@ -17834,8 +17834,8 @@ public final class FlashBridge {
                 null, cb);
     }
 
-    static void sendMessageFull(TLRPC.InputPeer input, String text,
-                                TLRPC.InputReplyTo replyTo,
+    static void sendMessageFull(TLGen_InputPeer input, String text,
+                                TLGen_InputReplyTo replyTo,
                                 ArrayList<TLRPC.MessageEntity> entities,
                                 boolean silent, int scheduleDate,
                                 long randomId, long effect,
@@ -17857,7 +17857,7 @@ public final class FlashBridge {
             return;
         }
         resolveChat(input, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 JSONObject media = new JSONObject();
                 String bodyText = text;
                 try {
@@ -17922,8 +17922,8 @@ public final class FlashBridge {
         });
     }
 
-    static void sendToChat(String chatUuid, TLRPC.Peer peer, String text, String kind,
-                           JSONObject media, TLRPC.InputReplyTo replyTo,
+    static void sendToChat(String chatUuid, TLGen_Peer peer, String text, String kind,
+                           JSONObject media, TLGen_InputReplyTo replyTo,
                            ArrayList<TLRPC.MessageEntity> entities, boolean silent,
                            int scheduleDate, String groupedId, RequestDelegate cb) {
         sendToChat(chatUuid, peer, text, kind, media, replyTo, entities,
@@ -17972,8 +17972,8 @@ public final class FlashBridge {
         if (next != null) next.run();
     }
 
-    static void sendToChat(String chatUuid, TLRPC.Peer peer, String text, String kind,
-                           JSONObject media, TLRPC.InputReplyTo replyTo,
+    static void sendToChat(String chatUuid, TLGen_Peer peer, String text, String kind,
+                           JSONObject media, TLGen_InputReplyTo replyTo,
                            ArrayList<TLRPC.MessageEntity> entities, boolean silent,
                            int scheduleDate, String groupedId, long randomId,
                            long effect, RequestDelegate cb) {
@@ -18109,8 +18109,8 @@ public final class FlashBridge {
         task.run();
     }
 
-    private static void sendToChatInner(String chatUuid, TLRPC.Peer peer, String text, String kind,
-                           JSONObject media, TLRPC.InputReplyTo replyTo,
+    private static void sendToChatInner(String chatUuid, TLGen_Peer peer, String text, String kind,
+                           JSONObject media, TLGen_InputReplyTo replyTo,
                            ArrayList<TLRPC.MessageEntity> entities, boolean silent,
                            int scheduleDate, String groupedId, long randomId,
                            long effect, String clientMsgId,
@@ -18121,7 +18121,7 @@ public final class FlashBridge {
         // the reply (pending bubble showed the quote, ack lost it).
         int unresolvedSeq = 0;
         if (replyTo != null
-                && !(replyTo instanceof TLRPC.TL_inputReplyToStory)
+                && !(replyTo instanceof TLGen_InputReplyTo_inputReplyToStory)
                 && replyTo.story_id == 0) {
             if (replyTo.reply_to_msg_id != 0
                     && uuidForInt(replyTo.reply_to_msg_id) == null) {
@@ -18190,10 +18190,10 @@ public final class FlashBridge {
         }
     }
 
-    private static void sendToChatAttempt(String chatUuid, TLRPC.Peer peer,
+    private static void sendToChatAttempt(String chatUuid, TLGen_Peer peer,
                                           String text, String kind,
                                           JSONObject media,
-                                          TLRPC.InputReplyTo replyTo,
+                                          TLGen_InputReplyTo replyTo,
                                           ArrayList<TLRPC.MessageEntity> entities,
                                           boolean silent, int scheduleDate,
                                           String groupedId, long randomId,
@@ -18331,7 +18331,7 @@ public final class FlashBridge {
             int ttl = mediaJson.optInt("ttl_seconds", 0);
             if (ttl > 0) args.put("p_ttl_seconds", ttl);
             if (replyTo != null) {
-                if (replyTo instanceof TLRPC.TL_inputReplyToStory
+                if (replyTo instanceof TLGen_InputReplyTo_inputReplyToStory
                         || replyTo.story_id != 0) {
                     String storyId = uuidForInt(replyTo.story_id);
                     if (storyId != null) args.put("p_reply_to_story", storyId);
@@ -18346,12 +18346,12 @@ public final class FlashBridge {
                             : chatByMessageUuid.get(replyId);
                     long quoteDialog = dialogIdOfInputPeer(
                             replyTo.reply_to_peer_id);
-                    long targetDialog = peer instanceof TLRPC.TL_peerUser
-                            ? ((TLRPC.TL_peerUser) peer).user_id
-                            : peer instanceof TLRPC.TL_peerChannel
-                            ? -((TLRPC.TL_peerChannel) peer).channel_id
-                            : peer instanceof TLRPC.TL_peerChat
-                            ? -((TLRPC.TL_peerChat) peer).chat_id : 0;
+                    long targetDialog = peer instanceof TLGen_Peer_peerUser
+                            ? ((TLGen_Peer_peerUser) peer).user_id
+                            : peer instanceof TLGen_Peer_peerChannel
+                            ? -((TLGen_Peer_peerChannel) peer).channel_id
+                            : peer instanceof TLGen_Peer_peerChat
+                            ? -((TLGen_Peer_peerChat) peer).chat_id : 0;
                     boolean crossChat = (replyChat != null
                             && !replyChat.equals(chatUuid))
                             || (quoteDialog != 0 && targetDialog != 0
@@ -18524,7 +18524,7 @@ public final class FlashBridge {
                             attachEntitiesAndPoll(msg, null, sendKind,
                                     sentMedia, () -> {});
                             Runnable ackNow = () -> {
-                                TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                                TLGen_Updates_updates updates = new TLGen_Updates_updates();
                                 TLRPC.Message message = toMessage(msg, peer);
                                 // Sent to server = one tick. Two ticks
                                 // only when the recipient's marker passes
@@ -18532,7 +18532,7 @@ public final class FlashBridge {
                                 // and own channel post are the exceptions.
                                 String sentType = chatTypeOf(chatUuid);
                                 boolean selfChat = peer instanceof
-                                        TLRPC.TL_peerUser
+                                        TLGen_Peer_peerUser
                                         && client().getUserId() != null
                                         && client().getUserId().equals(
                                                 uuidForLong(peer.user_id));
@@ -18561,7 +18561,7 @@ public final class FlashBridge {
                                             new TL_update.TL_updateNewScheduledMessage();
                                     update.message = message;
                                     updates.updates.add(update);
-                                } else if (peer instanceof TLRPC.TL_peerChannel) {
+                                } else if (peer instanceof TLGen_Peer_peerChannel) {
                                     TL_update.TL_updateNewChannelMessage update =
                                             new TL_update.TL_updateNewChannelMessage();
                                     update.message = message;
@@ -18591,12 +18591,12 @@ public final class FlashBridge {
                                             MessagesController.getInstance(
                                                     currentAccount());
                                     peerKnown = peer instanceof
-                                            TLRPC.TL_peerUser
+                                            TLGen_Peer_peerUser
                                             ? controller.getUser(
                                                     peer.user_id) != null
                                             : controller.getChat(
                                                     peer instanceof
-                                                            TLRPC.TL_peerChannel
+                                                            TLGen_Peer_peerChannel
                                                             ? peer.channel_id
                                                             : peer.chat_id)
                                                     != null;
@@ -18632,7 +18632,7 @@ public final class FlashBridge {
                                             "send-ack-identity-budget",
                                             2500, ackOnce);
                                     if (peer instanceof
-                                            TLRPC.TL_peerUser) {
+                                            TLGen_Peer_peerUser) {
                                         String peerUuid = uuidForLong(
                                                 peer.user_id);
                                         ArrayList<String> ids =
@@ -18642,17 +18642,17 @@ public final class FlashBridge {
                                         }
                                         loadProfiles(ids, users -> {
                                             if (acked.get()) {
-                                                TLRPC.TL_updates late =
+                                                TLGen_Updates_updates late =
                                                         new TLRPC
                                                                 .TL_updates();
                                                 late.users.addAll(users);
                                                 pushUpdates(late);
                                                 return;
                                             }
-                                            for (TLRPC.User user
+                                            for (TLGen_User user
                                                     : users) {
                                                 boolean present = false;
-                                                for (TLRPC.User existing
+                                                for (TLGen_User existing
                                                         : updates.users) {
                                                     if (existing.id
                                                             == user.id) {
@@ -18673,7 +18673,7 @@ public final class FlashBridge {
                                         ids.add(chatUuid);
                                         loadChats(ids, chats -> {
                                             if (acked.get()) {
-                                                TLRPC.TL_updates late =
+                                                TLGen_Updates_updates late =
                                                         new TLRPC
                                                                 .TL_updates();
                                                 late.chats.addAll(chats);
@@ -18869,12 +18869,12 @@ public final class FlashBridge {
 
     /** TL_updates carrying one edited message (poll/todo/edit results
      *  must repaint the open bubble, not just answer empty updates). */
-    private static void editUpdates(JSONObject row, TLRPC.Peer peer,
+    private static void editUpdates(JSONObject row, TLGen_Peer peer,
                                     RequestDelegate cb) {
-        if (row == null) { ok(cb, new TLRPC.TL_updates()); return; }
+        if (row == null) { ok(cb, new TLGen_Updates_updates()); return; }
         ArrayList<JSONObject> rows = new ArrayList<>();
         rows.add(row);
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         TLRPC.Message message = toMessage(row, peer);
         String type = chatTypeOf(row.optString("chat_id", ""));
         if ("channel".equals(type)) {
@@ -18889,12 +18889,12 @@ public final class FlashBridge {
             updates.updates.add(update);
         }
         updates.date = message.date;
-        TLRPC.TL_messages_messages holder = new TLRPC.TL_messages_messages();
+        TLGen_messages_Messages holder = new TLGen_messages_Messages();
         holder.messages.add(message);
         attachPolls(rows, holder, peer, () -> ok(cb, updates));
     }
 
-    private static void sendVote(TLRPC.TL_messages_sendVote req,
+    private static void sendVote(TLMethod_messages_sendVote req,
                                  RequestDelegate cb) {
         String messageUuid = uuidForInt(req.msg_id);
         if (messageUuid == null) {
@@ -18913,7 +18913,7 @@ public final class FlashBridge {
             }
         }
         resolveChat(req.peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 try {
                     JSONArray optionJson = new JSONArray();
                     for (Integer option : options) optionJson.put(option);
@@ -18946,7 +18946,7 @@ public final class FlashBridge {
      *  closed/revoting/multiple rules client-side from the poll row. */
     private static void sendVoteFallback(String messageUuid,
                                          ArrayList<Integer> options,
-                                         TLRPC.Peer peer,
+                                         TLGen_Peer peer,
                                          RequestDelegate cb) {
         String me = client().getUserId();
         client().select("polls", "message_id=eq." + messageUuid + "&select=*",
@@ -19017,7 +19017,7 @@ public final class FlashBridge {
 
     private static void insertVotes(String pollId, ArrayList<Integer> options,
                                     int index, String messageUuid,
-                                    TLRPC.Peer peer, RequestDelegate cb) {
+                                    TLGen_Peer peer, RequestDelegate cb) {
         if (index >= options.size()) {
             loadMessageRow(messageUuid, row -> editUpdates(row, peer, cb));
             return;
@@ -19041,12 +19041,12 @@ public final class FlashBridge {
         }
     }
 
-    private static void toggleTodo(TLRPC.TL_messages_toggleTodoCompleted req,
+    private static void toggleTodo(TLMethod_messages_toggleTodoCompleted req,
                                    RequestDelegate cb) {
         String messageUuid = uuidForInt(req.msg_id);
         if (messageUuid == null) { err(cb, 400, "MESSAGE_ID_INVALID"); return; }
         resolveChat(req.peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 ArrayList<int[]> steps = new ArrayList<>();
                 if (req.completed != null) {
                     for (Integer id : req.completed) {
@@ -19066,7 +19066,7 @@ public final class FlashBridge {
 
     private static void toggleTodoStep(String messageUuid,
                                        ArrayList<int[]> steps, int index,
-                                       TLRPC.Peer peer,
+                                       TLGen_Peer peer,
                                        RequestDelegate cb) {
         if (index >= steps.size()) {
             loadMessageRow(messageUuid, row -> editUpdates(row, peer, cb));
@@ -19157,16 +19157,16 @@ public final class FlashBridge {
         });
     }
 
-    private static void appendTodo(TLRPC.TL_messages_appendTodoList req,
+    private static void appendTodo(TLMethod_messages_appendTodoList req,
                                    RequestDelegate cb) {
         String messageUuid = uuidForInt(req.msg_id);
         if (messageUuid == null) { err(cb, 400, "MESSAGE_ID_INVALID"); return; }
         resolveChat(req.peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 try {
                     JSONArray items = new JSONArray();
                     if (req.list != null) {
-                        for (TLRPC.TodoItem item : req.list) {
+                        for (TLGen_TodoItem item : req.list) {
                             JSONObject row = new JSONObject()
                                     .put("id", item.id)
                                     .put("title", item.title == null
@@ -19207,7 +19207,7 @@ public final class FlashBridge {
 
     private static void appendTodoFallback(String messageUuid,
                                            JSONArray newItems,
-                                           TLRPC.Peer peer,
+                                           TLGen_Peer peer,
                                            RequestDelegate cb) {
         loadMessageRow(messageUuid, row -> {
             if (row == null) { err(cb, 400, "MESSAGE_ID_INVALID"); return; }
@@ -19262,7 +19262,7 @@ public final class FlashBridge {
         });
     }
 
-    private static void addPollAnswer(TLRPC.TL_messages_addPollAnswer req,
+    private static void addPollAnswer(TLMethod_messages_addPollAnswer req,
                                       RequestDelegate cb) {
         String messageUuid = uuidForInt(req.msg_id);
         String text = req.answer == null || req.answer.text == null
@@ -19272,7 +19272,7 @@ public final class FlashBridge {
             return;
         }
         resolveChat(req.peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 java.util.function.Consumer<JSONObject> add = answerMedia -> {
                     try {
                         JSONObject params = new JSONObject()
@@ -19308,7 +19308,7 @@ public final class FlashBridge {
     }
 
     private static void deletePollAnswer(
-            TLRPC.TL_messages_deletePollAnswer req, RequestDelegate cb) {
+            TLMethod_messages_deletePollAnswer req, RequestDelegate cb) {
         String messageUuid = uuidForInt(req.msg_id);
         int option = req.option != null && req.option.length > 0
                 ? req.option[0] & 0xff : -1;
@@ -19317,7 +19317,7 @@ public final class FlashBridge {
             return;
         }
         resolveChat(req.peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 try {
                     client().rpc("delete_poll_answer", new JSONObject()
                                     .put("p_message", messageUuid)
@@ -19339,22 +19339,22 @@ public final class FlashBridge {
         });
     }
 
-    private static void pollResults(TLRPC.TL_messages_getPollResults req,
+    private static void pollResults(TLMethod_messages_getPollResults req,
                                     RequestDelegate cb) {
         String messageUuid = uuidForInt(req.msg_id);
-        if (messageUuid == null) { ok(cb, new TLRPC.TL_updates()); return; }
+        if (messageUuid == null) { ok(cb, new TLGen_Updates_updates()); return; }
         resolveChat(req.peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 loadMessageRow(messageUuid, row -> {
-                    if (row == null) { ok(cb, new TLRPC.TL_updates()); return; }
+                    if (row == null) { ok(cb, new TLGen_Updates_updates()); return; }
                     ArrayList<JSONObject> rows = new ArrayList<>();
                     rows.add(row);
-                    TLRPC.TL_messages_messages holder =
-                            new TLRPC.TL_messages_messages();
+                    TLGen_messages_Messages holder =
+                            new TLGen_messages_Messages();
                     TLRPC.Message message = toMessage(row, peer);
                     holder.messages.add(message);
                     attachPolls(rows, holder, peer, () -> {
-                        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                        TLGen_Updates_updates updates = new TLGen_Updates_updates();
                         if (message.media
                                 instanceof TLRPC.TL_messageMediaPoll) {
                             TLRPC.TL_messageMediaPoll media =
@@ -19375,15 +19375,15 @@ public final class FlashBridge {
                     });
                 });
             }
-            @Override public void onError() { ok(cb, new TLRPC.TL_updates()); }
+            @Override public void onError() { ok(cb, new TLGen_Updates_updates()); }
         });
     }
 
-    private static void pollVotes(TLRPC.TL_messages_getPollVotes req,
+    private static void pollVotes(TLMethod_messages_getPollVotes req,
                                   RequestDelegate cb) {
         String messageUuid = uuidForInt(req.id);
-        TLRPC.TL_messages_votesList result =
-                new TLRPC.TL_messages_votesList();
+        TLGen_messages_VotesList result =
+                new TLGen_messages_VotesList();
         if (messageUuid == null) { ok(cb, result); return; }
         int option = req.option != null && req.option.length > 0
                 ? req.option[0] & 0xff : -1;
@@ -19412,10 +19412,10 @@ public final class FlashBridge {
                                             JSONObject vote =
                                                     votes.optJSONObject(i);
                                             if (vote == null) continue;
-                                            TLRPC.TL_messagePeerVote peerVote =
-                                                    new TLRPC.TL_messagePeerVote();
-                                            TLRPC.TL_peerUser voter =
-                                                    new TLRPC.TL_peerUser();
+                                            TLGen_MessagePeerVote peerVote =
+                                                    new TLGen_MessagePeerVote();
+                                            TLGen_Peer_peerUser voter =
+                                                    new TLGen_Peer_peerUser();
                                             voter.user_id = longId(
                                                     vote.optString("user_id", ""));
                                             peerVote.peer = voter;
@@ -19448,19 +19448,19 @@ public final class FlashBridge {
 
     private static void scheduledHistory(TLObject object,
                                          RequestDelegate cb) {
-        TLRPC.InputPeer peer;
+        TLGen_InputPeer peer;
         ArrayList<Integer> onlyIds = null;
-        if (object instanceof TLRPC.TL_messages_getScheduledHistory) {
-            peer = ((TLRPC.TL_messages_getScheduledHistory) object).peer;
+        if (object instanceof TLMethod_messages_getScheduledHistory) {
+            peer = ((TLMethod_messages_getScheduledHistory) object).peer;
         } else {
-            TLRPC.TL_messages_getScheduledMessages req =
-                    (TLRPC.TL_messages_getScheduledMessages) object;
+            TLMethod_messages_getScheduledMessages req =
+                    (TLMethod_messages_getScheduledMessages) object;
             peer = req.peer;
             onlyIds = req.id;
         }
         final ArrayList<Integer> wanted = onlyIds;
         resolveChat(peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peerTl) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peerTl) {
                 String now = Instant.now().toString();
                 client().select("messages",
                         "chat_id=eq." + chatUuid
@@ -19478,8 +19478,8 @@ public final class FlashBridge {
                                     JSONObject row = rows.optJSONObject(i);
                                     if (row != null) sorted.add(row);
                                 }
-                                TLRPC.TL_messages_messages res =
-                                        new TLRPC.TL_messages_messages();
+                                TLGen_messages_Messages res =
+                                        new TLGen_messages_Messages();
                                 for (JSONObject row : sorted) {
                                     TLRPC.Message message =
                                             toMessage(row, peerTl);
@@ -19494,21 +19494,21 @@ public final class FlashBridge {
                                         () -> ok(cb, res));
                             }
                             @Override public void onError(int code, String msg) {
-                                ok(cb, new TLRPC.TL_messages_messages());
+                                ok(cb, new TLGen_messages_Messages());
                             }
                         });
             }
             @Override public void onError() {
-                ok(cb, new TLRPC.TL_messages_messages());
+                ok(cb, new TLGen_messages_Messages());
             }
         });
     }
 
     private static void sendScheduledNow(
-            TLRPC.TL_messages_sendScheduledMessages req,
+            TLMethod_messages_sendScheduledMessages req,
             RequestDelegate cb) {
         resolveChat(req.peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 ArrayList<String> ids = new ArrayList<>();
                 if (req.id != null) {
                     for (Integer id : req.id) {
@@ -19516,7 +19516,7 @@ public final class FlashBridge {
                         if (uuid != null) ids.add(uuid);
                     }
                 }
-                if (ids.isEmpty()) { ok(cb, new TLRPC.TL_updates()); return; }
+                if (ids.isEmpty()) { ok(cb, new TLGen_Updates_updates()); return; }
                 try {
                     client().update("messages",
                             "id=in.(" + String.join(",", ids) + ")"
@@ -19525,14 +19525,14 @@ public final class FlashBridge {
                                     JSONObject.NULL),
                             new FlashSupabaseClient.Callback<JSONArray>() {
                                 @Override public void onSuccess(JSONArray rows) {
-                                    TLRPC.TL_updates updates =
-                                            new TLRPC.TL_updates();
+                                    TLGen_Updates_updates updates =
+                                            new TLGen_Updates_updates();
                                     for (int i = 0; i < rows.length(); i++) {
                                         JSONObject row = rows.optJSONObject(i);
                                         if (row == null) continue;
                                         TLRPC.Message message =
                                                 toMessage(row, peer);
-                                        if (peer instanceof TLRPC.TL_peerChannel) {
+                                        if (peer instanceof TLGen_Peer_peerChannel) {
                                             TL_update.TL_updateNewChannelMessage update =
                                                     new TL_update.TL_updateNewChannelMessage();
                                             update.message = message;
@@ -19569,7 +19569,7 @@ public final class FlashBridge {
     }
 
     private static void deleteScheduled(
-            TLRPC.TL_messages_deleteScheduledMessages req,
+            TLMethod_messages_deleteScheduledMessages req,
             RequestDelegate cb) {
         ArrayList<String> ids = new ArrayList<>();
         if (req.id != null) {
@@ -19579,7 +19579,7 @@ public final class FlashBridge {
             }
         }
         if (ids.isEmpty()) {
-            ok(cb, new TLRPC.TL_messages_affectedHistory());
+            ok(cb, new TLGen_messages_AffectedHistory());
             return;
         }
         try {
@@ -19590,7 +19590,7 @@ public final class FlashBridge {
                     new JSONObject().put("deleted_at", Instant.now().toString()),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            ok(cb, new TLRPC.TL_messages_affectedHistory());
+                            ok(cb, new TLGen_messages_AffectedHistory());
                         }
                         @Override public void onError(int code, String msg) {
                             err(cb, 403, "SCHEDULED_FORBIDDEN");
@@ -19624,7 +19624,7 @@ public final class FlashBridge {
      *  invert/no-webpage, scheduled-date change. The old handler
      *  wrote req.message (null on stop-poll) over the caption and
      *  dropped everything else. */
-    private static void editMessage(TLRPC.TL_messages_editMessage req,
+    private static void editMessage(TLMethod_messages_editMessage req,
                                     RequestDelegate cb) {
         String messageUuid = uuidForInt(req.id);
         if (messageUuid == null) {
@@ -19632,7 +19632,7 @@ public final class FlashBridge {
             return;
         }
         resolveChat(req.peer, new ChatResolver() {
-            @Override public void onChat(String chatUuid, TLRPC.Peer peer) {
+            @Override public void onChat(String chatUuid, TLGen_Peer peer) {
                 loadMessageRow(messageUuid, row -> {
                     if (row == null) {
                         err(cb, 400, "MESSAGE_ID_INVALID");
@@ -19660,8 +19660,8 @@ public final class FlashBridge {
         });
     }
 
-    private static void applyEditWithMedia(TLRPC.TL_messages_editMessage req,
-                                           JSONObject row, TLRPC.Peer peer,
+    private static void applyEditWithMedia(TLMethod_messages_editMessage req,
+                                           JSONObject row, TLGen_Peer peer,
                                            JSONObject newMedia, String newKind,
                                            RequestDelegate cb) {
         String messageUuid = row.optString("id");
@@ -19972,8 +19972,8 @@ public final class FlashBridge {
 
 
     static void attachPolls(ArrayList<JSONObject> rows,
-                            TLRPC.messages_Messages res,
-                            TLRPC.Peer peer, Runnable done) {
+                            TLGen_messages_Messages res,
+                            TLGen_Peer peer, Runnable done) {
         ArrayList<String> messageIds = new ArrayList<>();
         Map<Integer, JSONObject> byIntId = new HashMap<>();
         for (JSONObject row : rows) {
@@ -20019,7 +20019,7 @@ public final class FlashBridge {
                 });
     }
 
-    private static void applyPollVotes(TLRPC.messages_Messages res,
+    private static void applyPollVotes(TLGen_messages_Messages res,
                                        Map<Integer, JSONObject> byIntId,
                                        Map<String, JSONObject> pollByMessage,
                                        JSONArray votes) {

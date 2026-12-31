@@ -52,7 +52,7 @@ public class Vector<T extends TLObject> extends TLObject {
     }
 
     @FunctionalInterface
-    public interface TLDeserializer<T extends TLObject> {
+    public interface TLDeserializer<T> {
         T deserialize(InputSerializedData stream, int constructor, boolean exception);
     }
 
@@ -110,7 +110,8 @@ public class Vector<T extends TLObject> extends TLObject {
         }
 
         public static Long TLDeserialize(InputSerializedData stream, int constructor, boolean exception) {
-            return new Long(constructor, stream.readInt32(exception));
+            // the item has no constructor: these are the lower 4 bytes of the value
+            return new Long(stream.readInt32(exception), constructor);
         }
 
         @Override
@@ -124,13 +125,13 @@ public class Vector<T extends TLObject> extends TLObject {
         }
     }
 
-    public static Vector<Int> TLDeserializeLong(InputSerializedData stream, int constructor, boolean exception) {
+    public static Vector<Long> TLDeserializeLong(InputSerializedData stream, int constructor, boolean exception) {
         if (constructor != Vector.constructor) {
             TLParseException.doThrowOrLog(stream, "Vector", constructor, exception);
             return null;
         }
 
-        Vector<Int> vector = new Vector<Int>(Int::TLDeserialize);
+        Vector<Long> vector = new Vector<Long>(Long::TLDeserialize);
         vector.readParams(stream, exception);
         return vector;
     }
@@ -182,6 +183,9 @@ public class Vector<T extends TLObject> extends TLObject {
         for (int i = 0; i < objects.size(); ++i) {
             if (objects.get(i) != null) objects.get(i).serializeToStream(stream);
         }
+    }
+    public static <T extends TLEnum> void serializeEnum(OutputSerializedData stream, final ArrayList<T> objects) {
+        serialize(stream, (T object) -> object.serializeToStream(stream), objects);
     }
     public static <T> void serialize(OutputSerializedData stream, Utilities.Callback<T> write, final ArrayList<T> objects) {
         stream.writeInt32(constructor);
@@ -237,6 +241,13 @@ public class Vector<T extends TLObject> extends TLObject {
         return deserialize(stream, stream::readByteArray, exception);
     }
     public static <T extends TLObject> ArrayList<T> deserialize(InputSerializedData stream, TLDeserializer<T> deserializer, boolean exception) {
+        return deserializeBoxed(stream, deserializer, exception);
+    }
+    public static <T extends TLEnum> ArrayList<T> deserializeEnum(InputSerializedData stream, TLDeserializer<T> deserializer, boolean exception) {
+        return deserializeBoxed(stream, deserializer, exception);
+    }
+
+    private static <T> ArrayList<T> deserializeBoxed(InputSerializedData stream, TLDeserializer<T> deserializer, boolean exception) {
         final int magic = stream.readInt32(exception);
         if (magic != Vector.constructor) {
             TLParseException.doThrowOrLog(stream, "Vector", magic, exception);

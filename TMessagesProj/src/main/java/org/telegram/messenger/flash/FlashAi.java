@@ -26,19 +26,19 @@ final class FlashAi {
     private FlashAi() {}
 
     static boolean handle(TLObject request, RequestDelegate cb) {
-        if (request instanceof TLRPC.TL_messages_transcribeAudio) {
-            transcribe((TLRPC.TL_messages_transcribeAudio) request, cb);
+        if (request instanceof TLMethod_messages_transcribeAudio) {
+            transcribe((TLMethod_messages_transcribeAudio) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_translateText) {
-            translateText((TLRPC.TL_messages_translateText) request, cb);
+        if (request instanceof TLMethod_messages_translateText) {
+            translateText((TLMethod_messages_translateText) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_rateTranscribedAudio) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+        if (request instanceof TLMethod_messages_rateTranscribedAudio) {
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getTranscriptionLangs) {
+        if (request instanceof TLMethod_messages_getTranscriptionLangs) {
             // Original DictationLanguages expects Vector.Strings; Whisper
             // auto-detects, Arabic first for Naruto's users.
             org.telegram.tgnet.Vector.Strings res =
@@ -69,7 +69,7 @@ final class FlashAi {
         }
     }
 
-    private static void transcribe(TLRPC.TL_messages_transcribeAudio req,
+    private static void transcribe(TLMethod_messages_transcribeAudio req,
                                    RequestDelegate cb) {
         String messageUuid = FlashBridge.uuidForInt(req.msg_id);
         if (messageUuid == null) {
@@ -81,8 +81,8 @@ final class FlashAi {
             postFunction("transcribe", body,
                     new FlashSupabaseClient.Callback<JSONObject>() {
                         @Override public void onSuccess(JSONObject json) {
-                            TLRPC.TL_messages_transcribedAudio res =
-                                    new TLRPC.TL_messages_transcribedAudio();
+                            TLGen_messages_TranscribedAudio res =
+                                    new TLGen_messages_TranscribedAudio();
                             res.pending = false;
                             res.transcription_id = req.msg_id;
                             res.text = json.optString("text", "");
@@ -102,7 +102,7 @@ final class FlashAi {
         }
     }
 
-    private static void translateText(TLRPC.TL_messages_translateText req,
+    private static void translateText(TLMethod_messages_translateText req,
                                       RequestDelegate cb) {
         ArrayList<String> texts = new ArrayList<>();
         if (req.text != null) {
@@ -175,8 +175,8 @@ final class FlashAi {
             postFunction("translate", body,
                     new FlashSupabaseClient.Callback<JSONObject>() {
                         @Override public void onSuccess(JSONObject json) {
-                            TLRPC.TL_messages_translateResult res =
-                                    new TLRPC.TL_messages_translateResult();
+                            TLGen_messages_TranslateResult res =
+                                    new TLGen_messages_TranslateResult();
                             JSONArray out = json.optJSONArray("texts");
                             for (int i = 0; i < texts.size(); i++) {
                                 TLRPC.TL_textWithEntities item =

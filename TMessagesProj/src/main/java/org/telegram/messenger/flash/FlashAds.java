@@ -50,27 +50,27 @@ public final class FlashAds {
     }
 
     static boolean handle(TLObject request, RequestDelegate cb) {
-        if (request instanceof TLRPC.TL_messages_getSponsoredMessages) {
-            serve((TLRPC.TL_messages_getSponsoredMessages) request, cb);
+        if (request instanceof TLMethod_messages_getSponsoredMessages) {
+            serve((TLMethod_messages_getSponsoredMessages) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_viewSponsoredMessage) {
+        if (request instanceof TLMethod_messages_viewSponsoredMessage) {
             tokenRpc("flash_ads_view",
-                    ((TLRPC.TL_messages_viewSponsoredMessage) request).random_id, cb);
+                    ((TLMethod_messages_viewSponsoredMessage) request).random_id, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_clickSponsoredMessage) {
+        if (request instanceof TLMethod_messages_clickSponsoredMessage) {
             tokenRpc("flash_ads_click",
-                    ((TLRPC.TL_messages_clickSponsoredMessage) request).random_id, cb);
+                    ((TLMethod_messages_clickSponsoredMessage) request).random_id, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_reportSponsoredMessage) {
-            report((TLRPC.TL_messages_reportSponsoredMessage) request, cb);
+        if (request instanceof TLMethod_messages_reportSponsoredMessage) {
+            report((TLMethod_messages_reportSponsoredMessage) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_channels_restrictSponsoredMessages) {
-            TLRPC.TL_channels_restrictSponsoredMessages req =
-                    (TLRPC.TL_channels_restrictSponsoredMessages) request;
+        if (request instanceof TLMethod_channels_restrictSponsoredMessages) {
+            TLMethod_channels_restrictSponsoredMessages req =
+                    (TLMethod_channels_restrictSponsoredMessages) request;
             String chatUuid = req.channel == null ? null
                     : FlashBridge.uuidForLong(req.channel.channel_id);
             if (chatUuid == null) {
@@ -84,7 +84,7 @@ public final class FlashAds {
                 FlashBridge.client().rpc("flash_ads_channel_set_enabled", args,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
-                                FlashBridge.ok(cb, new TLRPC.TL_updates());
+                                FlashBridge.ok(cb, new TLGen_Updates_updates());
                             }
                             @Override public void onError(int code, String msg) {
                                 FlashBridge.err(cb, 403, "ADS_CHANNEL_FORBIDDEN");
@@ -95,7 +95,7 @@ public final class FlashAds {
             }
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_getStarsRevenueAdsAccountUrl) {
+        if (request instanceof TLMethod_payments_getStarsRevenueAdsAccountUrl) {
             // The original Buy Ads button must never open an external
             // ads site. ChannelMonetizationLayout now opens the
             // in-app Flash Ads flow instead; any other caller gets a
@@ -106,17 +106,17 @@ public final class FlashAds {
         return false;
     }
 
-    private static void serve(TLRPC.TL_messages_getSponsoredMessages req,
+    private static void serve(TLMethod_messages_getSponsoredMessages req,
                               RequestDelegate cb) {
         String chatUuid = null;
-        if (req.peer instanceof TLRPC.TL_inputPeerChannel) {
+        if (req.peer instanceof TLGen_InputPeer_inputPeerChannel) {
             chatUuid = FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerChannel) req.peer).channel_id);
+                    ((TLGen_InputPeer_inputPeerChannel) req.peer).channel_id);
         }
         if (chatUuid == null || !FlashBridge.client().isLoggedIn()) {
             // Bots/private chats/groups: never targeted, original
             // empty shape (no error banner).
-            FlashBridge.ok(cb, new TLRPC.TL_messages_sponsoredMessagesEmpty());
+            FlashBridge.ok(cb, new TLGen_messages_SponsoredMessages_sponsoredMessagesEmpty());
             return;
         }
         try {
@@ -129,11 +129,11 @@ public final class FlashAds {
                                     : o.optJSONObject("ad");
                             if (ad == null) {
                                 FlashBridge.ok(cb,
-                                        new TLRPC.TL_messages_sponsoredMessagesEmpty());
+                                        new TLGen_messages_SponsoredMessages_sponsoredMessagesEmpty());
                                 return;
                             }
-                            TLRPC.TL_sponsoredMessage msg =
-                                    new TLRPC.TL_sponsoredMessage();
+                            TLGen_SponsoredMessage msg =
+                                    new TLGen_SponsoredMessage();
                             msg.random_id = uuidBytes(
                                     ad.optString("token", ""));
                             msg.title = ad.optString("title", "");
@@ -143,8 +143,8 @@ public final class FlashAds {
                             msg.sponsor_info = ar()
                                     ? "إعلان Flash Ads على خادمنا. يظهر في القنوات العامة فقط، ولا يُستهدف به أي محادثة خاصة."
                                     : "A Flash Ads message on our server. It appears in public channels only; private chats are never targeted.";
-                            TLRPC.TL_messages_sponsoredMessages res =
-                                    new TLRPC.TL_messages_sponsoredMessages();
+                            TLGen_messages_SponsoredMessages res =
+                                    new TLGen_messages_SponsoredMessages();
                             res.posts_between = o.optInt("posts_between", 10);
                             res.flags |= 1;
                             res.messages.add(msg);
@@ -154,11 +154,11 @@ public final class FlashAds {
                             // Serving must never banner an error over a
                             // working channel.
                             FlashBridge.ok(cb,
-                                    new TLRPC.TL_messages_sponsoredMessagesEmpty());
+                                    new TLGen_messages_SponsoredMessages_sponsoredMessagesEmpty());
                         }
                     });
         } catch (Exception e) {
-            FlashBridge.ok(cb, new TLRPC.TL_messages_sponsoredMessagesEmpty());
+            FlashBridge.ok(cb, new TLGen_messages_SponsoredMessages_sponsoredMessagesEmpty());
         }
     }
 
@@ -166,7 +166,7 @@ public final class FlashAds {
                                  RequestDelegate cb) {
         String token = bytesUuid(randomId);
         if (token == null) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return;
         }
         try {
@@ -174,24 +174,24 @@ public final class FlashAds {
             FlashBridge.client().rpc(fn, args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                     });
         } catch (Exception e) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
         }
     }
 
-    private static void report(TLRPC.TL_messages_reportSponsoredMessage req,
+    private static void report(TLMethod_messages_reportSponsoredMessage req,
                                RequestDelegate cb) {
         String token = bytesUuid(req.random_id);
         if (req.option == null || req.option.length == 0) {
             // Original ReportBottomSheet options page.
-            TLRPC.TL_channels_sponsoredMessageReportResultChooseOption res =
-                    new TLRPC.TL_channels_sponsoredMessageReportResultChooseOption();
+            TLGen_channels_SponsoredMessageReportResult_sponsoredMessageReportResultChooseOption res =
+                    new TLGen_channels_SponsoredMessageReportResult_sponsoredMessageReportResultChooseOption();
             res.title = ar() ? "الإبلاغ عن هذا الإعلان" : "Report this ad";
             String[][] options = ar()
                     ? new String[][]{
@@ -205,8 +205,8 @@ public final class FlashAds {
                         {"Spam or repetitive", "spam"},
                         {"Other reason", "other"}};
             for (String[] pair : options) {
-                TLRPC.TL_sponsoredMessageReportOption option =
-                        new TLRPC.TL_sponsoredMessageReportOption();
+                TLGen_SponsoredMessageReportOption option =
+                        new TLGen_SponsoredMessageReportOption();
                 option.text = pair[0];
                 option.option = pair[1].getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 res.options.add(option);
@@ -216,7 +216,7 @@ public final class FlashAds {
         }
         if (token == null) {
             FlashBridge.ok(cb,
-                    new TLRPC.TL_channels_sponsoredMessageReportResultReported());
+                    new TLGen_channels_SponsoredMessageReportResult_sponsoredMessageReportResultReported());
             return;
         }
         try {

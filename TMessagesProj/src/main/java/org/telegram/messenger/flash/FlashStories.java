@@ -34,7 +34,7 @@ public final class FlashStories {
                     FlashBridge.client().rpc("flash_story_stealth", args,
                             new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -97,13 +97,13 @@ public final class FlashStories {
                 TL_stories.togglePinned req = (TL_stories.togglePinned) object;
                 togglePinned(req.peer, req.id, req.pinned, cb);
             } else if (object instanceof TL_stories.TL_togglePinnedToTop) {
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             } else if (object instanceof TL_stories.TL_stories_togglePeerStoriesHidden) {
                 TL_stories.TL_stories_togglePeerStoriesHidden req =
                         (TL_stories.TL_stories_togglePeerStoriesHidden) object;
                 toggleHidden(req.peer, req.hidden, cb);
             } else if (object instanceof TL_stories.TL_stories_getAllReadPeerStories) {
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             } else if (object instanceof TL_stories.TL_stories_exportStoryLink) {
                 TL_stories.TL_exportedStoryLink res = new TL_stories.TL_exportedStoryLink();
                 res.link = FlashBridge.profileLinkBase() + "s/"
@@ -147,9 +147,9 @@ public final class FlashStories {
                                     }
                                 }
                                 FlashBridge.loadChats(ids, chats -> {
-                                    TLRPC.TL_messages_chats res =
-                                            new TLRPC.TL_messages_chats();
-                                    for (TLRPC.Chat chat : chats) {
+                                    TLGen_messages_Chats res =
+                                            new TLGen_messages_Chats();
+                                    for (TLGen_Chat chat : chats) {
                                         if (chat.title != null
                                                 && !chat.title.isEmpty()) {
                                             res.chats.add(chat);
@@ -161,7 +161,7 @@ public final class FlashStories {
                             }
                             @Override public void onError(int code, String msg) {
                                 FlashBridge.ok(cb,
-                                        new TLRPC.TL_messages_chats());
+                                        new TLGen_messages_Chats());
                             }
                         });
             } else {
@@ -183,7 +183,7 @@ public final class FlashStories {
     // active expiring stories. canSendStory used to answer a flat 100, so
     // the original limit sheet never matched the server and a banned or
     // restricted account was told it could post.
-    private static void canSendStory(TLRPC.InputPeer input, RequestDelegate cb) {
+    private static void canSendStory(TLGen_InputPeer input, RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
             String me = FlashBridge.client().getUserId();
             String filter = chatId != null ? "chat_id=eq." + chatId
@@ -346,7 +346,7 @@ public final class FlashStories {
                 venue.provider = row.optString("provider", "");
                 venue.venue_id = row.optString("venue_id", "");
                 venue.venue_type = row.optString("venue_type", "");
-                TLRPC.TL_geoPoint point = new TLRPC.TL_geoPoint();
+                TLGen_GeoPoint_geoPoint point = new TLGen_GeoPoint_geoPoint();
                 point.lat = row.optDouble("lat", 0);
                 point._long = row.optDouble("long", 0);
                 point.access_hash = 1;
@@ -357,7 +357,7 @@ public final class FlashStories {
             case "geo": {
                 TL_stories.TL_mediaAreaGeoPoint geo =
                         new TL_stories.TL_mediaAreaGeoPoint();
-                TLRPC.TL_geoPoint point = new TLRPC.TL_geoPoint();
+                TLGen_GeoPoint_geoPoint point = new TLGen_GeoPoint_geoPoint();
                 point.lat = row.optDouble("lat", 0);
                 point._long = row.optDouble("long", 0);
                 point.access_hash = 1;
@@ -560,16 +560,16 @@ public final class FlashStories {
         }
         loadViewsAndReactions(rows, () -> {
             // Profiles and chats in parallel (was sequential).
-            final ArrayList<TLRPC.User>[] usersHolder =
+            final ArrayList<TLGen_User>[] usersHolder =
                     new ArrayList[1];
-            final ArrayList<TLRPC.Chat>[] chatsHolder =
+            final ArrayList<TLGen_Chat>[] chatsHolder =
                     new ArrayList[1];
             java.util.concurrent.atomic.AtomicInteger buildPending =
                     new java.util.concurrent.atomic.AtomicInteger(2);
             Runnable buildJoin = () -> {
                 if (buildPending.decrementAndGet() > 0) return;
-                ArrayList<TLRPC.User> users = usersHolder[0];
-                ArrayList<TLRPC.Chat> chatList = chatsHolder[0];
+                ArrayList<TLGen_User> users = usersHolder[0];
+                ArrayList<TLGen_Chat> chatList = chatsHolder[0];
                     TL_stories.TL_stories_allStories res =
                             new TL_stories.TL_stories_allStories();
                     res.users.addAll(users);
@@ -583,11 +583,11 @@ public final class FlashStories {
                         boolean channelStory = !chatId.isEmpty()
                                 && !"null".equals(chatId);
                         if (channelStory) {
-                            TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
+                            TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
                             peer.channel_id = FlashBridge.longId(chatId);
                             peerStories.peer = peer;
                         } else {
-                            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+                            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
                             peer.user_id = FlashBridge.longId(first.optString("author_id"));
                             peerStories.peer = peer;
                         }
@@ -714,11 +714,11 @@ public final class FlashStories {
         item.out = row.optString("author_id").equals(FlashBridge.client().getUserId());
         String chatId = row.optString("chat_id", "");
         if (!chatId.isEmpty() && !"null".equals(chatId)) {
-            TLRPC.TL_peerChannel from = new TLRPC.TL_peerChannel();
+            TLGen_Peer_peerChannel from = new TLGen_Peer_peerChannel();
             from.channel_id = FlashBridge.longId(chatId);
             item.from_id = from;
         } else {
-            TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
             from.user_id = FlashBridge.longId(row.optString("author_id"));
             item.from_id = from;
         }
@@ -762,8 +762,8 @@ public final class FlashStories {
         JSONArray disallow = row.optJSONArray("privacy_disallow_users");
         if (disallow != null && disallow.length() > 0
                 && !"selected".equals(privacy)) {
-            TLRPC.TL_privacyValueDisallowUsers rule =
-                    new TLRPC.TL_privacyValueDisallowUsers();
+            TLGen_PrivacyRule_privacyValueDisallowUsers rule =
+                    new TLGen_PrivacyRule_privacyValueDisallowUsers();
             for (int i = 0; i < disallow.length(); i++) {
                 rule.users.add(FlashBridge.longId(disallow.optString(i)));
             }
@@ -772,10 +772,10 @@ public final class FlashStories {
         if ("selected".equals(privacy)) {
             JSONArray allow = row.optJSONArray("privacy_allow_users");
             if (allow != null) {
-                for (TLRPC.PrivacyRule rule : item.privacy) {
-                    if (rule instanceof TLRPC.TL_privacyValueAllowUsers) {
+                for (TLGen_PrivacyRule rule : item.privacy) {
+                    if (rule instanceof TLGen_PrivacyRule_privacyValueAllowUsers) {
                         for (int i = 0; i < allow.length(); i++) {
-                            ((TLRPC.TL_privacyValueAllowUsers) rule).users
+                            ((TLGen_PrivacyRule_privacyValueAllowUsers) rule).users
                                     .add(FlashBridge.longId(allow.optString(i)));
                         }
                     }
@@ -818,14 +818,14 @@ public final class FlashStories {
         return item;
     }
 
-    private static TLRPC.PrivacyRule privacyRule(String privacy) {
-        if ("contacts".equals(privacy)) return new TLRPC.TL_privacyValueAllowContacts();
+    private static TLGen_PrivacyRule privacyRule(String privacy) {
+        if ("contacts".equals(privacy)) return new TLGen_PrivacyRule_privacyValueAllowContacts();
         if ("close_friends".equals(privacy)) {
-            return new TLRPC.TL_privacyValueAllowCloseFriends();
+            return new TLGen_PrivacyRule_privacyValueAllowCloseFriends();
         }
-        if ("selected".equals(privacy)) return new TLRPC.TL_privacyValueAllowUsers();
-        if ("nobody".equals(privacy)) return new TLRPC.TL_privacyValueDisallowAll();
-        return new TLRPC.TL_privacyValueAllowAll();
+        if ("selected".equals(privacy)) return new TLGen_PrivacyRule_privacyValueAllowUsers();
+        if ("nobody".equals(privacy)) return new TLGen_PrivacyRule_privacyValueDisallowAll();
+        return new TLGen_PrivacyRule_privacyValueAllowAll();
     }
 
     private static TL_stories.TL_storyViews viewsObject(String storyId) {
@@ -883,11 +883,11 @@ public final class FlashStories {
         return "";
     }
 
-    private static void peerIds(TLRPC.InputPeer input, FlashBridge.PeerIdsCallback callback) {
+    private static void peerIds(TLGen_InputPeer input, FlashBridge.PeerIdsCallback callback) {
         FlashBridge.peerIds(input, callback);
     }
 
-    private static void loadPeer(TLRPC.InputPeer input, RequestDelegate cb, boolean full) {
+    private static void loadPeer(TLGen_InputPeer input, RequestDelegate cb, boolean full) {
         peerIds(input, (authorId, chatId, peer) -> {
             String filter = chatId != null ? "chat_id=eq." + chatId
                     : "author_id=eq." + authorId;
@@ -930,7 +930,7 @@ public final class FlashStories {
         });
     }
 
-    private static void list(TLRPC.InputPeer input, boolean pinned, boolean archive,
+    private static void list(TLGen_InputPeer input, boolean pinned, boolean archive,
                              int offset, int limit, RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
             if (authorId == null && chatId == null) {
@@ -999,7 +999,7 @@ public final class FlashStories {
         });
     }
 
-    private static void byId(TLRPC.InputPeer input, ArrayList<Integer> ids,
+    private static void byId(TLGen_InputPeer input, ArrayList<Integer> ids,
                              RequestDelegate cb) {
         ArrayList<String> uuids = new ArrayList<>();
         if (ids != null) {
@@ -1046,28 +1046,28 @@ public final class FlashStories {
         JSONArray disallow = new JSONArray();
     }
 
-    private static Privacy parsePrivacy(ArrayList<TLRPC.InputPrivacyRule> rules) {
+    private static Privacy parsePrivacy(ArrayList<TLGen_InputPrivacyRule> rules) {
         Privacy privacy = new Privacy();
         if (rules == null || rules.isEmpty()) return privacy;
-        for (TLRPC.InputPrivacyRule rule : rules) {
-            if (rule instanceof TLRPC.TL_inputPrivacyValueAllowAll) {
+        for (TLGen_InputPrivacyRule rule : rules) {
+            if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowAll) {
                 privacy.value = "everyone";
-            } else if (rule instanceof TLRPC.TL_inputPrivacyValueAllowContacts) {
+            } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowContacts) {
                 privacy.value = "contacts";
-            } else if (rule instanceof TLRPC.TL_inputPrivacyValueAllowCloseFriends) {
+            } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowCloseFriends) {
                 privacy.value = "close_friends";
-            } else if (rule instanceof TLRPC.TL_inputPrivacyValueDisallowAll) {
+            } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueDisallowAll) {
                 privacy.value = "nobody";
-            } else if (rule instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
+            } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) {
                 privacy.value = "selected";
-                for (TLRPC.InputUser user :
-                        ((TLRPC.TL_inputPrivacyValueAllowUsers) rule).users) {
+                for (TLGen_InputUser user :
+                        ((TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) rule).users) {
                     String uuid = FlashBridge.uuidForLong(user.user_id);
                     if (uuid != null) privacy.allow.put(uuid);
                 }
-            } else if (rule instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
-                for (TLRPC.InputUser user :
-                        ((TLRPC.TL_inputPrivacyValueDisallowUsers) rule).users) {
+            } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) {
+                for (TLGen_InputUser user :
+                        ((TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) rule).users) {
                     String uuid = FlashBridge.uuidForLong(user.user_id);
                     if (uuid != null) privacy.disallow.put(uuid);
                 }
@@ -1119,11 +1119,11 @@ public final class FlashStories {
         });
     }
 
-    private static void deliverStory(JSONObject story, TLRPC.Peer peer,
+    private static void deliverStory(JSONObject story, TLGen_Peer peer,
                                      String chatId, RequestDelegate cb) {
         viewCache().clear();
         reactionCache().clear();
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         TL_stories.TL_updateStory update = new TL_stories.TL_updateStory();
         update.peer = peer;
         update.story = toStory(story);
@@ -1149,7 +1149,7 @@ public final class FlashStories {
     }
 
     private static void uploadAndInsert(TL_stories.TL_stories_sendStory req,
-                                        String chatId, TLRPC.Peer peer,
+                                        String chatId, TLGen_Peer peer,
                                         RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
         FlashBridge.uploadInputMedia(req.media, "stories", me, (media, kind) -> {
@@ -1194,7 +1194,7 @@ public final class FlashStories {
 
     private static void insertStory(JSONObject row,
                                     TL_stories.TL_stories_sendStory req,
-                                    String chatId, TLRPC.Peer peer,
+                                    String chatId, TLGen_Peer peer,
                                     RequestDelegate cb,
                                     boolean allowColumnFallback) {
         FlashBridge.client().insert("stories", row,
@@ -1306,7 +1306,7 @@ public final class FlashStories {
                                         FlashBridge.err(cb, 403, "STORY_EDIT_FORBIDDEN");
                                         return;
                                     }
-                                    TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                                    TLGen_Updates_updates updates = new TLGen_Updates_updates();
                                     TL_stories.TL_updateStory update =
                                             new TL_stories.TL_updateStory();
                                     update.peer = peer;
@@ -1348,7 +1348,7 @@ public final class FlashStories {
     }
 
     private static void updateStoryRow(String storyId, JSONObject row,
-                                       TLRPC.Peer peer, RequestDelegate cb,
+                                       TLGen_Peer peer, RequestDelegate cb,
                                        boolean allowColumnFallback) {
         FlashBridge.client().update("stories", "id=eq." + storyId, row,
                 new FlashSupabaseClient.Callback<JSONArray>() {
@@ -1361,7 +1361,7 @@ public final class FlashStories {
                             FlashBridge.err(cb, 403, "STORY_EDIT_FORBIDDEN");
                             return;
                         }
-                        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                        TLGen_Updates_updates updates = new TLGen_Updates_updates();
                         TL_stories.TL_updateStory update =
                                 new TL_stories.TL_updateStory();
                         update.peer = peer;
@@ -1384,7 +1384,7 @@ public final class FlashStories {
                 });
     }
 
-    private static void read(TLRPC.InputPeer input, int maxId, RequestDelegate cb) {
+    private static void read(TLGen_InputPeer input, int maxId, RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
             String me = FlashBridge.client().getUserId();
             if (authorId != null && !authorId.equals(me)) {
@@ -1405,18 +1405,18 @@ public final class FlashStories {
         });
     }
 
-    private static void incrementViews(TLRPC.InputPeer input, ArrayList<Integer> ids,
+    private static void incrementViews(TLGen_InputPeer input, ArrayList<Integer> ids,
                                        RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
         if (ids == null || ids.isEmpty()) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return;
         }
         final int[] remaining = {ids.size()};
         for (Integer id : ids) {
             String storyId = id == null ? null : FlashBridge.uuidForInt(id);
             if (storyId == null) {
-                if (--remaining[0] == 0) FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                if (--remaining[0] == 0) FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 continue;
             }
             try {
@@ -1427,22 +1427,22 @@ public final class FlashStories {
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
                                 if (--remaining[0] == 0) {
-                                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                                 }
                             }
                             @Override public void onError(int code, String msg) {
                                 if (--remaining[0] == 0) {
-                                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                                 }
                             }
                         });
             } catch (Exception e) {
-                if (--remaining[0] == 0) FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                if (--remaining[0] == 0) FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             }
         }
     }
 
-    private static void views(TLRPC.InputPeer input, ArrayList<Integer> ids,
+    private static void views(TLGen_InputPeer input, ArrayList<Integer> ids,
                               RequestDelegate cb) {
         ArrayList<String> uuids = new ArrayList<>();
         if (ids != null) {
@@ -1612,12 +1612,12 @@ public final class FlashStories {
         }
     }
 
-    private static void react(TLRPC.InputPeer input, int storyIntId,
+    private static void react(TLGen_InputPeer input, int storyIntId,
                               TLRPC.Reaction reaction, RequestDelegate cb) {
         String storyId = FlashBridge.uuidForInt(storyIntId);
         String emoji = reactionString(reaction);
         if (storyId == null) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return;
         }
         if (emoji.isEmpty()) {
@@ -1626,10 +1626,10 @@ public final class FlashStories {
                             + FlashBridge.client().getUserId(),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                     });
             return;
@@ -1641,7 +1641,7 @@ public final class FlashStories {
                             .put("emoji", emoji),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 403, "STORY_REACTION_FORBIDDEN");
@@ -1652,7 +1652,7 @@ public final class FlashStories {
         }
     }
 
-    private static void delete(TLRPC.InputPeer input, ArrayList<Integer> ids,
+    private static void delete(TLGen_InputPeer input, ArrayList<Integer> ids,
                                RequestDelegate cb) {
         ArrayList<String> uuids = new ArrayList<>();
         if (ids != null) {
@@ -1662,14 +1662,14 @@ public final class FlashStories {
             }
         }
         if (uuids.isEmpty()) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return;
         }
         FlashBridge.client().delete("stories",
                 "id=in.(" + String.join(",", uuids) + ")",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                     }
                     @Override public void onError(int code, String msg) {
                         FlashBridge.err(cb, 403, "STORY_DELETE_FORBIDDEN");
@@ -1677,7 +1677,7 @@ public final class FlashStories {
                 });
     }
 
-    private static void togglePinned(TLRPC.InputPeer input, ArrayList<Integer> ids,
+    private static void togglePinned(TLGen_InputPeer input, ArrayList<Integer> ids,
                                      boolean pinned, RequestDelegate cb) {
         ArrayList<String> uuids = new ArrayList<>();
         if (ids != null) {
@@ -1687,7 +1687,7 @@ public final class FlashStories {
             }
         }
         if (uuids.isEmpty()) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return;
         }
         try {
@@ -1696,7 +1696,7 @@ public final class FlashStories {
                     new JSONObject().put("is_pinned", pinned),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 403, "STORY_PIN_FORBIDDEN");
@@ -1707,11 +1707,11 @@ public final class FlashStories {
         }
     }
 
-    private static void toggleHidden(TLRPC.InputPeer input, boolean hidden,
+    private static void toggleHidden(TLGen_InputPeer input, boolean hidden,
                                      RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
             if (authorId == null) {
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 return;
             }
             String me = FlashBridge.client().getUserId();
@@ -1722,24 +1722,24 @@ public final class FlashStories {
                                     .put("author_id", authorId),
                             new FlashSupabaseClient.Callback<JSONArray>() {
                                 @Override public void onSuccess(JSONArray rows) {
-                                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                                 }
                                 @Override public void onError(int code, String msg) {
-                                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                                 }
                             });
                 } catch (Exception e) {
-                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 }
             } else {
                 FlashBridge.client().delete("story_hidden_peers",
                         "viewer_id=eq." + me + "&author_id=eq." + authorId,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
-                                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                             }
                             @Override public void onError(int code, String msg) {
-                                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                             }
                         });
             }
@@ -1807,7 +1807,7 @@ public final class FlashStories {
         return "ALBUM_FORBIDDEN";
     }
 
-    private static void getAlbums(TLRPC.InputPeer input,
+    private static void getAlbums(TLGen_InputPeer input,
                                   RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
             try {
@@ -1843,7 +1843,7 @@ public final class FlashStories {
         });
     }
 
-    private static void createAlbum(TLRPC.InputPeer input, String title,
+    private static void createAlbum(TLGen_InputPeer input, String title,
                                     ArrayList<Integer> stories,
                                     RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
@@ -1914,7 +1914,7 @@ public final class FlashStories {
                     new JSONObject().put("p_album_id", albumId),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 403, albumError(msg));
@@ -1925,7 +1925,7 @@ public final class FlashStories {
         }
     }
 
-    private static void reorderAlbums(TLRPC.InputPeer input,
+    private static void reorderAlbums(TLGen_InputPeer input,
                                       ArrayList<Integer> order,
                                       RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
@@ -1942,7 +1942,7 @@ public final class FlashStories {
                 FlashBridge.client().rpc("flash_story_albums_reorder", args,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                             @Override public void onSuccess(JSONArray rows) {
-                                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                             }
                             @Override public void onError(int code, String msg) {
                                 FlashBridge.err(cb, 403, albumError(msg));
@@ -2083,9 +2083,9 @@ public final class FlashStories {
             String storyId = row.optString("story_id", "");
             String authorId = row.optString("author_id", "");
             if (storyId.isEmpty() || authorId.isEmpty()) return;
-            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
             TL_stories.TL_updateStory update = new TL_stories.TL_updateStory();
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = FlashBridge.longId(authorId);
             update.peer = peer;
             if ("removed".equals(row.optString("change"))) {
@@ -2111,15 +2111,15 @@ public final class FlashStories {
             return;
         }
         if ("stories".equals(table)) {
-            TLRPC.TL_updates updates = new TLRPC.TL_updates();
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
             TL_stories.TL_updateStory update = new TL_stories.TL_updateStory();
             String chatId = row.optString("chat_id", "");
             if (!chatId.isEmpty() && !"null".equals(chatId)) {
-                TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
+                TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
                 peer.channel_id = FlashBridge.longId(chatId);
                 update.peer = peer;
             } else {
-                TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+                TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
                 peer.user_id = FlashBridge.longId(row.optString("author_id"));
                 update.peer = peer;
             }
@@ -2154,7 +2154,7 @@ public final class FlashStories {
     }
 
     /** Per-story stats from real story_views (original stats screen). */
-    private static void storyStats(TLRPC.InputPeer peer, int storyId,
+    private static void storyStats(TLGen_InputPeer peer, int storyId,
                                    RequestDelegate cb) {
         TL_stories.TL_stats_storyStats res =
                 new TL_stories.TL_stats_storyStats();
@@ -2210,7 +2210,7 @@ public final class FlashStories {
             x.append(',').append(e.getKey() * 1000L);
             y.append(',').append(e.getValue());
         }
-        graph.json = new TLRPC.TL_dataJSON();
+        graph.json = new TLGen_DataJSON();
         graph.json.data = "{\"columns\":[" + x + "]," + y
                 + "],\"types\":{\"x\":\"x\",\"y0\":\"line\"},"
                 + "\"names\":{\"y0\":\"" + name + "\"},"

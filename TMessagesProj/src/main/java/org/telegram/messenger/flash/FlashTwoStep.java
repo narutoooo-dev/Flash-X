@@ -84,7 +84,7 @@ final class FlashTwoStep {
                 if (err != null) {
                     FlashBridge.err(cb, 500, ERR_GENERIC);
                 } else {
-                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 }
             });
             return true;
@@ -166,17 +166,17 @@ final class FlashTwoStep {
         // new_algo / new_secure_algo / secure_random are mandatory in
         // the original flow (setup derives the verifier from new_algo).
         res.new_algo = algo(row.optJSONObject("new_algo"));
-        TLRPC.TL_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000 secure =
-                new TLRPC.TL_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000();
+        TLGen_SecurePasswordKdfAlgo_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000 secure =
+                new TLGen_SecurePasswordKdfAlgo_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000();
         secure.salt = hex(row.optString("new_secure_algo_salt", ""));
         res.new_secure_algo = secure;
         res.secure_random = hex(row.optString("secure_random", ""));
         return res;
     }
 
-    private static TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
+    private static TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
             algo(JSONObject json) {
-        TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
+        TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
                 algo = new TLRPC
                 .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow();
         if (json != null) {
@@ -191,7 +191,7 @@ final class FlashTwoStep {
     // ---------- account.getPasswordSettings ----------
 
     private static void getPasswordSettings(
-            TLRPC.InputCheckPasswordSRP password, RequestDelegate cb) {
+            TLGen_InputCheckPasswordSRP password, RequestDelegate cb) {
         JSONObject args = proofArgs(password);
         if (args == null) {
             FlashBridge.err(cb, 400, "PASSWORD_HASH_INVALID");
@@ -212,9 +212,9 @@ final class FlashTwoStep {
             }
             String secret = row.optString("secure_secret", "");
             if (!secret.isEmpty() && !"null".equals(secret)) {
-                TLRPC.TL_secureSecretSettings secure =
-                        new TLRPC.TL_secureSecretSettings();
-                TLRPC.TL_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000
+                TLGen_SecureSecretSettings secure =
+                        new TLGen_SecureSecretSettings();
+                TLGen_SecurePasswordKdfAlgo_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000
                         secureAlgo = new TLRPC
                         .TL_securePasswordKdfAlgoPBKDF2HMACSHA512iter100000();
                 secureAlgo.salt = hex(row.optString("secure_algo_salt", ""));
@@ -231,7 +231,7 @@ final class FlashTwoStep {
     // ---------- account.updatePasswordSettings ----------
 
     private static void updatePasswordSettings(
-            TLRPC.InputCheckPasswordSRP password,
+            TLGen_InputCheckPasswordSRP password,
             TL_account.passwordInputSettings settings,
             RequestDelegate cb) {
         if (settings == null) {
@@ -240,9 +240,9 @@ final class FlashTwoStep {
         }
         try {
             JSONObject args = new JSONObject();
-            if (password instanceof TLRPC.TL_inputCheckPasswordSRP) {
-                TLRPC.TL_inputCheckPasswordSRP srp =
-                        (TLRPC.TL_inputCheckPasswordSRP) password;
+            if (password instanceof TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP) {
+                TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP srp =
+                        (TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP) password;
                 args.put("p_current_kind", "srp")
                         .put("p_srp_id", srp.srp_id)
                         .put("p_a", hex(srp.A))
@@ -258,7 +258,7 @@ final class FlashTwoStep {
             if ((settings.flags & 1) != 0
                     && settings.new_algo instanceof TLRPC
                     .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow) {
-                TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
+                TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
                         algo = (TLRPC
                         .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow)
                         settings.new_algo;
@@ -283,7 +283,7 @@ final class FlashTwoStep {
                     && settings.email != null ? settings.email : JSONObject.NULL);
             if ((settings.flags & 4) != 0
                     && settings.new_secure_settings != null) {
-                TLRPC.TL_secureSecretSettings secure =
+                TLGen_SecureSecretSettings secure =
                         settings.new_secure_settings;
                 String salt = "";
                 if (secure.secure_algo instanceof TLRPC
@@ -305,7 +305,7 @@ final class FlashTwoStep {
             rpc("flash_2sv_update_settings", args, (row, err) -> {
                 String status = row == null ? "" : row.optString("status", "");
                 if ("ok".equals(status)) {
-                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 } else if ("email_unconfirmed".equals(status)) {
                     // Password saved; email pending. Send the code via
                     // the existing flash-email-verify function, then
@@ -362,7 +362,7 @@ final class FlashTwoStep {
                         (row, err) -> {
                             if (row != null && "ok".equals(
                                     row.optString("status"))) {
-                                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                             } else {
                                 FlashBridge.err(cb, 400, ERR_EMAIL_CODE);
                             }
@@ -379,7 +379,7 @@ final class FlashTwoStep {
             }
             sendEmailCode(email, failure -> {
                 if (failure == null) {
-                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 } else if ("not_configured".equals(failure)) {
                     FlashBridge.err(cb, 503, ERR_EMAIL_NOT_CONFIGURED);
                 } else {
@@ -462,17 +462,17 @@ final class FlashTwoStep {
      * exchanges the session (phone-login refuses to mint a session for
      * a 2SV account without that stamp).
      */
-    static void checkLoginPassword(TLRPC.InputCheckPasswordSRP password,
+    static void checkLoginPassword(TLGen_InputCheckPasswordSRP password,
                                    Runnable onOk, RequestDelegate cb) {
         String session = FlashBridge.pendingPhoneSessionId();
         String code = FlashBridge.pendingPhoneCode();
         if (session.isEmpty() || code.isEmpty()
-                || !(password instanceof TLRPC.TL_inputCheckPasswordSRP)) {
+                || !(password instanceof TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP)) {
             FlashBridge.err(cb, 401, ERR_SESSION);
             return;
         }
-        TLRPC.TL_inputCheckPasswordSRP srp =
-                (TLRPC.TL_inputCheckPasswordSRP) password;
+        TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP srp =
+                (TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP) password;
         try {
             JSONObject args = new JSONObject()
                     .put("p_session", session)
@@ -523,8 +523,8 @@ final class FlashTwoStep {
                         + "الآن. حاول مرة أخرى لاحقًا.");
                 return;
             }
-            TLRPC.TL_auth_passwordRecovery res =
-                    new TLRPC.TL_auth_passwordRecovery();
+            TLGen_auth_PasswordRecovery res =
+                    new TLGen_auth_PasswordRecovery();
             res.email_pattern = pattern;
             FlashBridge.ok(cb, res);
         });
@@ -533,7 +533,7 @@ final class FlashTwoStep {
     /** auth.recoverPassword: verify the emailed code, replace (or
      *  reset) the verifier server-side, then exchange the phone
      *  session exactly like a successful checkPassword. */
-    static void recoverPassword(TLRPC.TL_auth_recoverPassword req,
+    static void recoverPassword(TLMethod_auth_recoverPassword req,
                                 Runnable onOk, RequestDelegate cb) {
         String session = FlashBridge.pendingPhoneSessionId();
         String code = FlashBridge.pendingPhoneCode();
@@ -555,7 +555,7 @@ final class FlashTwoStep {
                 if (settings != null && (settings.flags & 1) != 0
                         && settings.new_algo instanceof TLRPC
                         .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow) {
-                    TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
+                    TLGen_PasswordKdfAlgo_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow
                             algo = (TLRPC
                             .TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow)
                             settings.new_algo;
@@ -676,12 +676,12 @@ final class FlashTwoStep {
         return first;
     }
 
-    private static JSONObject proofArgs(TLRPC.InputCheckPasswordSRP password) {
-        if (!(password instanceof TLRPC.TL_inputCheckPasswordSRP)) {
+    private static JSONObject proofArgs(TLGen_InputCheckPasswordSRP password) {
+        if (!(password instanceof TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP)) {
             return null;
         }
-        TLRPC.TL_inputCheckPasswordSRP srp =
-                (TLRPC.TL_inputCheckPasswordSRP) password;
+        TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP srp =
+                (TLGen_InputCheckPasswordSRP_inputCheckPasswordSRP) password;
         try {
             return new JSONObject()
                     .put("p_srp_id", srp.srp_id)

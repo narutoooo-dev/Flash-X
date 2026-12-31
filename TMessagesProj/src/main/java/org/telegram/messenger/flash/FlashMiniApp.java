@@ -84,58 +84,58 @@ final class FlashMiniApp {
     private static final String WEBAPP_VERSION = "8.0";
 
     static boolean handle(TLObject req, RequestDelegate cb) {
-        if (req instanceof TLRPC.TL_messages_requestWebView) {
-            TLRPC.TL_messages_requestWebView r =
-                    (TLRPC.TL_messages_requestWebView) req;
+        if (req instanceof TLMethod_messages_requestWebView) {
+            TLMethod_messages_requestWebView r =
+                    (TLMethod_messages_requestWebView) req;
             open("inline", botUuid(r.bot), null, null, r.url, null,
                     r.platform, theme(r.theme_params), false,
                     r.peer, replyId(r.reply_to), false,
                     r.compact, r.fullscreen, cb);
             return true;
         }
-        if (req instanceof TLRPC.TL_messages_requestSimpleWebView) {
-            TLRPC.TL_messages_requestSimpleWebView r =
-                    (TLRPC.TL_messages_requestSimpleWebView) req;
+        if (req instanceof TLMethod_messages_requestSimpleWebView) {
+            TLMethod_messages_requestSimpleWebView r =
+                    (TLMethod_messages_requestSimpleWebView) req;
             open(r.from_side_menu ? "side_menu" : "simple",
                     botUuid(r.bot), null, null, r.url, r.start_param,
                     r.platform, theme(r.theme_params), false,
                     null, 0, false, r.compact, r.fullscreen, cb);
             return true;
         }
-        if (req instanceof TLRPC.TL_messages_requestAppWebView) {
-            TLRPC.TL_messages_requestAppWebView r =
-                    (TLRPC.TL_messages_requestAppWebView) req;
+        if (req instanceof TLMethod_messages_requestAppWebView) {
+            TLMethod_messages_requestAppWebView r =
+                    (TLMethod_messages_requestAppWebView) req;
             String[] app = appRef(r.app);
             open("app", app[0], app[1], app[2], null, r.start_param,
                     r.platform, theme(r.theme_params), r.write_allowed,
                     r.peer, 0, false, r.compact, r.fullscreen, cb);
             return true;
         }
-        if (req instanceof TLRPC.TL_messages_requestMainWebView) {
-            TLRPC.TL_messages_requestMainWebView r =
-                    (TLRPC.TL_messages_requestMainWebView) req;
+        if (req instanceof TLMethod_messages_requestMainWebView) {
+            TLMethod_messages_requestMainWebView r =
+                    (TLMethod_messages_requestMainWebView) req;
             open("main", botUuid(r.bot), null, null, null,
                     r.start_param, r.platform, theme(r.theme_params),
                     false, r.peer, 0, false,
                     r.compact, r.fullscreen, cb);
             return true;
         }
-        if (req instanceof TLRPC.TL_messages_getBotApp) {
-            TLRPC.TL_messages_getBotApp r =
-                    (TLRPC.TL_messages_getBotApp) req;
+        if (req instanceof TLMethod_messages_getBotApp) {
+            TLMethod_messages_getBotApp r =
+                    (TLMethod_messages_getBotApp) req;
             String[] app = appRef(r.app);
             getBotApp(app[0], app[2], app[1], cb);
             return true;
         }
-        if (req instanceof TLRPC.TL_messages_prolongWebView) {
-            TLRPC.TL_messages_prolongWebView r =
-                    (TLRPC.TL_messages_prolongWebView) req;
+        if (req instanceof TLMethod_messages_prolongWebView) {
+            TLMethod_messages_prolongWebView r =
+                    (TLMethod_messages_prolongWebView) req;
             prolong(r.query_id, cb);
             return true;
         }
-        if (req instanceof TLRPC.TL_messages_sendWebViewData) {
-            TLRPC.TL_messages_sendWebViewData r =
-                    (TLRPC.TL_messages_sendWebViewData) req;
+        if (req instanceof TLMethod_messages_sendWebViewData) {
+            TLMethod_messages_sendWebViewData r =
+                    (TLMethod_messages_sendWebViewData) req;
             sendData(botUuid(r.bot), r.button_text, r.data,
                     r.random_id, cb);
             return true;
@@ -181,7 +181,7 @@ final class FlashMiniApp {
     private static void open(String kind, String botId, String appId,
             String shortName, String url, String startParam,
             String platform, String themeParams, boolean writeAllowed,
-            TLRPC.InputPeer peer, int replyToMsgId, boolean silent,
+            TLGen_InputPeer peer, int replyToMsgId, boolean silent,
             boolean compact, boolean fullscreen, RequestDelegate cb) {
         if (botId == null && appId == null) {
             FlashBridge.err(cb, 400, "BOT_INVALID");
@@ -277,7 +277,7 @@ final class FlashMiniApp {
     private static void answer(RequestDelegate cb, String url,
             long queryId, boolean sameOrigin, boolean fullsize,
             boolean fullscreen, String themeParams) {
-        TLRPC.TL_webViewResultUrl result = new TLRPC.TL_webViewResultUrl();
+        TLGen_WebViewResultUrl result = new TLGen_WebViewResultUrl();
         result.query_id = queryId != 0 ? queryId : newQueryId();
         result.url = withBridgeParams(url, themeParams);
         result.same_origin = sameOrigin;
@@ -379,12 +379,12 @@ final class FlashMiniApp {
                 });
     }
 
-    private static TLRPC.TL_messages_botApp botAppResult(JSONObject row) {
-        TLRPC.TL_messages_botApp result = new TLRPC.TL_messages_botApp();
+    private static TLGen_messages_BotApp botAppResult(JSONObject row) {
+        TLGen_messages_BotApp result = new TLGen_messages_BotApp();
         result.inactive = row.optBoolean("inactive", false);
         result.request_write_access =
                 row.optBoolean("request_write_access", false);
-        TLRPC.BotApp app = new TLRPC.TL_botApp();
+        TLGen_BotApp app = new TLGen_BotApp();
         String appUuid = row.optString("app_id", "");
         app.id = appUuid.isEmpty() ? 0 : FlashBridge.longId(appUuid);
         app.access_hash = app.id;
@@ -399,8 +399,8 @@ final class FlashMiniApp {
 
     /** Merge has_main_app + app_settings into getFullBot's answer.
      *  Failure is silent: the profile must render exactly as before. */
-    static void enrichBotInfo(String botId, TLRPC.TL_users_userFull res,
-            TLRPC.TL_userFull full, TL_bots.TL_botInfo info, Runnable done) {
+    static void enrichBotInfo(String botId, TLGen_users_UserFull res,
+            TLGen_UserFull_userFull full, TL_bots.TL_botInfo info, Runnable done) {
         if (botId == null) { done.run(); return; }
         try {
             FlashBridge.client().rpc("flash_miniapp_bot_info",
@@ -415,8 +415,8 @@ final class FlashMiniApp {
                                             && res != null
                                             && !res.users.isEmpty()
                                             && res.users.get(0)
-                                                    instanceof TLRPC.TL_user) {
-                                        ((TLRPC.TL_user) res.users.get(0))
+                                                    instanceof TLGen_User_user) {
+                                        ((TLGen_User_user) res.users.get(0))
                                                 .bot_has_main_app = true;
                                     }
                                     JSONObject settings =
@@ -478,14 +478,14 @@ final class FlashMiniApp {
                     new JSONObject().put("p_query_id", queryId),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                     });
         } catch (Exception e) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
         }
     }
 
@@ -505,7 +505,7 @@ final class FlashMiniApp {
             FlashBridge.client().rpc("flash_miniapp_send_data", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_updates());
+                            FlashBridge.ok(cb, new TLGen_Updates_updates());
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 400,
@@ -519,7 +519,7 @@ final class FlashMiniApp {
 
     private static void canSend(String botId, RequestDelegate cb) {
         if (botId == null) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolFalse());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolFalse));
             return;
         }
         try {
@@ -532,17 +532,17 @@ final class FlashMiniApp {
                             boolean allowed = row != null
                                     && row.optBoolean("allowed", false);
                             FlashBridge.ok(cb, allowed
-                                    ? new TLRPC.TL_boolTrue()
-                                    : new TLRPC.TL_boolFalse());
+                                    ? new TLEnumObject<>(TLGen_Bool.boolTrue)
+                                    : new TLEnumObject<>(TLGen_Bool.boolFalse));
                         }
                         @Override public void onError(int code, String msg) {
                             // Unknown = not allowed: the original
                             // consent dialog shows, never bypassed.
-                            FlashBridge.ok(cb, new TLRPC.TL_boolFalse());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolFalse));
                         }
                     });
         } catch (Exception e) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolFalse());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolFalse));
         }
     }
 
@@ -556,7 +556,7 @@ final class FlashMiniApp {
                     new JSONObject().put("p_bot", botId),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_updates());
+                            FlashBridge.ok(cb, new TLGen_Updates_updates());
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 400,
@@ -585,8 +585,8 @@ final class FlashMiniApp {
                         @Override public void onSuccess(JSONArray rows) {
                             JSONObject row = rows.length() > 0
                                     ? rows.optJSONObject(0) : null;
-                            TLRPC.TL_dataJSON result =
-                                    new TLRPC.TL_dataJSON();
+                            TLGen_DataJSON result =
+                                    new TLGen_DataJSON();
                             Object value = row == null ? null
                                     : row.opt("result");
                             result.data = value == null ? "null"
@@ -710,7 +710,7 @@ final class FlashMiniApp {
             FlashBridge.client().rpc("flash_miniapp_set_menu_button",
                     args, new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 403,
@@ -735,11 +735,11 @@ final class FlashMiniApp {
         return id == 0 ? 1 : id;
     }
 
-    private static String theme(TLRPC.TL_dataJSON themeParams) {
+    private static String theme(TLGen_DataJSON themeParams) {
         return themeParams == null ? null : themeParams.data;
     }
 
-    private static int replyId(TLRPC.InputReplyTo replyTo) {
+    private static int replyId(TLGen_InputReplyTo replyTo) {
         try {
             if (replyTo == null) return 0;
             Field f = replyTo.getClass().getField("reply_to_msg_id");
@@ -749,10 +749,10 @@ final class FlashMiniApp {
         }
     }
 
-    private static String botUuid(TLRPC.InputUser input) {
-        if (input instanceof TLRPC.TL_inputUser) {
+    private static String botUuid(TLGen_InputUser input) {
+        if (input instanceof TLGen_InputUser_inputUser) {
             return FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputUser) input).user_id);
+                    ((TLGen_InputUser_inputUser) input).user_id);
         }
         return null;
     }
@@ -760,37 +760,37 @@ final class FlashMiniApp {
     /** {botUuid, appUuid, shortName} from either InputBotApp form. */
     private static String[] appRef(TLRPC.InputBotApp app) {
         String[] out = new String[3];
-        if (app instanceof TLRPC.TL_inputBotAppID) {
+        if (app instanceof TLGen_InputBotApp_inputBotAppID) {
             out[1] = FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputBotAppID) app).id);
-        } else if (app instanceof TLRPC.TL_inputBotAppShortName) {
-            TLRPC.TL_inputBotAppShortName named =
-                    (TLRPC.TL_inputBotAppShortName) app;
+                    ((TLGen_InputBotApp_inputBotAppID) app).id);
+        } else if (app instanceof TLGen_InputBotApp_inputBotAppShortName) {
+            TLGen_InputBotApp_inputBotAppShortName named =
+                    (TLGen_InputBotApp_inputBotAppShortName) app;
             out[0] = botUuid(named.bot_id);
             out[2] = named.short_name;
         }
         return out;
     }
 
-    private static String peerKind(TLRPC.InputPeer peer) {
-        if (peer instanceof TLRPC.TL_inputPeerUser) return "user";
-        if (peer instanceof TLRPC.TL_inputPeerChat) return "chat";
-        if (peer instanceof TLRPC.TL_inputPeerChannel) return "channel";
+    private static String peerKind(TLGen_InputPeer peer) {
+        if (peer instanceof TLGen_InputPeer_inputPeerUser) return "user";
+        if (peer instanceof TLGen_InputPeer_inputPeerChat) return "chat";
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) return "channel";
         return null;
     }
 
-    private static String peerUuid(TLRPC.InputPeer peer) {
-        if (peer instanceof TLRPC.TL_inputPeerUser) {
+    private static String peerUuid(TLGen_InputPeer peer) {
+        if (peer instanceof TLGen_InputPeer_inputPeerUser) {
             return FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerUser) peer).user_id);
+                    ((TLGen_InputPeer_inputPeerUser) peer).user_id);
         }
-        if (peer instanceof TLRPC.TL_inputPeerChat) {
+        if (peer instanceof TLGen_InputPeer_inputPeerChat) {
             return FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerChat) peer).chat_id);
+                    ((TLGen_InputPeer_inputPeerChat) peer).chat_id);
         }
-        if (peer instanceof TLRPC.TL_inputPeerChannel) {
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
             return FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerChannel) peer).channel_id);
+                    ((TLGen_InputPeer_inputPeerChannel) peer).channel_id);
         }
         return null;
     }

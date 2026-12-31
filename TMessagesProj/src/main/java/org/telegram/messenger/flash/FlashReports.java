@@ -119,8 +119,8 @@ final class FlashReports {
     }
 
     static boolean handle(TLObject request, RequestDelegate cb) {
-        if (request instanceof TLRPC.TL_messages_report) {
-            TLRPC.TL_messages_report req = (TLRPC.TL_messages_report) request;
+        if (request instanceof TLMethod_messages_report) {
+            TLMethod_messages_report req = (TLMethod_messages_report) request;
             reportFlow(req.peer, req.id, req.option, req.message, "message", cb);
             return true;
         }
@@ -151,21 +151,21 @@ final class FlashReports {
                     req.message, "photo", cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_reportSpam) {
+        if (request instanceof TLMethod_messages_reportSpam) {
             // Report-spam bar / block+report: a real spam report row.
-            submitPeer(((TLRPC.TL_messages_reportSpam) request).peer,
+            submitPeer(((TLMethod_messages_reportSpam) request).peer,
                     null, null, "spam", "", "user", cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_reportNotSpam) {
+        if (request instanceof TLMethod_messages_reportNotSpam) {
             // "Not spam" only hides the bar locally in the original app;
             // it must not create (or delete) a moderation report.
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
-        if (request instanceof TLRPC.TL_channels_reportSpam) {
-            TLRPC.TL_channels_reportSpam req =
-                    (TLRPC.TL_channels_reportSpam) request;
+        if (request instanceof TLMethod_channels_reportSpam) {
+            TLMethod_channels_reportSpam req =
+                    (TLMethod_channels_reportSpam) request;
             String chatId = req.channel == null ? null
                     : FlashBridge.uuidForLong(req.channel.channel_id);
             String messageId = req.id == null || req.id.isEmpty() ? null
@@ -175,9 +175,9 @@ final class FlashReports {
                             "spam", "", cb, true));
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_reportReaction) {
-            TLRPC.TL_messages_reportReaction req =
-                    (TLRPC.TL_messages_reportReaction) request;
+        if (request instanceof TLMethod_messages_reportReaction) {
+            TLMethod_messages_reportReaction req =
+                    (TLMethod_messages_reportReaction) request;
             String authorId = req.user_id == null ? null
                     : FlashBridge.uuidForLong(req.user_id.user_id);
             String messageId = FlashBridge.uuidForInt(req.id);
@@ -186,7 +186,7 @@ final class FlashReports {
                             "spam", "", cb, true));
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_reportEncryptedSpam) {
+        if (request instanceof TLMethod_messages_reportEncryptedSpam) {
             // Secret chats do not exist on our server; fail honestly
             // instead of pretending a report was filed.
             FlashBridge.err(cb, 400, "PEER_ID_INVALID");
@@ -196,7 +196,7 @@ final class FlashReports {
     }
 
     /** Original server-driven ReportResult protocol: reasons -> sub-reasons -> comment. */
-    private static void reportFlow(TLRPC.InputPeer peer,
+    private static void reportFlow(TLGen_InputPeer peer,
                                    ArrayList<Integer> ids, byte[] option,
                                    String message, String kind,
                                    RequestDelegate cb) {
@@ -204,10 +204,10 @@ final class FlashReports {
                 : new String(option, StandardCharsets.UTF_8).trim();
         if (chosen.isEmpty()) {
             chooseTitle(peer, ids, kind, title -> {
-                TLRPC.TL_reportResultChooseOption res = new TLRPC.TL_reportResultChooseOption();
+                TLGen_ReportResult_reportResultChooseOption res = new TLGen_ReportResult_reportResultChooseOption();
                 res.title = title;
                 for (int i = 0; i < OPTIONS.length; i++) {
-                    TLRPC.TL_messageReportOption item = new TLRPC.TL_messageReportOption();
+                    TLGen_MessageReportOption item = new TLGen_MessageReportOption();
                     item.text = text(OPTION_TEXT_RES[i]);
                     item.option = OPTIONS[i].getBytes(StandardCharsets.UTF_8);
                     res.options.add(item);
@@ -225,10 +225,10 @@ final class FlashReports {
         if (idx < 0) { category = "other"; idx = categoryIndex(category); subcategory = "something_else"; }
         String details = message == null ? "" : message.trim();
         if (!finalStep && subcategory.isEmpty()) {
-            TLRPC.TL_reportResultChooseOption res = new TLRPC.TL_reportResultChooseOption();
+            TLGen_ReportResult_reportResultChooseOption res = new TLGen_ReportResult_reportResultChooseOption();
             res.title = text(OPTION_TEXT_RES[idx]);
             for (int i = 0; i < SUBOPTIONS[idx].length; i++) {
-                TLRPC.TL_messageReportOption item = new TLRPC.TL_messageReportOption();
+                TLGen_MessageReportOption item = new TLGen_MessageReportOption();
                 item.text = text(SUBOPTION_TEXT_RES[idx][i]);
                 item.option = (category + ":" + SUBOPTIONS[idx][i]).getBytes(StandardCharsets.UTF_8);
                 res.options.add(item);
@@ -237,7 +237,7 @@ final class FlashReports {
             return;
         }
         if (!finalStep && details.isEmpty()) {
-            TLRPC.TL_reportResultAddComment res = new TLRPC.TL_reportResultAddComment();
+            TLGen_ReportResult_reportResultAddComment res = new TLGen_ReportResult_reportResultAddComment();
             res.optional = !("other".equals(category) || "takedown_request".equals(category));
             res.option = (category + ":" + subcategory + ":comment").getBytes(StandardCharsets.UTF_8);
             FlashBridge.ok(cb, res);
@@ -252,7 +252,7 @@ final class FlashReports {
 
     private interface TitleCallback { void run(String title); }
 
-    private static void chooseTitle(TLRPC.InputPeer peer, ArrayList<Integer> ids,
+    private static void chooseTitle(TLGen_InputPeer peer, ArrayList<Integer> ids,
                                     String kind, TitleCallback done) {
         if ("story".equals(kind)) { done.run(text(R.string.ReportWhatWrongStory)); return; }
         if (ids != null && !ids.isEmpty()) { done.run(text(R.string.ReportWhatWrongMessage)); return; }
@@ -278,20 +278,20 @@ final class FlashReports {
         });
     }
 
-    private static void submitPeer(TLRPC.InputPeer peer, String messageId,
+    private static void submitPeer(TLGen_InputPeer peer, String messageId,
                                    String ref, String category,
                                    String details, String type,
                                    RequestDelegate cb) {
         submitPeer(peer, messageId, ref, category, details, type, cb, true);
     }
 
-    private static void submitPeer(TLRPC.InputPeer peer, String messageId,
+    private static void submitPeer(TLGen_InputPeer peer, String messageId,
                                    String ref, String category,
                                    String details, String type,
                                    RequestDelegate cb, boolean boolResult) {
         submitPeer(peer, messageId, ref, category, details, type, cb, boolResult, "");
     }
-    private static void submitPeer(TLRPC.InputPeer peer, String messageId,
+    private static void submitPeer(TLGen_InputPeer peer, String messageId,
                                    String ref, String category,
                                    String details, String type,
                                    RequestDelegate cb, boolean boolResult,
@@ -469,9 +469,9 @@ final class FlashReports {
 
     private static void done(RequestDelegate cb, boolean boolResult) {
         if (boolResult) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
         } else {
-            FlashBridge.ok(cb, new TLRPC.TL_reportResultReported());
+            FlashBridge.ok(cb, new TLGen_ReportResult_reportResultReported());
         }
     }
 
@@ -488,7 +488,7 @@ final class FlashReports {
                 || "geo_irrelevant".equals(c);
     }
 
-    private static String categoryOf(TLRPC.ReportReason reason) {
+    private static String categoryOf(TLGen_ReportReason reason) {
         if (reason instanceof TLRPC.TL_inputReportReasonSpam) return "spam";
         if (reason instanceof TLRPC.TL_inputReportReasonFake) return "fake";
         if (reason instanceof TLRPC.TL_inputReportReasonViolence) return "violence";

@@ -35,11 +35,11 @@ public final class FlashEconomy {
         // (v23: fixed call_signals columns/kinds, TURN/SFU config, quotas).
         if (FlashAi.handle(request, cb)) return true;
         if (FlashCalls.handle(request, cb)) return true;
-        if (request instanceof TLRPC.TL_payments_getStarsRevenueStats) {
-            earningsStatus((TLRPC.TL_payments_getStarsRevenueStats) request, cb);
+        if (request instanceof TLMethod_payments_getStarsRevenueStats) {
+            earningsStatus((TLMethod_payments_getStarsRevenueStats) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_withdrawStarsRevenueToWallet) {
+        if (request instanceof TLMethod_payments_withdrawStarsRevenueToWallet) {
             earningsWithdraw(cb);
             return true;
         }
@@ -76,7 +76,7 @@ public final class FlashEconomy {
             else starsStatus(txOffset, txLimit, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_getStarsRevenueWithdrawalUrl) {
+        if (request instanceof TLMethod_payments_getStarsRevenueWithdrawalUrl) {
             // No Fragment/TON external withdrawal exists on our
             // server. Any legacy caller gets the internal
             // Stars -> GRAM conversion, never a URL to open.
@@ -150,26 +150,26 @@ public final class FlashEconomy {
             FlashBridge.ok(cb, empty);
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_getGiveawayInfo) {
-            giveawayInfo((TLRPC.TL_payments_getGiveawayInfo) request, cb);
+        if (request instanceof TLMethod_payments_getGiveawayInfo) {
+            giveawayInfo((TLMethod_payments_getGiveawayInfo) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_checkGiftCode) {
-            checkGiftCode(((TLRPC.TL_payments_checkGiftCode) request).slug, cb);
+        if (request instanceof TLMethod_payments_checkGiftCode) {
+            checkGiftCode(((TLMethod_payments_checkGiftCode) request).slug, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_applyGiftCode) {
-            applyGiftCode(((TLRPC.TL_payments_applyGiftCode) request).slug, cb);
+        if (request instanceof TLMethod_payments_applyGiftCode) {
+            applyGiftCode(((TLMethod_payments_applyGiftCode) request).slug, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_launchPrepaidGiveaway) {
+        if (request instanceof TLMethod_payments_launchPrepaidGiveaway) {
             // Prepaid giveaways have no server model in v1: honest
             // refusal, never a fake launch.
             FlashBridge.err(cb, 400, "GIVEAWAY_PREPAID_UNAVAILABLE");
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_getPaymentForm) {
-            paymentForm((TLRPC.TL_payments_getPaymentForm) request, cb);
+        if (request instanceof TLMethod_payments_getPaymentForm) {
+            paymentForm((TLMethod_payments_getPaymentForm) request, cb);
             return true;
         }
         if (request instanceof TL_stars.TL_payments_sendStarsForm) {
@@ -178,7 +178,7 @@ public final class FlashEconomy {
             sendStarsForm((TL_stars.TL_payments_sendStarsForm) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_sendPaymentForm) {
+        if (request instanceof TLMethod_payments_sendPaymentForm) {
             // Card data never goes through our server and a purchase is
             // never faked: activation is webhook-only after hosted checkout.
             FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
@@ -307,30 +307,30 @@ public final class FlashEconomy {
             giftAction(request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_startBot) {
-            TLRPC.TL_messages_startBot req = (TLRPC.TL_messages_startBot) request;
+        if (request instanceof TLMethod_messages_startBot) {
+            TLMethod_messages_startBot req = (TLMethod_messages_startBot) request;
             startBot(req.bot, req.peer, req.start_param, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getInlineBotResults) {
-            inlineBotResults((TLRPC.TL_messages_getInlineBotResults) request, cb);
+        if (request instanceof TLMethod_messages_getInlineBotResults) {
+            inlineBotResults((TLMethod_messages_getInlineBotResults) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_sendInlineBotResult) {
+        if (request instanceof TLMethod_messages_sendInlineBotResult) {
             // Was a fake empty success: the chosen inline result was
             // never sent and the pending bubble hung.
             sendInlineBotResult(
-                    (TLRPC.TL_messages_sendInlineBotResult) request, cb);
+                    (TLMethod_messages_sendInlineBotResult) request, cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getBotCallbackAnswer) {
-            TLRPC.TL_messages_botCallbackAnswer res =
-                    new TLRPC.TL_messages_botCallbackAnswer();
+        if (request instanceof TLMethod_messages_getBotCallbackAnswer) {
+            TLGen_messages_BotCallbackAnswer res =
+                    new TLGen_messages_BotCallbackAnswer();
             res.message = "";
             FlashBridge.ok(cb, res);
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_getPremiumGiftCodeOptions) {
+        if (request instanceof TLMethod_payments_getPremiumGiftCodeOptions) {
             premiumGiftCodeOptions(cb);
             return true;
         }
@@ -355,7 +355,7 @@ public final class FlashEconomy {
     }
 
     private static void earningsStatus(
-            TLRPC.TL_payments_getStarsRevenueStats req,
+            TLMethod_payments_getStarsRevenueStats req,
             RequestDelegate cb) {
         try {
             FlashBridge.client().rpc("gram_earnings_status",
@@ -370,12 +370,12 @@ public final class FlashEconomy {
                                     o = new JSONObject(rows.optString(0));
                                 } catch (Exception ignored) {}
                             }
-                            TLRPC.TL_payments_starsRevenueStats res =
-                                    new TLRPC.TL_payments_starsRevenueStats();
+                            TLGen_payments_StarsRevenueStats res =
+                                    new TLGen_payments_StarsRevenueStats();
                             res.revenue_graph =
                                     new TL_stats.TL_statsGraphError();
-                            TLRPC.TL_starsRevenueStatus st =
-                                    new TLRPC.TL_starsRevenueStatus();
+                            TLGen_StarsRevenueStatus st =
+                                    new TLGen_StarsRevenueStatus();
                             long available = o == null ? 0
                                     : o.optLong("available_nano", 0);
                             long current = o == null ? 0
@@ -455,7 +455,7 @@ public final class FlashEconomy {
                                         o.optLong("wallet_balance", 0));
                             }
                             FlashWallet.refresh(slot, null);
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
                             String m = msg == null ? "" : msg;
@@ -1216,7 +1216,7 @@ public final class FlashEconomy {
         if (hidden) saved.flags |= 1;
         String from = row.optString("acquired_from", "");
         if (!hidden && !from.isEmpty() && !"null".equals(from)) {
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = FlashBridge.longId(from);
             saved.from_id = peer;
             saved.flags |= 2;
@@ -1288,7 +1288,7 @@ public final class FlashEconomy {
         String owner = own.optString("owner_id", "");
         String ownerChat = own.optString("owner_chat_id", "");
         if (!owner.isEmpty() && !"null".equals(owner)) {
-            TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
             peer.user_id = FlashBridge.longId(owner);
             gift.owner_id = peer;
             gift.flags |= 1; // owner_id present
@@ -1296,7 +1296,7 @@ public final class FlashEconomy {
                     && !own.isNull("resale_stars");
         } else if (!ownerChat.isEmpty() && !"null".equals(ownerChat)) {
             // Channel/group-owned collectible: owner peer is the chat.
-            TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
+            TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
             peer.channel_id = FlashBridge.longId(ownerChat);
             gift.owner_id = peer;
             gift.flags |= 1;
@@ -1345,7 +1345,7 @@ public final class FlashEconomy {
         // entries, chosen deterministically by catalog slug (same
         // gift, same colours, every device); the pattern symbol is
         // the gift's own animation, as its model is.
-        TLRPC.TL_shareThemeBackdropOption backdrop =
+        TLGen_ShareThemeBackdropOption backdrop =
                 FlashThemes.shareBackdropFor(catalog.optString("slug", ""));
         TL_stars.starGiftAttributeBackdrop backdropAttr =
                 new TL_stars.starGiftAttributeBackdrop();
@@ -1437,25 +1437,25 @@ public final class FlashEconomy {
     }
 
     /** Peer of a gift request: {userUuid, chatUuid}, either may be null. */
-    private static String[] giftPeer(TLRPC.InputPeer peer) {
+    private static String[] giftPeer(TLGen_InputPeer peer) {
         String me = FlashBridge.client().getUserId();
-        if (peer instanceof TLRPC.TL_inputPeerUser) {
+        if (peer instanceof TLGen_InputPeer_inputPeerUser) {
             String uuid = FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerUser) peer).user_id);
+                    ((TLGen_InputPeer_inputPeerUser) peer).user_id);
             // Unresolved other/bot user must not fall back to my
             // own gifts (wrong profile) or an empty success.
             return new String[]{uuid, null};
         }
-        if (peer instanceof TLRPC.TL_inputPeerSelf) {
+        if (peer instanceof TLGen_InputPeer_inputPeerSelf) {
             return new String[]{me, null};
         }
-        if (peer instanceof TLRPC.TL_inputPeerChannel) {
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
             return new String[]{null, FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerChannel) peer).channel_id)};
+                    ((TLGen_InputPeer_inputPeerChannel) peer).channel_id)};
         }
-        if (peer instanceof TLRPC.TL_inputPeerChat) {
+        if (peer instanceof TLGen_InputPeer_inputPeerChat) {
             return new String[]{null, FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerChat) peer).chat_id)};
+                    ((TLGen_InputPeer_inputPeerChat) peer).chat_id)};
         }
         return new String[]{me, null};
     }
@@ -1918,7 +1918,7 @@ public final class FlashEconomy {
                             res.sample_attributes.add(model);
                             // preview the colours/symbols the upgraded
                             // collectible will actually wear (QR/profile)
-                            TLRPC.TL_shareThemeBackdropOption backdrop =
+                            TLGen_ShareThemeBackdropOption backdrop =
                                     FlashThemes.shareBackdropFor(
                                             row.optString("slug", ""));
                             TL_stars.starGiftAttributeBackdrop backdropAttr =
@@ -2440,7 +2440,7 @@ public final class FlashEconomy {
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
                         if (boolResult) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                             return;
                         }
                         JSONObject result = rows.length() > 0
@@ -2459,7 +2459,7 @@ public final class FlashEconomy {
     }
 
     interface UpdatesCallback {
-        void run(TLRPC.TL_updates updates);
+        void run(TLGen_Updates_updates updates);
     }
 
     /** Updates with the gift service message, or empty when unknown. */
@@ -2469,7 +2469,7 @@ public final class FlashEconomy {
                 : result.optString("message_id", null);
         if (ownershipUuid == null || ownershipUuid.isEmpty()
                 || "null".equals(ownershipUuid)) {
-            callback.run(new TLRPC.TL_updates());
+            callback.run(new TLGen_Updates_updates());
             return;
         }
         FlashBridge.client().select("gift_ownership",
@@ -2482,10 +2482,10 @@ public final class FlashEconomy {
                         JSONObject catalog = row == null ? null
                                 : row.optJSONObject("gifts_catalog");
                         if (row == null || catalog == null) {
-                            callback.run(new TLRPC.TL_updates());
+                            callback.run(new TLGen_Updates_updates());
                             return;
                         }
-                        TLRPC.Peer peer = giftOwnerPeer(row);
+                        TLGen_Peer peer = giftOwnerPeer(row);
                         TLRPC.TL_messageService message =
                                 giftServiceMessage(row, catalog,
                                         messageUuid,
@@ -2496,21 +2496,21 @@ public final class FlashEconomy {
                         update.message = message;
                         update.pts = 1;
                         update.pts_count = 1;
-                        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                        TLGen_Updates_updates updates = new TLGen_Updates_updates();
                         updates.updates.add(update);
                         updates.date = message.date;
                         callback.run(updates);
                     }
                     @Override public void onError(int code, String msg) {
-                        callback.run(new TLRPC.TL_updates());
+                        callback.run(new TLGen_Updates_updates());
                     }
                 });
     }
 
-    private static TLRPC.Peer giftOwnerPeer(JSONObject own) {
+    private static TLGen_Peer giftOwnerPeer(JSONObject own) {
         String ownerChat = own.optString("owner_chat_id", "");
         if (!ownerChat.isEmpty() && !"null".equals(ownerChat)) {
-            TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
+            TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
             peer.channel_id = FlashBridge.longId(ownerChat);
             return peer;
         }
@@ -2518,7 +2518,7 @@ public final class FlashEconomy {
         if (owner.isEmpty() || "null".equals(owner)) {
             owner = FlashBridge.client().getUserId();
         }
-        TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+        TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
         peer.user_id = FlashBridge.longId(owner);
         return peer;
     }
@@ -2530,7 +2530,7 @@ public final class FlashEconomy {
      */
     static TLRPC.TL_messageService giftServiceMessage(
             JSONObject own, JSONObject catalog, String messageUuid,
-            String senderUuid, TLRPC.Peer peer, JSONObject media) {
+            String senderUuid, TLGen_Peer peer, JSONObject media) {
         TLRPC.TL_messageService message = new TLRPC.TL_messageService();
         message.id = messageUuid != null && !messageUuid.isEmpty()
                 && !"null".equals(messageUuid)
@@ -2550,7 +2550,7 @@ public final class FlashEconomy {
                 && !message.out;
         if (!anonymous && senderUuid != null && !senderUuid.isEmpty()
                 && !"null".equals(senderUuid)) {
-            TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+            TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
             from.user_id = FlashBridge.longId(senderUuid);
             message.from_id = from;
             message.flags |= 1 << 8;
@@ -2568,8 +2568,8 @@ public final class FlashEconomy {
         }
         TLRPC.TL_textWithEntities caption = giftCaption(own);
         if (collectible) {
-            TLRPC.TL_messageActionStarGiftUnique action =
-                    new TLRPC.TL_messageActionStarGiftUnique();
+            TLGen_MessageAction_messageActionStarGiftUnique action =
+                    new TLGen_MessageAction_messageActionStarGiftUnique();
             action.gift = toUniqueGift(own, catalog);
             action.saved = own.optBoolean("is_displayed", true);
             action.upgrade = upgraded;
@@ -2588,7 +2588,7 @@ public final class FlashEconomy {
             action.peer = peer;
             if (!fromUuid.isEmpty() && !"null".equals(fromUuid)
                     && !action.name_hidden) {
-                TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
                 from.user_id = FlashBridge.longId(fromUuid);
                 action.from_id = from;
             }
@@ -2598,8 +2598,8 @@ public final class FlashEconomy {
             }
             message.action = action;
         } else {
-            TLRPC.TL_messageActionStarGift action =
-                    new TLRPC.TL_messageActionStarGift();
+            TLGen_MessageAction_messageActionStarGift action =
+                    new TLGen_MessageAction_messageActionStarGift();
             TL_stars.TL_starGift gift = toStarGift(catalog);
             gift.slug = "";
             action.gift = gift;
@@ -2618,7 +2618,7 @@ public final class FlashEconomy {
             }
             if (!fromUuid.isEmpty() && !"null".equals(fromUuid)
                     && !action.name_hidden) {
-                TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
                 from.user_id = FlashBridge.longId(fromUuid);
                 action.from_id = from;
                 action.flags |= 1 << 11;
@@ -2857,7 +2857,7 @@ public final class FlashEconomy {
             FlashBridge.client().rpc("flash_gift_collection_delete", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 400, giftError(msg));
@@ -2882,7 +2882,7 @@ public final class FlashEconomy {
             FlashBridge.client().rpc("flash_gift_collections_reorder",
                     args, new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 400, giftError(msg));
@@ -2967,7 +2967,7 @@ public final class FlashEconomy {
                                     // Failed roll: inputs consumed,
                                     // original sheet shows the failure.
                                     FlashBridge.ok(cb,
-                                            new TLRPC.TL_updates());
+                                            new TLGen_Updates_updates());
                                     return;
                                 }
                                 giftUpdates(result.optString(
@@ -3065,14 +3065,14 @@ public final class FlashEconomy {
         return id == 0 ? 1 : id;
     }
 
-    private static TLRPC.TL_payments_paymentFormStarGift starForm(
+    private static TLGen_payments_PaymentForm_paymentFormStarGift starForm(
             String label, long total) {
-        TLRPC.TL_payments_paymentFormStarGift form =
-                new TLRPC.TL_payments_paymentFormStarGift();
+        TLGen_payments_PaymentForm_paymentFormStarGift form =
+                new TLGen_payments_PaymentForm_paymentFormStarGift();
         form.form_id = newFormId();
-        form.invoice = new TLRPC.TL_invoice();
+        form.invoice = new TLGen_Invoice_invoice();
         form.invoice.currency = "XTR";
-        TLRPC.TL_labeledPrice price = new TLRPC.TL_labeledPrice();
+        TLGen_LabeledPrice price = new TLGen_LabeledPrice();
         price.label = label;
         price.amount = total;
         form.invoice.prices.add(price);
@@ -3080,7 +3080,7 @@ public final class FlashEconomy {
     }
 
     private static void starGiftPaymentForm(
-            TLRPC.TL_inputInvoiceStarGift invoice, RequestDelegate cb) {
+            TLGen_InputInvoice_inputInvoiceStarGift invoice, RequestDelegate cb) {
         String giftUuid = FlashBridge.uuidForLong(invoice.gift_id);
         if (giftUuid == null) {
             FlashBridge.err(cb, 400, "STARGIFT_UNAVAILABLE");
@@ -3123,7 +3123,7 @@ public final class FlashEconomy {
 
     /** Resale form: price is the seller's listing, from our server. */
     private static void resalePaymentForm(
-            TLRPC.TL_inputInvoiceStarGiftResale invoice,
+            TLGen_InputInvoice_inputInvoiceStarGiftResale invoice,
             RequestDelegate cb) {
         String[] parts = parseUniqueSlug(invoice.slug);
         if (parts == null || invoice.ton) {
@@ -3157,16 +3157,16 @@ public final class FlashEconomy {
 
     /** Upgrade/transfer forms (Stars-settled, price from catalog). */
     private static void giftActionPaymentForm(
-            TLRPC.InputInvoice invoice, RequestDelegate cb) {
+            TLGen_InputInvoice invoice, RequestDelegate cb) {
         final TL_stars.InputSavedStarGift input;
         final boolean upgrade;
-        if (invoice instanceof TLRPC.TL_inputInvoiceStarGiftUpgrade) {
-            input = ((TLRPC.TL_inputInvoiceStarGiftUpgrade) invoice)
+        if (invoice instanceof TLGen_InputInvoice_inputInvoiceStarGiftUpgrade) {
+            input = ((TLGen_InputInvoice_inputInvoiceStarGiftUpgrade) invoice)
                     .stargift;
             upgrade = true;
         } else if (invoice
-                instanceof TLRPC.TL_inputInvoiceStarGiftTransfer) {
-            input = ((TLRPC.TL_inputInvoiceStarGiftTransfer) invoice)
+                instanceof TLGen_InputInvoice_inputInvoiceStarGiftTransfer) {
+            input = ((TLGen_InputInvoice_inputInvoiceStarGiftTransfer) invoice)
                     .stargift;
             upgrade = false;
         } else {
@@ -3221,8 +3221,8 @@ public final class FlashEconomy {
         String own = result == null ? null
                 : result.optString("ownership_id", null);
         giftUpdates(own, result, updates -> {
-            TLRPC.TL_payments_paymentResult payment =
-                    new TLRPC.TL_payments_paymentResult();
+            TLGen_payments_PaymentResult payment =
+                    new TLGen_payments_PaymentResult();
             payment.updates = updates;
             FlashBridge.ok(cb, payment);
         });
@@ -3234,13 +3234,13 @@ public final class FlashEconomy {
             // One payment form = one settlement, however often the
             // original screen retries it.
             String idempotency = "form-" + req.form_id;
-            if (req.invoice instanceof TLRPC.TL_inputInvoiceSlug) {
+            if (req.invoice instanceof TLGen_InputInvoice_inputInvoiceSlug) {
                 miniAppInvoicePay(
-                        ((TLRPC.TL_inputInvoiceSlug) req.invoice).slug,
+                        ((TLGen_InputInvoice_inputInvoiceSlug) req.invoice).slug,
                         idempotency, cb);
-            } else if (req.invoice instanceof TLRPC.TL_inputInvoiceStarGift) {
-                TLRPC.TL_inputInvoiceStarGift invoice =
-                        (TLRPC.TL_inputInvoiceStarGift) req.invoice;
+            } else if (req.invoice instanceof TLGen_InputInvoice_inputInvoiceStarGift) {
+                TLGen_InputInvoice_inputInvoiceStarGift invoice =
+                        (TLGen_InputInvoice_inputInvoiceStarGift) req.invoice;
                 String giftUuid = FlashBridge.uuidForLong(invoice.gift_id);
                 String[] recipient = giftPeer(invoice.peer);
                 if (giftUuid == null
@@ -3287,9 +3287,9 @@ public final class FlashEconomy {
                             }
                         });
             } else if (req.invoice
-                    instanceof TLRPC.TL_inputInvoiceStarGiftResale) {
-                TLRPC.TL_inputInvoiceStarGiftResale invoice =
-                        (TLRPC.TL_inputInvoiceStarGiftResale) req.invoice;
+                    instanceof TLGen_InputInvoice_inputInvoiceStarGiftResale) {
+                TLGen_InputInvoice_inputInvoiceStarGiftResale invoice =
+                        (TLGen_InputInvoice_inputInvoiceStarGiftResale) req.invoice;
                 String[] parts = parseUniqueSlug(invoice.slug);
                 String[] recipient = giftPeer(invoice.to_id);
                 if (parts == null || invoice.ton
@@ -3352,8 +3352,8 @@ public final class FlashEconomy {
                             }
                         });
             } else if (req.invoice
-                    instanceof TLRPC.TL_inputInvoiceStarGiftUpgrade) {
-                resolveOwnership(((TLRPC.TL_inputInvoiceStarGiftUpgrade)
+                    instanceof TLGen_InputInvoice_inputInvoiceStarGiftUpgrade) {
+                resolveOwnership(((TLGen_InputInvoice_inputInvoiceStarGiftUpgrade)
                         req.invoice).stargift, own -> {
                     if (own == null) {
                         FlashBridge.err(cb, 400, "GIFT_NOT_FOUND");
@@ -3381,9 +3381,9 @@ public final class FlashEconomy {
                     }
                 });
             } else if (req.invoice
-                    instanceof TLRPC.TL_inputInvoiceStarGiftTransfer) {
-                TLRPC.TL_inputInvoiceStarGiftTransfer invoice =
-                        (TLRPC.TL_inputInvoiceStarGiftTransfer) req.invoice;
+                    instanceof TLGen_InputInvoice_inputInvoiceStarGiftTransfer) {
+                TLGen_InputInvoice_inputInvoiceStarGiftTransfer invoice =
+                        (TLGen_InputInvoice_inputInvoiceStarGiftTransfer) req.invoice;
                 String[] to = giftPeer(invoice.to_id);
                 if (to[0] == null && to[1] == null) {
                     FlashBridge.err(cb, 400, "PEER_ID_INVALID");
@@ -3432,7 +3432,7 @@ public final class FlashEconomy {
     }
 
     private static void buyGiftLegacy(String giftUuid, String recipient,
-                                      TLRPC.TL_inputInvoiceStarGift invoice,
+                                      TLGen_InputInvoice_inputInvoiceStarGift invoice,
                                       RequestDelegate cb) {
         try {
             JSONObject args = new JSONObject()
@@ -3536,8 +3536,8 @@ public final class FlashEconomy {
                                         "INVOICE_UNAVAILABLE");
                                 return;
                             }
-                            TLRPC.TL_payments_paymentFormStars form =
-                                    new TLRPC.TL_payments_paymentFormStars();
+                            TLGen_payments_PaymentForm_paymentFormStars form =
+                                    new TLGen_payments_PaymentForm_paymentFormStars();
                             long formId = FlashBridge.longId(
                                     row.optString("invoice_id", ""));
                             form.form_id = formId != 0
@@ -3546,7 +3546,7 @@ public final class FlashEconomy {
                             form.title = row.optString("title", "");
                             form.description =
                                     row.optString("description", "");
-                            form.invoice = new TLRPC.TL_invoice();
+                            form.invoice = new TLGen_Invoice_invoice();
                             form.invoice.currency = "XTR";
                             form.invoice.subscription_period =
                                     row.optInt("subscription_period", 0);
@@ -3554,8 +3554,8 @@ public final class FlashEconomy {
                             for (int i = 0; i < prices.length(); ++i) {
                                 JSONObject item = prices.optJSONObject(i);
                                 if (item == null) continue;
-                                TLRPC.TL_labeledPrice price =
-                                        new TLRPC.TL_labeledPrice();
+                                TLGen_LabeledPrice price =
+                                        new TLGen_LabeledPrice();
                                 price.label = item.optString("label", "");
                                 price.amount = item.optLong("amount", 0);
                                 total += price.amount;
@@ -3595,9 +3595,9 @@ public final class FlashEconomy {
                                         "INVOICE_UNAVAILABLE");
                                 return;
                             }
-                            TLRPC.TL_payments_paymentResult result =
-                                    new TLRPC.TL_payments_paymentResult();
-                            result.updates = new TLRPC.TL_updates();
+                            TLGen_payments_PaymentResult result =
+                                    new TLGen_payments_PaymentResult();
+                            result.updates = new TLGen_Updates_updates();
                             FlashBridge.ok(cb, result);
                         }
                         @Override public void onError(int code,
@@ -3621,44 +3621,44 @@ public final class FlashEconomy {
      * the hosted checkout URL. Paid state is NEVER claimed here;
      * activation happens only from the signed webhook.
      */
-    private static void paymentForm(TLRPC.TL_payments_getPaymentForm req,
+    private static void paymentForm(TLMethod_payments_getPaymentForm req,
                                     RequestDelegate cb) {
-        if (req.invoice instanceof TLRPC.TL_inputInvoiceSlug) {
+        if (req.invoice instanceof TLGen_InputInvoice_inputInvoiceSlug) {
             // Mini app web_app_open_invoice(slug): the original bridge
             // resolves the slug through payments.getPaymentForm. This
             // branch did not exist, so every mini-app invoice failed.
             miniAppInvoiceForm(
-                    ((TLRPC.TL_inputInvoiceSlug) req.invoice).slug, cb);
+                    ((TLGen_InputInvoice_inputInvoiceSlug) req.invoice).slug, cb);
             return;
         }
-        TLRPC.TL_inputStorePaymentPremiumGiveaway giveaway =
+        TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiveaway giveaway =
                 giveawayPurpose(req.invoice);
         if (giveaway != null) {
             giveawayPaymentForm(
-                    (TLRPC.TL_inputInvoicePremiumGiftCode) req.invoice,
+                    (TLGen_InputInvoice_inputInvoicePremiumGiftCode) req.invoice,
                     giveaway, cb);
             return;
         }
-        if (req.invoice instanceof TLRPC.TL_inputInvoiceStars
-                && ((TLRPC.TL_inputInvoiceStars) req.invoice).purpose
-                        instanceof TLRPC.TL_inputStorePaymentStarsGiveaway) {
+        if (req.invoice instanceof TLGen_InputInvoice_inputInvoiceStars
+                && ((TLGen_InputInvoice_inputInvoiceStars) req.invoice).purpose
+                        instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentStarsGiveaway) {
             // Stars-prize giveaways deferred (Premium only in v1).
             FlashBridge.err(cb, 403, "الدفع غير مفعّل حاليًا. حاول مرة أخرى لاحقًا أو تواصل مع الدعم.");
             return;
         }
-        if (req.invoice instanceof TLRPC.TL_inputInvoiceStarGift) {
+        if (req.invoice instanceof TLGen_InputInvoice_inputInvoiceStarGift) {
             starGiftPaymentForm(
-                    (TLRPC.TL_inputInvoiceStarGift) req.invoice, cb);
+                    (TLGen_InputInvoice_inputInvoiceStarGift) req.invoice, cb);
             return;
         }
-        if (req.invoice instanceof TLRPC.TL_inputInvoiceStarGiftResale) {
+        if (req.invoice instanceof TLGen_InputInvoice_inputInvoiceStarGiftResale) {
             resalePaymentForm(
-                    (TLRPC.TL_inputInvoiceStarGiftResale) req.invoice, cb);
+                    (TLGen_InputInvoice_inputInvoiceStarGiftResale) req.invoice, cb);
             return;
         }
-        if (req.invoice instanceof TLRPC.TL_inputInvoiceStarGiftUpgrade
+        if (req.invoice instanceof TLGen_InputInvoice_inputInvoiceStarGiftUpgrade
                 || req.invoice
-                        instanceof TLRPC.TL_inputInvoiceStarGiftTransfer) {
+                        instanceof TLGen_InputInvoice_inputInvoiceStarGiftTransfer) {
             giftActionPaymentForm(req.invoice, cb);
             return;
         }
@@ -3666,18 +3666,18 @@ public final class FlashEconomy {
         long matchStars = -1;
         long matchAmount = -1;
         String recipient = null;
-        if (req.invoice instanceof TLRPC.TL_inputInvoiceStars) {
-            TLRPC.InputStorePaymentPurpose purpose =
-                    ((TLRPC.TL_inputInvoiceStars) req.invoice).purpose;
-            if (purpose instanceof TLRPC.TL_inputStorePaymentStarsTopup) {
-                TLRPC.TL_inputStorePaymentStarsTopup topup =
-                        (TLRPC.TL_inputStorePaymentStarsTopup) purpose;
+        if (req.invoice instanceof TLGen_InputInvoice_inputInvoiceStars) {
+            TLGen_InputStorePaymentPurpose purpose =
+                    ((TLGen_InputInvoice_inputInvoiceStars) req.invoice).purpose;
+            if (purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentStarsTopup) {
+                TLGen_InputStorePaymentPurpose_inputStorePaymentStarsTopup topup =
+                        (TLGen_InputStorePaymentPurpose_inputStorePaymentStarsTopup) purpose;
                 kind = "stars";
                 matchStars = topup.stars;
                 matchAmount = topup.amount;
-            } else if (purpose instanceof TLRPC.TL_inputStorePaymentStarsGift) {
-                TLRPC.TL_inputStorePaymentStarsGift gift =
-                        (TLRPC.TL_inputStorePaymentStarsGift) purpose;
+            } else if (purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentStarsGift) {
+                TLGen_InputStorePaymentPurpose_inputStorePaymentStarsGift gift =
+                        (TLGen_InputStorePaymentPurpose_inputStorePaymentStarsGift) purpose;
                 kind = "stars";
                 matchStars = gift.stars;
                 matchAmount = gift.amount;
@@ -3685,12 +3685,12 @@ public final class FlashEconomy {
                     recipient = FlashBridge.uuidForLong(gift.user_id.user_id);
                 }
             }
-        } else if (req.invoice instanceof TLRPC.TL_inputInvoicePremiumGiftCode) {
-            TLRPC.InputStorePaymentPurpose purpose =
-                    ((TLRPC.TL_inputInvoicePremiumGiftCode) req.invoice).purpose;
-            if (purpose instanceof TLRPC.TL_inputStorePaymentPremiumGiftCode) {
-                TLRPC.TL_inputStorePaymentPremiumGiftCode gift =
-                        (TLRPC.TL_inputStorePaymentPremiumGiftCode) purpose;
+        } else if (req.invoice instanceof TLGen_InputInvoice_inputInvoicePremiumGiftCode) {
+            TLGen_InputStorePaymentPurpose purpose =
+                    ((TLGen_InputInvoice_inputInvoicePremiumGiftCode) req.invoice).purpose;
+            if (purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiftCode) {
+                TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiftCode gift =
+                        (TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiftCode) purpose;
                 kind = "premium";
                 matchAmount = gift.amount;
                 if (gift.users != null && !gift.users.isEmpty()
@@ -3766,18 +3766,18 @@ public final class FlashEconomy {
                                         : instructions);
                                 return;
                             }
-                            TLRPC.TL_payments_paymentForm form =
-                                    new TLRPC.TL_payments_paymentForm();
+                            TLGen_payments_PaymentForm form =
+                                    new TLGen_payments_PaymentForm();
                             form.form_id = FlashBridge.longId(
                                     result.optString("order_id", ""));
                             form.title = plan.optString("title", "Flash X");
                             form.description = plan.optString("description", "");
                             form.url = url;
-                            form.invoice = new TLRPC.TL_invoice();
+                            form.invoice = new TLGen_Invoice_invoice();
                             form.invoice.currency =
                                     plan.optString("currency", "EGP");
-                            TLRPC.TL_labeledPrice price =
-                                    new TLRPC.TL_labeledPrice();
+                            TLGen_LabeledPrice price =
+                                    new TLGen_LabeledPrice();
                             price.label = form.title;
                             price.amount = plan.optLong("amount_minor", 0);
                             form.invoice.prices.add(price);
@@ -3832,8 +3832,8 @@ public final class FlashEconomy {
                             String amount = String.format(
                                     java.util.Locale.US, "%.2f",
                                     plan.optLong("amount_minor", 0) / 100.0);
-                            TLRPC.TL_payments_paymentForm form =
-                                    new TLRPC.TL_payments_paymentForm();
+                            TLGen_payments_PaymentForm form =
+                                    new TLGen_payments_PaymentForm();
                             form.form_id = FlashBridge.longId(
                                     order.optString("id", ""));
                             form.title = plan.optString("title", "Flash X");
@@ -3859,7 +3859,7 @@ public final class FlashEconomy {
                             }
                             form.description = desc.toString();
                             form.native_provider = "vodafone_cash_manual";
-                            form.native_params = new TLRPC.TL_dataJSON();
+                            form.native_params = new TLGen_DataJSON();
                             try {
                                 form.native_params.data = new JSONObject()
                                         .put("order_id",
@@ -3869,11 +3869,11 @@ public final class FlashEconomy {
                                         .put("amount", amount)
                                         .toString();
                             } catch (Exception ignored) {}
-                            form.invoice = new TLRPC.TL_invoice();
+                            form.invoice = new TLGen_Invoice_invoice();
                             form.invoice.currency =
                                     plan.optString("currency", "EGP");
-                            TLRPC.TL_labeledPrice price =
-                                    new TLRPC.TL_labeledPrice();
+                            TLGen_LabeledPrice price =
+                                    new TLGen_LabeledPrice();
                             price.label = form.title;
                             price.amount = plan.optLong("amount_minor", 0);
                             form.invoice.prices.add(price);
@@ -3987,10 +3987,10 @@ public final class FlashEconomy {
 
     // ---------- BotFather / bots ----------
 
-    private static void startBot(TLRPC.InputUser bot, TLRPC.InputPeer peer,
+    private static void startBot(TLGen_InputUser bot, TLGen_InputPeer peer,
                                  String startParam, RequestDelegate cb) {
         FlashBridge.resolveChat(peer, new FlashBridge.ChatResolver() {
-            @Override public void onChat(String chatId, TLRPC.Peer peerTl) {
+            @Override public void onChat(String chatId, TLGen_Peer peerTl) {
                 String text = startParam == null || startParam.isEmpty()
                         ? "/start" : "/start " + startParam;
                 FlashBridge.sendToChat(chatId, peerTl, text, "text",
@@ -4012,16 +4012,16 @@ public final class FlashEconomy {
      * BotFather text replies need no client call at all: a server
      * trigger on messages answers every message in the @botfather chat.
      */
-    static void botCallback(TLRPC.TL_messages_getBotCallbackAnswer req,
+    static void botCallback(TLMethod_messages_getBotCallbackAnswer req,
                             RequestDelegate cb) {
         final String data = req.data == null ? ""
                 : new String(req.data, java.nio.charset.StandardCharsets.UTF_8);
         final String messageUuid = FlashBridge.uuidForInt(req.msg_id);
         FlashBridge.resolveChat(req.peer, new FlashBridge.ChatResolver() {
-            @Override public void onChat(String chatId, TLRPC.Peer peerTl) {
+            @Override public void onChat(String chatId, TLGen_Peer peerTl) {
                 if ((!data.startsWith("bf:") && !data.startsWith("stk:"))
                         || messageUuid == null) {
-                    FlashBridge.ok(cb, new TLRPC.TL_messages_botCallbackAnswer());
+                    FlashBridge.ok(cb, new TLGen_messages_BotCallbackAnswer());
                     return;
                 }
                 try {
@@ -4048,8 +4048,8 @@ public final class FlashEconomy {
                                     FlashBridge.deliverBotCallbackMessage(
                                             chatId, peerTl, messageUuid,
                                             resultId, req.msg_id);
-                                    TLRPC.TL_messages_botCallbackAnswer answer =
-                                            new TLRPC.TL_messages_botCallbackAnswer();
+                                    TLGen_messages_BotCallbackAnswer answer =
+                                            new TLGen_messages_BotCallbackAnswer();
                                     String text = row == null ? ""
                                             : row.optString("answer", "");
                                     if (text != null && !text.isEmpty()
@@ -4062,15 +4062,15 @@ public final class FlashEconomy {
                                 }
                                 @Override public void onError(int code, String msg) {
                                     FlashBridge.ok(cb,
-                                            new TLRPC.TL_messages_botCallbackAnswer());
+                                            new TLGen_messages_BotCallbackAnswer());
                                 }
                             });
                 } catch (Exception e) {
-                    FlashBridge.ok(cb, new TLRPC.TL_messages_botCallbackAnswer());
+                    FlashBridge.ok(cb, new TLGen_messages_BotCallbackAnswer());
                 }
             }
             @Override public void onError() {
-                FlashBridge.ok(cb, new TLRPC.TL_messages_botCallbackAnswer());
+                FlashBridge.ok(cb, new TLGen_messages_BotCallbackAnswer());
             }
         });
     }
@@ -4083,11 +4083,11 @@ public final class FlashEconomy {
      * article results are mapped into the original inline cells;
      * anything unmappable stays an honest empty set, never fake.
      */
-    private static void inlineBotResults(TLRPC.TL_messages_getInlineBotResults req,
+    private static void inlineBotResults(TLMethod_messages_getInlineBotResults req,
                                          RequestDelegate cb) {
         String botUuid = req.bot == null ? null : FlashBridge.uuidForLong(req.bot.user_id);
         if (botUuid == null) {
-            TLRPC.TL_messages_botResults empty = new TLRPC.TL_messages_botResults();
+            TLGen_messages_BotResults empty = new TLGen_messages_BotResults();
             empty.query_id = 0;
             FlashBridge.ok(cb, empty);
             return;
@@ -4102,8 +4102,8 @@ public final class FlashEconomy {
                             return;
                         }
                         if (username.isEmpty()) {
-                            TLRPC.TL_messages_botResults empty =
-                                    new TLRPC.TL_messages_botResults();
+                            TLGen_messages_BotResults empty =
+                                    new TLGen_messages_BotResults();
                             empty.query_id = 0;
                             FlashBridge.ok(cb, empty);
                             return;
@@ -4119,8 +4119,8 @@ public final class FlashEconomy {
                                             String qid = row == null ? ""
                                                     : row.optString("query_id", "");
                                             if (qid.isEmpty()) {
-                                                TLRPC.TL_messages_botResults res =
-                                                        new TLRPC.TL_messages_botResults();
+                                                TLGen_messages_BotResults res =
+                                                        new TLGen_messages_BotResults();
                                                 res.query_id = 0;
                                                 FlashBridge.ok(cb, res);
                                             } else {
@@ -4128,8 +4128,8 @@ public final class FlashEconomy {
                                             }
                                         }
                                         @Override public void onError(int code, String msg) {
-                                            TLRPC.TL_messages_botResults res =
-                                                    new TLRPC.TL_messages_botResults();
+                                            TLGen_messages_BotResults res =
+                                                    new TLGen_messages_BotResults();
                                             res.query_id = 0;
                                             FlashBridge.ok(cb, res);
                                         }
@@ -4139,7 +4139,7 @@ public final class FlashEconomy {
                         }
                     }
                     @Override public void onError(int code, String msg) {
-                        TLRPC.TL_messages_botResults empty = new TLRPC.TL_messages_botResults();
+                        TLGen_messages_BotResults empty = new TLGen_messages_BotResults();
                         empty.query_id = 0;
                         FlashBridge.ok(cb, empty);
                     }
@@ -4151,7 +4151,7 @@ public final class FlashEconomy {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     private static void sendInlineBotResult(
-            TLRPC.TL_messages_sendInlineBotResult req,
+            TLMethod_messages_sendInlineBotResult req,
             RequestDelegate cb) {
         JSONObject item = INLINE_RESULTS.get(FlashBridge.currentAccount() + ":" + req.query_id + ":" + req.id);
         if (item == null) {
@@ -4163,7 +4163,7 @@ public final class FlashEconomy {
                 : content.optString("message_text", "");
         String type = item.optString("type", "article");
         FlashBridge.resolveChat(req.peer, new FlashBridge.ChatResolver() {
-            @Override public void onChat(String chatId, TLRPC.Peer peer) {
+            @Override public void onChat(String chatId, TLGen_Peer peer) {
                 try {
                     JSONObject media = new JSONObject()
                             .put("kind", "text");
@@ -4249,7 +4249,7 @@ public final class FlashEconomy {
      *  WebDocument content/thumb, so EmojiView autoplay/mute/loop
      *  and tap-to-send behave exactly as original. */
     private static void gifCatalogResults(
-            TLRPC.TL_messages_getInlineBotResults req, String botUuid,
+            TLMethod_messages_getInlineBotResults req, String botUuid,
             RequestDelegate cb) {
         String q = req.query == null ? "" : req.query.trim();
         int offset = 0;
@@ -4270,8 +4270,8 @@ public final class FlashEconomy {
         FlashBridge.client().select("gif_catalog", query.toString(),
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        TLRPC.TL_messages_botResults res =
-                                new TLRPC.TL_messages_botResults();
+                        TLGen_messages_BotResults res =
+                                new TLGen_messages_BotResults();
                         res.query_id = ("gif:" + q + ":" + pageOffset)
                                 .hashCode() & 0x7fffffffL;
                         res.cache_time = 300;
@@ -4319,8 +4319,8 @@ public final class FlashEconomy {
                                 INLINE_RESULTS.put(FlashBridge.currentAccount() + ":" + res.query_id + ":"
                                         + row.optString("id"), cached);
                             } catch (Exception ignored) {}
-                            TLRPC.TL_botInlineResult result =
-                                    new TLRPC.TL_botInlineResult();
+                            TLGen_BotInlineResult result =
+                                    new TLGen_BotInlineResult();
                             result.id = row.optString("id");
                             result.type = "gif";
                             result.query_id = res.query_id;
@@ -4329,8 +4329,8 @@ public final class FlashEconomy {
                                 result.title = title;
                                 result.flags |= 1 << 1;
                             }
-                            TLRPC.TL_webDocument content =
-                                    new TLRPC.TL_webDocument();
+                            TLGen_WebDocument_webDocument content =
+                                    new TLGen_WebDocument_webDocument();
                             content.url = url;
                             content.access_hash =
                                     FlashFiles.stableId(url);
@@ -4356,8 +4356,8 @@ public final class FlashEconomy {
                             result.content = content;
                             result.thumb = content;
                             result.flags |= (1 << 4) | (1 << 5);
-                            TLRPC.TL_botInlineMessageMediaAuto send =
-                                    new TLRPC.TL_botInlineMessageMediaAuto();
+                            TLGen_BotInlineMessage_botInlineMessageMediaAuto send =
+                                    new TLGen_BotInlineMessage_botInlineMessageMediaAuto();
                             send.message = "";
                             result.send_message = send;
                             res.results.add(result);
@@ -4373,8 +4373,8 @@ public final class FlashEconomy {
                         // Pre-v60 server / empty catalog: completed
                         // empty page in original shape, never an
                         // error banner in the GIF tab.
-                        TLRPC.TL_messages_botResults res =
-                                new TLRPC.TL_messages_botResults();
+                        TLGen_messages_BotResults res =
+                                new TLGen_messages_BotResults();
                         res.query_id = 0;
                         res.gallery = true;
                         FlashBridge.ok(cb, res);
@@ -4413,8 +4413,8 @@ public final class FlashEconomy {
                                                 700);
                                 return;
                             }
-                            TLRPC.TL_messages_botResults res =
-                                    new TLRPC.TL_messages_botResults();
+                            TLGen_messages_BotResults res =
+                                    new TLGen_messages_BotResults();
                             res.query_id = qid.hashCode() & 0x7fffffffL;
                             res.cache_time = row == null ? 0
                                     : row.optInt("cache_time", 0);
@@ -4439,8 +4439,8 @@ public final class FlashEconomy {
                                                                 String.valueOf(i)),
                                                 cached);
                                     } catch (Exception ignored) {}
-                                    TLRPC.TL_botInlineResult result =
-                                            new TLRPC.TL_botInlineResult();
+                                    TLGen_BotInlineResult result =
+                                            new TLGen_BotInlineResult();
                                     result.id = item.optString("id",
                                             String.valueOf(i));
                                     result.type = item.optString("type",
@@ -4462,8 +4462,8 @@ public final class FlashEconomy {
                                         result.url = url;
                                         result.flags |= 1 << 3;
                                     }
-                                    TLRPC.TL_botInlineMessageText send =
-                                            new TLRPC.TL_botInlineMessageText();
+                                    TLGen_BotInlineMessage_botInlineMessageText send =
+                                            new TLGen_BotInlineMessage_botInlineMessageText();
                                     send.message = text;
                                     send.no_webpage = content.optBoolean(
                                             "disable_web_page_preview", false);
@@ -4474,8 +4474,8 @@ public final class FlashEconomy {
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int code, String msg) {
-                            TLRPC.TL_messages_botResults res =
-                                    new TLRPC.TL_messages_botResults();
+                            TLGen_messages_BotResults res =
+                                    new TLGen_messages_BotResults();
                             res.query_id = 0;
                             FlashBridge.ok(cb, res);
                         }
@@ -4589,9 +4589,9 @@ public final class FlashEconomy {
     /** Original gift-code options, priced in internal Stars (XTR). */
     private static void premiumGiftCodeOptions(RequestDelegate cb) {
         premiumPlans((plans, extra) -> {
-            org.telegram.tgnet.Vector<TLRPC.TL_premiumGiftCodeOption> options =
+            org.telegram.tgnet.Vector<TLGen_PremiumGiftCodeOption> options =
                     new org.telegram.tgnet.Vector<>(
-                            TLRPC.TL_premiumGiftCodeOption::TLdeserialize);
+                            TLGen_PremiumGiftCodeOption::TLdeserialize);
             if (extra.optBoolean("giveaways_enabled", false)) {
                 int cap = extra.optInt("giveaway_max_winners", 100);
                 int[] users = {1, 3, 5, 7, 10, 25, 50, 100};
@@ -4603,8 +4603,8 @@ public final class FlashEconomy {
                         int days = plan.optInt("days", 0);
                         long stars = plan.optLong("stars", 0);
                         if (days <= 0 || stars <= 0) continue;
-                        TLRPC.TL_premiumGiftCodeOption option =
-                                new TLRPC.TL_premiumGiftCodeOption();
+                        TLGen_PremiumGiftCodeOption option =
+                                new TLGen_PremiumGiftCodeOption();
                         option.users = count;
                         option.months = Math.max(1, Math.round(days / 30f));
                         option.currency = "XTR";
@@ -4617,13 +4617,13 @@ public final class FlashEconomy {
         });
     }
 
-    private static TLRPC.TL_inputStorePaymentPremiumGiveaway giveawayPurpose(
-            TLRPC.InputInvoice invoice) {
-        if (invoice instanceof TLRPC.TL_inputInvoicePremiumGiftCode
-                && ((TLRPC.TL_inputInvoicePremiumGiftCode) invoice).purpose
-                        instanceof TLRPC.TL_inputStorePaymentPremiumGiveaway) {
-            return (TLRPC.TL_inputStorePaymentPremiumGiveaway)
-                    ((TLRPC.TL_inputInvoicePremiumGiftCode) invoice).purpose;
+    private static TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiveaway giveawayPurpose(
+            TLGen_InputInvoice invoice) {
+        if (invoice instanceof TLGen_InputInvoice_inputInvoicePremiumGiftCode
+                && ((TLGen_InputInvoice_inputInvoicePremiumGiftCode) invoice).purpose
+                        instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiveaway) {
+            return (TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiveaway)
+                    ((TLGen_InputInvoice_inputInvoicePremiumGiftCode) invoice).purpose;
         }
         return null;
     }
@@ -4634,8 +4634,8 @@ public final class FlashEconomy {
      * (native_provider flash_stars_giveaway) calls createGiveaway.
      */
     private static void giveawayPaymentForm(
-            TLRPC.TL_inputInvoicePremiumGiftCode invoice,
-            TLRPC.TL_inputStorePaymentPremiumGiveaway purpose,
+            TLGen_InputInvoice_inputInvoicePremiumGiftCode invoice,
+            TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiveaway purpose,
             RequestDelegate cb) {
         if ((purpose.additional_peers != null
                     && !purpose.additional_peers.isEmpty())
@@ -4657,8 +4657,8 @@ public final class FlashEconomy {
                 FlashBridge.err(cb, 400, "GIVEAWAY_BAD_PARAMS");
                 return;
             }
-            TLRPC.TL_payments_paymentForm form =
-                    new TLRPC.TL_payments_paymentForm();
+            TLGen_payments_PaymentForm form =
+                    new TLGen_payments_PaymentForm();
             form.form_id = newFormId();
             form.title = "سحب Premium في القناة";
             form.description = "سيُحجز " + (perSlot * winners)
@@ -4666,9 +4666,9 @@ public final class FlashEconomy {
                     + " فائز × " + months + " شهر Premium. "
                     + "تُسترد الجوائز غير المستخدمة بعد السحب.";
             form.native_provider = "flash_stars_giveaway";
-            form.invoice = new TLRPC.TL_invoice();
+            form.invoice = new TLGen_Invoice_invoice();
             form.invoice.currency = "XTR";
-            TLRPC.TL_labeledPrice price = new TLRPC.TL_labeledPrice();
+            TLGen_LabeledPrice price = new TLGen_LabeledPrice();
             price.label = "Premium giveaway";
             price.amount = perSlot * winners;
             form.invoice.prices.add(price);
@@ -4681,13 +4681,13 @@ public final class FlashEconomy {
     }
 
     /** Confirm step from the original payment form (Stars escrow). */
-    public static void createGiveaway(TLRPC.InputInvoice invoice,
+    public static void createGiveaway(TLGen_InputInvoice invoice,
                                       GiveawayCreateCallback callback) {
-        TLRPC.TL_inputStorePaymentPremiumGiveaway purpose =
+        TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiveaway purpose =
                 giveawayPurpose(invoice);
-        TLRPC.TL_inputInvoicePremiumGiftCode giftCode =
-                invoice instanceof TLRPC.TL_inputInvoicePremiumGiftCode
-                        ? (TLRPC.TL_inputInvoicePremiumGiftCode) invoice
+        TLGen_InputInvoice_inputInvoicePremiumGiftCode giftCode =
+                invoice instanceof TLGen_InputInvoice_inputInvoicePremiumGiftCode
+                        ? (TLGen_InputInvoice_inputInvoicePremiumGiftCode) invoice
                         : null;
         if (purpose == null || giftCode == null || giftCode.option == null) {
             callback.run("GIVEAWAY_BAD_PARAMS");
@@ -4702,12 +4702,12 @@ public final class FlashEconomy {
         }
         String chatUuid = purpose.boost_peer == null ? null
                 : FlashBridge.uuidForLong(
-                        purpose.boost_peer instanceof TLRPC.TL_inputPeerChannel
-                                ? ((TLRPC.TL_inputPeerChannel)
+                        purpose.boost_peer instanceof TLGen_InputPeer_inputPeerChannel
+                                ? ((TLGen_InputPeer_inputPeerChannel)
                                         purpose.boost_peer).channel_id
                                 : purpose.boost_peer instanceof
-                                        TLRPC.TL_inputPeerChat
-                                        ? ((TLRPC.TL_inputPeerChat)
+                                        TLGen_InputPeer_inputPeerChat
+                                        ? ((TLGen_InputPeer_inputPeerChat)
                                                 purpose.boost_peer).chat_id
                                         : 0);
         if (chatUuid == null) {
@@ -4770,13 +4770,13 @@ public final class FlashEconomy {
     }
 
     private static void giveawayInfo(
-            TLRPC.TL_payments_getGiveawayInfo req, RequestDelegate cb) {
+            TLMethod_payments_getGiveawayInfo req, RequestDelegate cb) {
         String chatUuid = req.peer == null ? null
                 : FlashBridge.uuidForLong(
-                        req.peer instanceof TLRPC.TL_inputPeerChannel
-                                ? ((TLRPC.TL_inputPeerChannel) req.peer).channel_id
-                                : req.peer instanceof TLRPC.TL_inputPeerChat
-                                        ? ((TLRPC.TL_inputPeerChat) req.peer).chat_id
+                        req.peer instanceof TLGen_InputPeer_inputPeerChannel
+                                ? ((TLGen_InputPeer_inputPeerChannel) req.peer).channel_id
+                                : req.peer instanceof TLGen_InputPeer_inputPeerChat
+                                        ? ((TLGen_InputPeer_inputPeerChat) req.peer).chat_id
                                         : 0);
         String messageUuid = FlashBridge.uuidForInt(req.msg_id);
         if (chatUuid == null || messageUuid == null) {
@@ -4881,8 +4881,8 @@ public final class FlashEconomy {
         int start = (int) FlashBridge.epochSeconds(
                 info.optString("created_at", null));
         if ("active".equals(status)) {
-            TLRPC.TL_payments_giveawayInfo result =
-                    new TLRPC.TL_payments_giveawayInfo();
+            TLGen_payments_GiveawayInfo result =
+                    new TLGen_payments_GiveawayInfo();
             result.start_date = start;
             String myStatus = info.isNull("my_status") ? null
                     : info.optString("my_status", null);
@@ -4898,8 +4898,8 @@ public final class FlashEconomy {
             }
             return result;
         }
-        TLRPC.TL_payments_giveawayInfoResults result =
-                new TLRPC.TL_payments_giveawayInfoResults();
+        TLGen_payments_GiveawayInfo_giveawayInfoResults result =
+                new TLGen_payments_GiveawayInfo_giveawayInfoResults();
         result.start_date = start;
         long finish = FlashBridge.epochSeconds(
                 info.optString("drawn_at", null));
@@ -4977,7 +4977,7 @@ public final class FlashEconomy {
                                 return;
                             }
                             FlashBridge.loadDialogs(null);
-                            FlashBridge.ok(cb, new TLRPC.TL_updates());
+                            FlashBridge.ok(cb, new TLGen_Updates_updates());
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 400, giveawayError(msg));

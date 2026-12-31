@@ -77,7 +77,7 @@ final class FlashBusiness {
             FlashBridge.client().rpc("flash_save_business_public", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray r) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int c, String m) {
                             org.telegram.messenger.FileLog.e(
@@ -111,7 +111,7 @@ final class FlashBusiness {
     /** Fill original UserFull business fields from stored json.
      *  Public fields for everyone; greeting/away only for self
      *  (recipients are private). Called from FlashExtra.getFullUser. */
-    static void applyToFullUser(TLRPC.TL_userFull full, JSONObject profile,
+    static void applyToFullUser(TLGen_UserFull_userFull full, JSONObject profile,
                                 boolean self, Runnable done) {
         JSONObject biz = profile == null ? null
                 : profile.optJSONObject("business");
@@ -140,11 +140,11 @@ final class FlashBusiness {
             }
             JSONObject loc = biz.optJSONObject("location");
             if (loc != null) {
-                TLRPC.TL_businessLocation location =
-                        new TLRPC.TL_businessLocation();
+                TLGen_BusinessLocation location =
+                        new TLGen_BusinessLocation();
                 location.address = loc.optString("address", "");
                 if (!loc.isNull("lat")) {
-                    TLRPC.TL_geoPoint point = new TLRPC.TL_geoPoint();
+                    TLGen_GeoPoint_geoPoint point = new TLGen_GeoPoint_geoPoint();
                     point.lat = loc.optDouble("lat");
                     point._long = loc.optDouble("long");
                     location.geo_point = point;
@@ -218,8 +218,8 @@ final class FlashBusiness {
                 .put("exclude_selected", r.exclude_selected);
         JSONArray users = new JSONArray();
         if (r.users != null) {
-            for (TLRPC.InputUser u : r.users) {
-                String uuid = u instanceof TLRPC.TL_inputUserSelf
+            for (TLGen_InputUser u : r.users) {
+                String uuid = u instanceof TLGen_InputUser_inputUserSelf
                         ? FlashBridge.client().getUserId()
                         : FlashBridge.uuidForLong(u.user_id);
                 if (uuid != null) users.put(uuid);
@@ -258,8 +258,8 @@ final class FlashBusiness {
                 .put("exclude_selected", r.exclude_selected);
         JSONArray users = new JSONArray();
         if (r.users != null) {
-            for (TLRPC.InputUser u : r.users) {
-                String uuid = u instanceof TLRPC.TL_inputUserSelf
+            for (TLGen_InputUser u : r.users) {
+                String uuid = u instanceof TLGen_InputUser_inputUserSelf
                         ? FlashBridge.client().getUserId()
                         : FlashBridge.uuidForLong(u.user_id);
                 if (uuid != null) users.put(uuid);
@@ -267,7 +267,7 @@ final class FlashBusiness {
         }
         JSONArray excluded = new JSONArray();
         if (r.exclude_users != null) {
-            for (TLRPC.InputUser u : r.exclude_users) {
+            for (TLGen_InputUser u : r.exclude_users) {
                 String uuid = FlashBridge.uuidForLong(u.user_id);
                 if (uuid != null) excluded.put(uuid);
             }
@@ -415,10 +415,10 @@ final class FlashBusiness {
         message.date = msg.optInt("date",
                 (int) (System.currentTimeMillis() / 1000));
         message.message = msg.optString("text", "");
-        TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+        TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
         peer.user_id = FlashBridge.longId(me);
         message.peer_id = peer;
-        TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+        TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
         from.user_id = peer.user_id;
         message.from_id = from;
         message.quick_reply_shortcut_id = msg.optInt("shortcut_id");
@@ -443,7 +443,7 @@ final class FlashBusiness {
      *  instead of sending it into the self chat. Returns true when
      *  the request was a quick-reply template. */
     static boolean handleQuickReplySend(TLObject request, RequestDelegate cb) {
-        TLRPC.InputQuickReplyShortcut shortcut = null;
+        TLGen_InputQuickReplyShortcut shortcut = null;
         // Each template message: [text, entities, InputMedia or null].
         ArrayList<Object[]> templates = new ArrayList<>();
         if (request instanceof TLRPC.TL_messages_sendMessage) {
@@ -460,12 +460,12 @@ final class FlashBusiness {
             templates.add(new Object[]{
                     req.message == null ? "" : req.message,
                     req.entities, req.media, req.random_id});
-        } else if (request instanceof TLRPC.TL_messages_sendMultiMedia) {
-            TLRPC.TL_messages_sendMultiMedia req =
-                    (TLRPC.TL_messages_sendMultiMedia) request;
+        } else if (request instanceof TLMethod_messages_sendMultiMedia) {
+            TLMethod_messages_sendMultiMedia req =
+                    (TLMethod_messages_sendMultiMedia) request;
             shortcut = req.quick_reply_shortcut;
             if (req.multi_media != null) {
-                for (TLRPC.TL_inputSingleMedia single : req.multi_media) {
+                for (TLGen_InputSingleMedia single : req.multi_media) {
                     templates.add(new Object[]{
                             single.message == null ? "" : single.message,
                             single.entities, single.media,
@@ -474,7 +474,7 @@ final class FlashBusiness {
             }
         }
         if (shortcut == null) return false;
-        final TLRPC.InputQuickReplyShortcut sc = shortcut;
+        final TLGen_InputQuickReplyShortcut sc = shortcut;
         // Upload template media first (same pipeline as a real send),
         // so a photo/video/file quick reply keeps its media instead
         // of degrading to an empty text template.
@@ -484,8 +484,8 @@ final class FlashBusiness {
                 try {
                     JSONArray replies = quickReplies(biz);
                     JSONObject reply = null;
-                    if (sc instanceof TLRPC.TL_inputQuickReplyShortcutId) {
-                        int wantedId = ((TLRPC.TL_inputQuickReplyShortcutId) sc)
+                    if (sc instanceof TLGen_InputQuickReplyShortcut_inputQuickReplyShortcutId) {
+                        int wantedId = ((TLGen_InputQuickReplyShortcut_inputQuickReplyShortcutId) sc)
                                 .shortcut_id;
                         reply = findReply(replies, wantedId);
                         if (reply == null) {
@@ -502,8 +502,8 @@ final class FlashBusiness {
                                     .put("messages", new JSONArray());
                             replies.put(reply);
                         }
-                    } else if (sc instanceof TLRPC.TL_inputQuickReplyShortcut) {
-                        String name = ((TLRPC.TL_inputQuickReplyShortcut) sc)
+                    } else if (sc instanceof TLGen_InputQuickReplyShortcut_inputQuickReplyShortcut) {
+                        String name = ((TLGen_InputQuickReplyShortcut_inputQuickReplyShortcut) sc)
                                 .shortcut;
                         for (int i = 0; i < replies.length(); i++) {
                             JSONObject candidate = replies.optJSONObject(i);
@@ -549,7 +549,7 @@ final class FlashBusiness {
                             new ArrayList<>(storedTemplates);
                     biz.put("quick_replies", replies);
                     saveBiz(biz, () -> {
-                        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                        TLGen_Updates_updates updates = new TLGen_Updates_updates();
                         // Original send ack: map each pending local
                         // bubble (random_id -> template message id)
                         // and deliver the stored message. Without
@@ -582,7 +582,7 @@ final class FlashBusiness {
                                 .TL_updateNewQuickReply update =
                                 new org.telegram.tgnet.tl.TL_update
                                         .TL_updateNewQuickReply();
-                        TLRPC.TL_quickReply tlReply = new TLRPC.TL_quickReply();
+                        TLGen_QuickReply tlReply = new TLGen_QuickReply();
                         tlReply.shortcut_id = replyId;
                         tlReply.shortcut = replyName;
                         tlReply.top_message = topMsgId;
@@ -662,10 +662,10 @@ final class FlashBusiness {
      *  retry duplicated the template), no updateMessageID mapping
      *  (pending bubbles stayed clock/red although rows existed),
      *  no send guards/ack semantics, and an empty-updates ack. */
-    private static void sendTemplates(String chatUuid, TLRPC.Peer peer,
+    private static void sendTemplates(String chatUuid, TLGen_Peer peer,
             ArrayList<JSONObject> templates,
             ArrayList<Long> randomIds, int index,
-            TLRPC.TL_updates combined, RequestDelegate cb) {
+            TLGen_Updates_updates combined, RequestDelegate cb) {
         if (index >= templates.size()) {
             FlashBridge.ok(cb, combined);
             return;
@@ -700,9 +700,9 @@ final class FlashBusiness {
                             FlashBridge.err(cb, error.code, error.text);
                             return;
                         }
-                        if (response instanceof TLRPC.TL_updates) {
-                            TLRPC.TL_updates part =
-                                    (TLRPC.TL_updates) response;
+                        if (response instanceof TLGen_Updates_updates) {
+                            TLGen_Updates_updates part =
+                                    (TLGen_Updates_updates) response;
                             combined.updates.addAll(part.updates);
                             combined.users.addAll(part.users);
                             combined.chats.addAll(part.chats);
@@ -768,18 +768,18 @@ final class FlashBusiness {
                     .put("weekly_open", open), cb);
             return true;
         }
-        if (request instanceof TLRPC.TL_help_getTimezonesList) {
+        if (request instanceof TLMethod_help_getTimezonesList) {
             // Real zone list with CURRENT offsets (Africa/Cairo
             // follows Egypt DST rules via java.time), so the
             // original timezone selector shows/saves correctly.
-            TLRPC.TL_help_timezonesList res =
-                    new TLRPC.TL_help_timezonesList();
+            TLGen_help_TimezonesList res =
+                    new TLGen_help_TimezonesList();
             ArrayList<String> ids =
                     new ArrayList<>(ZoneId.getAvailableZoneIds());
             Collections.sort(ids);
             Instant now = Instant.now();
             for (String id : ids) {
-                TLRPC.TL_timezone tz = new TLRPC.TL_timezone();
+                TLGen_Timezone tz = new TLGen_Timezone();
                 tz.id = id;
                 tz.name = id.replace('_', ' ');
                 tz.utc_offset = ZoneId.of(id).getRules()
@@ -800,9 +800,9 @@ final class FlashBusiness {
             }
             JSONObject loc = new JSONObject()
                     .put("address", req.address == null ? "" : req.address);
-            if (req.geo_point instanceof TLRPC.TL_inputGeoPoint) {
-                TLRPC.TL_inputGeoPoint point =
-                        (TLRPC.TL_inputGeoPoint) req.geo_point;
+            if (req.geo_point instanceof TLGen_InputGeoPoint_inputGeoPoint) {
+                TLGen_InputGeoPoint_inputGeoPoint point =
+                        (TLGen_InputGeoPoint_inputGeoPoint) req.geo_point;
                 loc.put("lat", point.lat).put("long", point._long);
             }
             savePublic("location", loc, cb);
@@ -822,9 +822,9 @@ final class FlashBusiness {
                             ? "" : req.intro.description);
             // Persist the intro sticker too (was silently dropped).
             try {
-                if (req.intro.sticker instanceof TLRPC.TL_inputDocument) {
-                    TLRPC.TL_inputDocument doc =
-                            (TLRPC.TL_inputDocument) req.intro.sticker;
+                if (req.intro.sticker instanceof TLGen_InputDocument_inputDocument) {
+                    TLGen_InputDocument_inputDocument doc =
+                            (TLGen_InputDocument_inputDocument) req.intro.sticker;
                     String[] ref = FlashFiles.parseReference(doc.file_reference);
                     if (ref != null) {
                         introJson.put("sticker_media", FlashFiles.mediaJson(
@@ -857,7 +857,7 @@ final class FlashBusiness {
                                         req.message.recipients)));
                     }
                     saveBiz(biz,
-                            () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                            () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                             cb);
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -896,7 +896,7 @@ final class FlashBusiness {
                         biz.put("away", away);
                     }
                     saveBiz(biz,
-                            () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                            () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                             cb);
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -905,17 +905,17 @@ final class FlashBusiness {
             return true;
         }
         // ----- Quick replies -----
-        if (request instanceof TLRPC.TL_messages_getQuickReplies) {
+        if (request instanceof TLMethod_messages_getQuickReplies) {
             getBiz(biz -> {
                 JSONArray replies = quickReplies(biz);
-                TLRPC.TL_messages_quickReplies res =
-                        new TLRPC.TL_messages_quickReplies();
+                TLGen_messages_QuickReplies_quickReplies res =
+                        new TLGen_messages_QuickReplies_quickReplies();
                 String me = FlashBridge.client().getUserId();
                 for (int i = 0; i < replies.length(); i++) {
                     JSONObject reply = replies.optJSONObject(i);
                     if (reply == null) continue;
                     JSONArray messages = reply.optJSONArray("messages");
-                    TLRPC.TL_quickReply tl = new TLRPC.TL_quickReply();
+                    TLGen_QuickReply tl = new TLGen_QuickReply();
                     tl.shortcut_id = reply.optInt("id");
                     tl.shortcut = reply.optString("name", "");
                     tl.count = messages == null ? 0 : messages.length();
@@ -933,14 +933,14 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getQuickReplyMessages) {
-            TLRPC.TL_messages_getQuickReplyMessages req =
-                    (TLRPC.TL_messages_getQuickReplyMessages) request;
+        if (request instanceof TLMethod_messages_getQuickReplyMessages) {
+            TLMethod_messages_getQuickReplyMessages req =
+                    (TLMethod_messages_getQuickReplyMessages) request;
             getBiz(biz -> {
                 JSONObject reply = findReply(quickReplies(biz),
                         req.shortcut_id);
-                TLRPC.TL_messages_messages res =
-                        new TLRPC.TL_messages_messages();
+                TLGen_messages_Messages res =
+                        new TLGen_messages_Messages();
                 if (reply != null) {
                     JSONArray messages = reply.optJSONArray("messages");
                     String me = FlashBridge.client().getUserId();
@@ -957,8 +957,8 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_checkQuickReplyShortcut) {
-            String name = ((TLRPC.TL_messages_checkQuickReplyShortcut)
+        if (request instanceof TLMethod_messages_checkQuickReplyShortcut) {
+            String name = ((TLMethod_messages_checkQuickReplyShortcut)
                     request).shortcut;
             getBiz(biz -> {
                 JSONArray replies = quickReplies(biz);
@@ -971,13 +971,13 @@ final class FlashBusiness {
                     }
                 }
                 FlashBridge.ok(cb, taken
-                        ? new TLRPC.TL_boolFalse() : new TLRPC.TL_boolTrue());
+                        ? new TLEnumObject<>(TLGen_Bool.boolFalse) : new TLEnumObject<>(TLGen_Bool.boolTrue));
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_editQuickReplyShortcut) {
-            TLRPC.TL_messages_editQuickReplyShortcut req =
-                    (TLRPC.TL_messages_editQuickReplyShortcut) request;
+        if (request instanceof TLMethod_messages_editQuickReplyShortcut) {
+            TLMethod_messages_editQuickReplyShortcut req =
+                    (TLMethod_messages_editQuickReplyShortcut) request;
             getBiz(biz -> {
                 try {
                     JSONObject reply = findReply(quickReplies(biz),
@@ -989,7 +989,7 @@ final class FlashBusiness {
                     reply.put("name", req.shortcut == null
                             ? "" : req.shortcut);
                     saveBiz(biz,
-                            () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                            () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                             cb);
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -997,8 +997,8 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_deleteQuickReplyShortcut) {
-            int shortcutId = ((TLRPC.TL_messages_deleteQuickReplyShortcut)
+        if (request instanceof TLMethod_messages_deleteQuickReplyShortcut) {
+            int shortcutId = ((TLMethod_messages_deleteQuickReplyShortcut)
                     request).shortcut_id;
             getBiz(biz -> {
                 try {
@@ -1025,7 +1025,7 @@ final class FlashBusiness {
                         biz.remove("away");
                     }
                     saveBiz(biz,
-                            () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                            () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                             cb);
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -1033,9 +1033,9 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_deleteQuickReplyMessages) {
-            TLRPC.TL_messages_deleteQuickReplyMessages req =
-                    (TLRPC.TL_messages_deleteQuickReplyMessages) request;
+        if (request instanceof TLMethod_messages_deleteQuickReplyMessages) {
+            TLMethod_messages_deleteQuickReplyMessages req =
+                    (TLMethod_messages_deleteQuickReplyMessages) request;
             getBiz(biz -> {
                 try {
                     JSONObject reply = findReply(quickReplies(biz),
@@ -1055,7 +1055,7 @@ final class FlashBusiness {
                         reply.put("messages", kept);
                     }
                     saveBiz(biz,
-                            () -> FlashBridge.ok(cb, new TLRPC.TL_updates()),
+                            () -> FlashBridge.ok(cb, new TLGen_Updates_updates()),
                             cb);
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -1063,9 +1063,9 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_reorderQuickReplies) {
-            TLRPC.TL_messages_reorderQuickReplies req =
-                    (TLRPC.TL_messages_reorderQuickReplies) request;
+        if (request instanceof TLMethod_messages_reorderQuickReplies) {
+            TLMethod_messages_reorderQuickReplies req =
+                    (TLMethod_messages_reorderQuickReplies) request;
             getBiz(biz -> {
                 try {
                     JSONArray replies = quickReplies(biz);
@@ -1085,7 +1085,7 @@ final class FlashBusiness {
                     }
                     biz.put("quick_replies", ordered);
                     saveBiz(biz,
-                            () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                            () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                             cb);
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -1093,9 +1093,9 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_sendQuickReplyMessages) {
-            TLRPC.TL_messages_sendQuickReplyMessages req =
-                    (TLRPC.TL_messages_sendQuickReplyMessages) request;
+        if (request instanceof TLMethod_messages_sendQuickReplyMessages) {
+            TLMethod_messages_sendQuickReplyMessages req =
+                    (TLMethod_messages_sendQuickReplyMessages) request;
             getBiz(biz -> {
                 JSONObject reply = findReply(quickReplies(biz),
                         req.shortcut_id);
@@ -1129,10 +1129,10 @@ final class FlashBusiness {
                 FlashBridge.resolveChat(req.peer,
                         new FlashBridge.ChatResolver() {
                     @Override public void onChat(String chatUuid,
-                            TLRPC.Peer peer) {
+                            TLGen_Peer peer) {
                         sendTemplates(chatUuid, peer, chosen,
                                 req.random_id, 0,
-                                new TLRPC.TL_updates(), cb);
+                                new TLGen_Updates_updates(), cb);
                     }
                     @Override public void onError() {
                         FlashBridge.err(cb, 400, "PEER_ID_INVALID");
@@ -1241,7 +1241,7 @@ final class FlashBusiness {
                     }
                     biz.put("chat_links", kept);
                     saveBiz(biz,
-                            () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                            () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                             cb);
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -1267,8 +1267,8 @@ final class FlashBusiness {
                                 TL_account.resolvedBusinessChatLinks res =
                                         new TL_account
                                                 .resolvedBusinessChatLinks();
-                                TLRPC.TL_peerUser peer =
-                                        new TLRPC.TL_peerUser();
+                                TLGen_Peer_peerUser peer =
+                                        new TLGen_Peer_peerUser();
                                 peer.user_id = FlashBridge.longId(
                                         row.optString("owner_id"));
                                 res.peer = peer;
@@ -1375,7 +1375,7 @@ final class FlashBusiness {
                                     }
                                     biz.put("connected_bots", kept);
                                     saveBiz(biz, () -> FlashBridge.ok(cb,
-                                            new TLRPC.TL_updates()), cb);
+                                            new TLGen_Updates_updates()), cb);
                                 } catch (Exception e) {
                                     FlashBridge.err(cb, 500, "FLASH_ERROR");
                                 }
@@ -1389,7 +1389,7 @@ final class FlashBusiness {
         }
         if (request instanceof TL_account.toggleConnectedBotPaused
                 || request instanceof TL_account.disablePeerConnectedBot) {
-            TLRPC.InputPeer peer = request instanceof TL_account
+            TLGen_InputPeer peer = request instanceof TL_account
                     .toggleConnectedBotPaused
                     ? ((TL_account.toggleConnectedBotPaused) request).peer
                     : ((TL_account.disablePeerConnectedBot) request).peer;
@@ -1411,7 +1411,7 @@ final class FlashBusiness {
                     if (paused && peerUuid != null) kept.put(peerUuid);
                     biz.put("paused_peers", kept);
                     saveBiz(biz,
-                            () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                            () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                             cb);
                 } catch (Exception e) {
                     FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -1420,7 +1420,7 @@ final class FlashBusiness {
             return true;
         }
         if (request instanceof TL_account.confirmBotConnection) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
         return handleSettings(request, cb);
@@ -1475,7 +1475,7 @@ final class FlashBusiness {
             try {
                 json.put(key, value);
                 FlashExtra.saveSettings(section, json,
-                        () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()),
+                        () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)),
                         cb);
             } catch (Exception e) {
                 FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -1519,14 +1519,14 @@ final class FlashBusiness {
         // lang_strings), original LocaleController cache/fallback:
         // on any server failure answer the built-in en/ar metadata
         // and an empty difference so internal strings stay in use.
-        if (request instanceof TLRPC.TL_langpack_getLanguages) {
+        if (request instanceof TLMethod_langpack_getLanguages) {
             FlashBridge.client().select("lang_packs",
                     "is_enabled=eq.true&select=*&order=sort_order.asc",
                     new FlashSupabaseClient.Callback<JSONArray>() {
                 @Override public void onSuccess(JSONArray rows) {
-                    org.telegram.tgnet.Vector<TLRPC.TL_langPackLanguage> res =
+                    org.telegram.tgnet.Vector<TLGen_LangPackLanguage> res =
                             new org.telegram.tgnet.Vector<>(
-                                    TLRPC.TL_langPackLanguage::TLdeserialize);
+                                    TLGen_LangPackLanguage::TLdeserialize);
                     for (int i = 0; i < rows.length(); i++) {
                         JSONObject row = rows.optJSONObject(i);
                         if (row != null) res.objects.add(languageFromRow(row));
@@ -1540,9 +1540,9 @@ final class FlashBusiness {
                     FlashBridge.ok(cb, res);
                 }
                 @Override public void onError(int c, String m) {
-                    org.telegram.tgnet.Vector<TLRPC.TL_langPackLanguage> res =
+                    org.telegram.tgnet.Vector<TLGen_LangPackLanguage> res =
                             new org.telegram.tgnet.Vector<>(
-                                    TLRPC.TL_langPackLanguage::TLdeserialize);
+                                    TLGen_LangPackLanguage::TLdeserialize);
                     res.objects.add(language("en", "English",
                             "English", false));
                     res.objects.add(language("ar", "Arabic",
@@ -1552,8 +1552,8 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_langpack_getLanguage) {
-            String code = ((TLRPC.TL_langpack_getLanguage) request).lang_code;
+        if (request instanceof TLMethod_langpack_getLanguage) {
+            String code = ((TLMethod_langpack_getLanguage) request).lang_code;
             String safe = code == null ? "en"
                     : code.replaceAll("[^A-Za-z0-9_-]", "");
             FlashBridge.client().select("lang_packs",
@@ -1578,38 +1578,38 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_langpack_getLangPack
-                || request instanceof TLRPC.TL_langpack_getStrings
-                || request instanceof TLRPC.TL_langpack_getDifference) {
-            String code = request instanceof TLRPC.TL_langpack_getLangPack
-                    ? ((TLRPC.TL_langpack_getLangPack) request).lang_code
-                    : request instanceof TLRPC.TL_langpack_getStrings
-                    ? ((TLRPC.TL_langpack_getStrings) request).lang_code
-                    : ((TLRPC.TL_langpack_getDifference) request).lang_code;
+        if (request instanceof TLMethod_langpack_getLangPack
+                || request instanceof TLMethod_langpack_getStrings
+                || request instanceof TLMethod_langpack_getDifference) {
+            String code = request instanceof TLMethod_langpack_getLangPack
+                    ? ((TLMethod_langpack_getLangPack) request).lang_code
+                    : request instanceof TLMethod_langpack_getStrings
+                    ? ((TLMethod_langpack_getStrings) request).lang_code
+                    : ((TLMethod_langpack_getDifference) request).lang_code;
             int fromVersion = request instanceof
-                    TLRPC.TL_langpack_getDifference
-                    ? ((TLRPC.TL_langpack_getDifference) request).from_version
+                    TLMethod_langpack_getDifference
+                    ? ((TLMethod_langpack_getDifference) request).from_version
                     : 0;
             java.util.List<String> keys = null;
-            if (request instanceof TLRPC.TL_langpack_getStrings) {
-                keys = ((TLRPC.TL_langpack_getStrings) request).keys;
+            if (request instanceof TLMethod_langpack_getStrings) {
+                keys = ((TLMethod_langpack_getStrings) request).keys;
             }
             langPackDifference(code, fromVersion, keys, cb);
             return true;
         }
         // Folders / chat settings
-        if (request instanceof TLRPC.TL_messages_toggleDialogFilterTags) {
+        if (request instanceof TLMethod_messages_toggleDialogFilterTags) {
             boolean enabled =
-                    ((TLRPC.TL_messages_toggleDialogFilterTags) request)
+                    ((TLMethod_messages_toggleDialogFilterTags) request)
                             .enabled;
             return jsonSetting("settings",
                     json -> json.put("folder_tags", enabled),
                     () -> {
-                        FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         FlashBridge.pushDialogFiltersUpdate();
                     }, cb);
         }
-        if (request instanceof TLRPC.TL_messages_updateDialogFiltersOrder) {
+        if (request instanceof TLMethod_messages_updateDialogFiltersOrder) {
             Object order = field(request, "order");
             JSONArray ids = new JSONArray();
             if (order instanceof java.util.List) {
@@ -1668,28 +1668,28 @@ final class FlashBusiness {
                                 FlashBridge.pushDialogFiltersUpdate();
                             }
                         });
-                        FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                     }, cb);
         }
-        if (request instanceof TLRPC.TL_messages_getSuggestedDialogFilters) {
+        if (request instanceof TLMethod_messages_getSuggestedDialogFilters) {
             FlashBridge.ok(cb, new org.telegram.tgnet.Vector<>(
-                    TLRPC.TL_dialogFilterSuggested::TLdeserialize));
+                    TLGen_DialogFilterSuggested::TLdeserialize));
             return true;
         }
-        if (request instanceof TLRPC.TL_folders_editPeerFolders) {
+        if (request instanceof TLMethod_folders_editPeerFolders) {
             // Archive/unarchive peers: persist chat_members.is_archived
             // (was fake success; archived chats came back on reload).
             Object peers = field(request, "folder_peers");
             if (!(peers instanceof java.util.List)
                     || ((java.util.List<?>) peers).isEmpty()) {
-                FlashBridge.ok(cb, new TLRPC.TL_updates());
+                FlashBridge.ok(cb, new TLGen_Updates_updates());
                 return true;
             }
             java.util.List<?> list = (java.util.List<?>) peers;
             final int[] remaining = {list.size()};
             Runnable step = () -> {
                 if (--remaining[0] <= 0) {
-                    FlashBridge.ok(cb, new TLRPC.TL_updates());
+                    FlashBridge.ok(cb, new TLGen_Updates_updates());
                 }
             };
             for (Object folderPeer : list) {
@@ -1697,11 +1697,11 @@ final class FlashBusiness {
                 Object folderId = field(folderPeer, "folder_id");
                 boolean archive = folderId instanceof Number
                         && ((Number) folderId).intValue() == 1;
-                if (!(peer instanceof TLRPC.InputPeer)) { step.run(); continue; }
-                FlashBridge.resolveChat((TLRPC.InputPeer) peer,
+                if (!(peer instanceof TLGen_InputPeer)) { step.run(); continue; }
+                FlashBridge.resolveChat((TLGen_InputPeer) peer,
                         new FlashBridge.ChatResolver() {
                     @Override public void onChat(String chatUuid,
-                                                 TLRPC.Peer resolved) {
+                                                 TLGen_Peer resolved) {
                         try {
                             FlashBridge.client().update("chat_members",
                                     "chat_id=eq." + chatUuid + "&user_id=eq."
@@ -1721,7 +1721,7 @@ final class FlashBusiness {
             }
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_setHistoryTTL) {
+        if (request instanceof TLMethod_messages_setHistoryTTL) {
             // Per-chat Auto-Delete override from the original
             // surface. The server RPC owns permission (either party
             // in a direct chat, change_info admins in groups),
@@ -1730,11 +1730,11 @@ final class FlashBusiness {
             // purged server-side from send time. A direct table
             // update (the old path) let only the chat owner change
             // it and produced no service message.
-            TLRPC.TL_messages_setHistoryTTL req =
-                    (TLRPC.TL_messages_setHistoryTTL) request;
+            TLMethod_messages_setHistoryTTL req =
+                    (TLMethod_messages_setHistoryTTL) request;
             FlashBridge.resolveChat(req.peer, new FlashBridge.ChatResolver() {
                 @Override public void onChat(String chatUuid,
-                                             TLRPC.Peer peer) {
+                                             TLGen_Peer peer) {
                     try {
                         FlashBridge.client().rpc("flash_set_chat_ttl",
                                 new JSONObject()
@@ -1753,8 +1753,8 @@ final class FlashBusiness {
                                                 ? Math.max(0, req.period)
                                                 : result.optInt(
                                                         "ttl_period", 0);
-                                        TLRPC.TL_updates updates =
-                                                new TLRPC.TL_updates();
+                                        TLGen_Updates_updates updates =
+                                                new TLGen_Updates_updates();
                                         org.telegram.tgnet.tl.TL_update
                                                 .TL_updatePeerHistoryTTL update =
                                                 new org.telegram.tgnet.tl.TL_update
@@ -1834,7 +1834,7 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getPaidReactionPrivacy) {
+        if (request instanceof TLMethod_messages_getPaidReactionPrivacy) {
             // Persisted paid-reaction privacy (was empty updates /
             // always Default; also shadows FlashThemes' copy).
             FlashExtra.getSettings("privacy", json -> {
@@ -1849,8 +1849,8 @@ final class FlashBusiness {
                             .paidReactionPrivacyPeer peerRes =
                             new org.telegram.tgnet.tl.TL_stars
                                     .paidReactionPrivacyPeer();
-                    TLRPC.TL_inputPeerUser input =
-                            new TLRPC.TL_inputPeerUser();
+                    TLGen_InputPeer_inputPeerUser input =
+                            new TLGen_InputPeer_inputPeerUser();
                     input.user_id = FlashBridge.longId(
                             mode.substring("peer:".length()));
                     peerRes.peer = input;
@@ -1863,7 +1863,7 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_togglePaidReactionPrivacy) {
+        if (request instanceof TLMethod_messages_togglePaidReactionPrivacy) {
             Object privacy = field(request, "privacy");
             String mode = "default";
             if (privacy != null && privacy.getClass().getSimpleName()
@@ -1871,29 +1871,29 @@ final class FlashBusiness {
                 mode = "anonymous";
             } else if (privacy != null) {
                 Object peer = field(privacy, "peer");
-                if (peer instanceof TLRPC.InputPeer) {
+                if (peer instanceof TLGen_InputPeer) {
                     String uuid = FlashBridge.uuidForLong(
-                            ((TLRPC.InputPeer) peer).user_id);
+                            ((TLGen_InputPeer) peer).user_id);
                     if (uuid != null) mode = "peer:" + uuid;
                 }
             }
             final String finalMode = mode;
             return jsonSetting("privacy",
                     json -> json.put("paid_reaction_privacy", finalMode),
-                    () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+                    () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
-        if (request instanceof TLRPC.TL_contacts_toggleTopPeers) {
+        if (request instanceof TLMethod_contacts_toggleTopPeers) {
             return boolSetting("privacy", "top_peers",
-                    ((TLRPC.TL_contacts_toggleTopPeers) request).enabled,
+                    ((TLMethod_contacts_toggleTopPeers) request).enabled,
                     cb);
         }
-        if (request instanceof TLRPC.TL_editCloseFriends) {
+        if (request instanceof TLMethod_contacts_editCloseFriends) {
             // Persist contacts.is_close_friend (was fake success;
             // close-friends story/privacy lists never changed).
             Object ids = field(request, "id");
             String me = FlashBridge.client().getUserId();
             if (!(ids instanceof java.util.List) || me == null) {
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 return true;
             }
             java.util.List<?> list = (java.util.List<?>) ids;
@@ -1905,7 +1905,7 @@ final class FlashBusiness {
                     final int[] remaining = {Math.max(1, list.size())};
                     Runnable step = () -> {
                         if (--remaining[0] <= 0) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                     };
                     if (list.isEmpty()) { step.run(); return; }
@@ -1937,14 +1937,14 @@ final class FlashBusiness {
             return true;
         }
         // Security / sessions / devices
-        if (request instanceof TLRPC.TL_auth_resetAuthorizations) {
+        if (request instanceof TLMethod_auth_resetAuthorizations) {
             // Original "Terminate all other sessions": every other
             // device is signed out server-side; this device stays.
             FlashBridge.client().rpc("revoke_other_sessions",
                     new JSONObject(),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int c, String m) {
                             FlashBridge.err(cb, 500, "FLASH_ERROR");
@@ -1957,7 +1957,7 @@ final class FlashBusiness {
                     .authorization_ttl_days;
             return jsonSetting("settings",
                     json -> json.put("auth_ttl_days", days),
-                    () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+                    () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
         if (request instanceof TL_account.changeAuthorizationSettings) {
             TL_account.changeAuthorizationSettings req =
@@ -1968,7 +1968,7 @@ final class FlashBusiness {
                             req.encrypted_requests_disabled)
                     .put("call_requests_disabled",
                             req.call_requests_disabled),
-                    () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+                    () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
         if (request instanceof TL_account.registerDevice) {
             // Real device_tokens row (push routing), was fake success.
@@ -1976,7 +1976,7 @@ final class FlashBusiness {
                     (TL_account.registerDevice) request;
             String me = FlashBridge.client().getUserId();
             if (me == null || req.token == null || req.token.isEmpty()) {
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 return true;
             }
             try {
@@ -1987,16 +1987,16 @@ final class FlashBusiness {
                         .put("package_name", "org.flash.messenger");
                 FlashBridge.client().insert("device_tokens", row, new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                     }
                     @Override public void onError(int c, String m) {
                         // Unique shape may differ pre-v48; still answer
                         // the original bool, push registration retries.
-                        FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                        FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                     }
                 });
             } catch (Exception e) {
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             }
             return true;
         }
@@ -2005,7 +2005,7 @@ final class FlashBusiness {
                     (TL_account.unregisterDevice) request;
             String me = FlashBridge.client().getUserId();
             if (me == null || req.token == null) {
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 return true;
             }
             FlashBridge.client().delete("device_tokens",
@@ -2013,10 +2013,10 @@ final class FlashBusiness {
                             + java.net.URLEncoder.encode(req.token, "UTF-8"),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                 @Override public void onSuccess(JSONArray rows) {
-                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 }
                 @Override public void onError(int c, String m) {
-                    FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 }
             });
             return true;
@@ -2026,7 +2026,7 @@ final class FlashBusiness {
             return true;
         }
         if (request instanceof TL_account.deletePasskey) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
         // account.getPasswordSettings / updatePasswordSettings are
@@ -2035,9 +2035,9 @@ final class FlashBusiness {
         // stub here answered raw PASSWORD_NOT_SET and shadowed it,
         // so no 2SV password could ever be saved (2026-12-27).
         // Do not re-add password branches here.
-        if (request instanceof TLRPC.TL_auth_resendCode
-                || request instanceof TLRPC.TL_auth_cancelCode
-                || request instanceof TLRPC.TL_auth_acceptLoginToken) {
+        if (request instanceof TLMethod_auth_resendCode
+                || request instanceof TLMethod_auth_cancelCode
+                || request instanceof TLMethod_auth_acceptLoginToken) {
             FlashBridge.err(cb, 400, "PHONE_CODE_INVALID");
             return true;
         }
@@ -2046,7 +2046,7 @@ final class FlashBusiness {
             // Real exceptions from saved notify json (was always
             // empty, so muted peers looked unmuted in Settings).
             FlashExtra.getSettings("notify", json -> {
-                TLRPC.TL_updates res = new TLRPC.TL_updates();
+                TLGen_Updates_updates res = new TLGen_Updates_updates();
                 java.util.Iterator<String> keys = json.keys();
                 while (keys.hasNext()) {
                     String key = keys.next();
@@ -2063,7 +2063,7 @@ final class FlashBusiness {
                     update.peer = notifyPeerForKey(key);
                     if (update.peer == null) continue;
                     update.notify_settings =
-                            new TLRPC.TL_peerNotifySettings();
+                            new TLGen_PeerNotifySettings_peerNotifySettings();
                     update.notify_settings.show_previews =
                             value.optBoolean("show_previews", true);
                     update.notify_settings.silent =
@@ -2125,7 +2125,7 @@ final class FlashBusiness {
                 if (!req.delete && req.url != null) next.put(req.url);
                 web.put(listKey, next);
                 json.put("web_browser", web);
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_updates()), cb);
+            }, () -> FlashBridge.ok(cb, new TLGen_Updates_updates()), cb);
         }
         if (request instanceof TL_account
                 .deleteWebBrowserSettingsExceptions) {
@@ -2161,16 +2161,16 @@ final class FlashBusiness {
                 if (active instanceof Boolean) {
                     json.put("username_active", active);
                 }
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
-        if (request instanceof TLRPC.TL_account_setMainProfileTab
-                || request instanceof TLRPC.TL_channels_setMainProfileTab) {
+        if (request instanceof TLMethod_account_setMainProfileTab
+                || request instanceof TLMethod_channels_setMainProfileTab) {
             Object tab = field(request, "tab");
             String tabName = tab == null ? ""
                     : tab.getClass().getSimpleName();
             return jsonSetting("settings",
                     json -> json.put("main_profile_tab", tabName),
-                    () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+                    () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
         if (request instanceof TL_account.getBirthdays) {
             // Real contact birthdays, privacy-scrubbed (v48 RPC);
@@ -2217,12 +2217,12 @@ final class FlashBusiness {
             }
             return true;
         }
-        if (request instanceof TLRPC.TL_users_suggestBirthday) {
+        if (request instanceof TLMethod_users_suggestBirthday) {
             Object user = field(request, "id");
             Object birthday = field(request, "birthday");
-            String uuid = user instanceof TLRPC.InputUser
+            String uuid = user instanceof TLGen_InputUser
                     ? FlashBridge.uuidForLong(
-                            ((TLRPC.InputUser) user).user_id) : null;
+                            ((TLGen_InputUser) user).user_id) : null;
             return jsonSetting("settings", json -> {
                 JSONObject suggestions =
                         json.optJSONObject("birthday_suggestions");
@@ -2234,7 +2234,7 @@ final class FlashBusiness {
                             .put("year", field(birthday, "year")));
                 }
                 json.put("birthday_suggestions", suggestions);
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_updates()), cb);
+            }, () -> FlashBridge.ok(cb, new TLGen_Updates_updates()), cb);
         }
         // TL_account_saveMusic is handled by FlashChats against the
         // saved_music table (profile music). An ids-only JSON branch
@@ -2282,56 +2282,56 @@ final class FlashBusiness {
             });
             return true;
         }
-        if (request instanceof TLRPC.TL_photos_uploadContactProfilePhoto) {
-            FlashBridge.ok(cb, new TLRPC.TL_photos_photo());
+        if (request instanceof TLMethod_photos_uploadContactProfilePhoto) {
+            FlashBridge.ok(cb, new TLGen_photos_Photo());
             return true;
         }
         // Channels location/usernames/discussion (Settings): real
         // handlers in FlashChats (v38). This branch used to answer a
         // bare success/empty list, so the setting silently reverted.
-        if (request instanceof TLRPC.TL_channels_editLocation
-                || request instanceof TLRPC.TL_channels_toggleUsername
-                || request instanceof TLRPC.TL_channels_reorderUsernames
+        if (request instanceof TLMethod_channels_editLocation
+                || request instanceof TLMethod_channels_toggleUsername
+                || request instanceof TLMethod_channels_reorderUsernames
                 || request instanceof TLRPC
                         .TL_channels_deactivateAllUsernames
-                || request instanceof TLRPC.TL_channels_getAdminedPublicChannels
+                || request instanceof TLMethod_channels_getAdminedPublicChannels
                 || request instanceof TLRPC
                         .TL_channels_getGroupsForDiscussion) {
             return FlashChats.handle(0, request, cb);
         }
         // Help / promo / attach menu
-        if (request instanceof TLRPC.TL_help_acceptTermsOfService
-                || request instanceof TLRPC.TL_help_dismissSuggestion
-                || request instanceof TLRPC.TL_help_hidePromoData) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+        if (request instanceof TLMethod_help_acceptTermsOfService
+                || request instanceof TLMethod_help_dismissSuggestion
+                || request instanceof TLMethod_help_hidePromoData) {
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
-        if (request instanceof TLRPC.TL_help_getPromoData) {
-            TLRPC.TL_help_promoDataEmpty res =
-                    new TLRPC.TL_help_promoDataEmpty();
+        if (request instanceof TLMethod_help_getPromoData) {
+            TLGen_help_PromoData_promoDataEmpty res =
+                    new TLGen_help_PromoData_promoDataEmpty();
             res.expires = (int) (System.currentTimeMillis() / 1000)
                     + 86400;
             FlashBridge.ok(cb, res);
             return true;
         }
-        if (request instanceof TLRPC.TL_help_getRecentMeUrls) {
-            FlashBridge.ok(cb, new TLRPC.TL_help_recentMeUrls());
+        if (request instanceof TLMethod_help_getRecentMeUrls) {
+            FlashBridge.ok(cb, new TLGen_help_RecentMeUrls());
             return true;
         }
-        if (request instanceof TLRPC.TL_help_getPassportConfig) {
-            FlashBridge.ok(cb, new TLRPC.TL_help_passportConfigNotModified());
+        if (request instanceof TLMethod_help_getPassportConfig) {
+            FlashBridge.ok(cb, new TLGen_help_PassportConfig_passportConfigNotModified());
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getAttachMenuBots) {
-            FlashBridge.ok(cb, new TLRPC.TL_attachMenuBots());
+        if (request instanceof TLMethod_messages_getAttachMenuBots) {
+            FlashBridge.ok(cb, new TLGen_AttachMenuBots_attachMenuBots());
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_toggleBotInAttachMenu) {
+        if (request instanceof TLMethod_messages_toggleBotInAttachMenu) {
             Object bot = field(request, "bot");
             Object enabled = field(request, "enabled");
-            String uuid = bot instanceof TLRPC.InputUser
+            String uuid = bot instanceof TLGen_InputUser
                     ? FlashBridge.uuidForLong(
-                            ((TLRPC.InputUser) bot).user_id) : null;
+                            ((TLGen_InputUser) bot).user_id) : null;
             return jsonSetting("settings", json -> {
                 JSONObject attach = json.optJSONObject("attach_menu_bots");
                 if (attach == null) attach = new JSONObject();
@@ -2339,34 +2339,34 @@ final class FlashBusiness {
                     attach.put(uuid, Boolean.TRUE.equals(enabled));
                 }
                 json.put("attach_menu_bots", attach);
-            }, () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()), cb);
+            }, () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)), cb);
         }
         // TL_messages_getStickers is owned by FlashThemes
         // (stickersByEmoticon, real packs). An empty branch here
         // shadowed it (FlashBusiness runs before FlashThemes in
         // FlashExtra), so emoticon sticker lookup always came back
         // empty. Do not re-add a getStickers branch here.
-        if (request instanceof TLRPC.TL_messages_getWebPage) {
-            FlashBridge.ok(cb, new TLRPC.TL_messages_webPage());
+        if (request instanceof TLMethod_messages_getWebPage) {
+            FlashBridge.ok(cb, new TLGen_messages_WebPage());
             return true;
         }
-        if (request instanceof TLRPC.TL_messages_getRecentLocations) {
-            FlashBridge.ok(cb, new TLRPC.TL_messages_messages());
+        if (request instanceof TLMethod_messages_getRecentLocations) {
+            FlashBridge.ok(cb, new TLGen_messages_Messages());
             return true;
         }
         // Catalog / orders: Telegram has no Business catalog screen;
         // bot catalog = invoice messages, orders = payment receipts.
         // No merchant configured yet (Kashier pending), so receipts
         // honestly report not-found instead of Unknown.
-        if (request instanceof TLRPC.TL_payments_clearSavedInfo) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+        if (request instanceof TLMethod_payments_clearSavedInfo) {
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_getPaymentReceipt) {
+        if (request instanceof TLMethod_payments_getPaymentReceipt) {
             FlashBridge.err(cb, 400, "PAYMENT_NOT_FOUND");
             return true;
         }
-        if (request instanceof TLRPC.TL_payments_validateRequestedInfo) {
+        if (request instanceof TLMethod_payments_validateRequestedInfo) {
             FlashBridge.err(cb, 400, "PAYMENT_NOT_CONFIGURED");
             return true;
         }
@@ -2411,27 +2411,27 @@ final class FlashBusiness {
     }
 
     private static TLRPC.NotifyPeer notifyPeerForKey(String key) {
-        if ("users".equals(key)) return new TLRPC.TL_notifyUsers();
-        if ("chats".equals(key)) return new TLRPC.TL_notifyChats();
-        if ("channels".equals(key)) return new TLRPC.TL_notifyBroadcasts();
+        if ("users".equals(key)) return new TLGen_NotifyPeer_notifyUsers();
+        if ("chats".equals(key)) return new TLGen_NotifyPeer_notifyChats();
+        if ("channels".equals(key)) return new TLGen_NotifyPeer_notifyBroadcasts();
         try {
             if (key.startsWith("user_")) {
-                TLRPC.TL_notifyPeer peer = new TLRPC.TL_notifyPeer();
-                TLRPC.TL_peerUser user = new TLRPC.TL_peerUser();
+                TLGen_NotifyPeer_notifyPeer peer = new TLGen_NotifyPeer_notifyPeer();
+                TLGen_Peer_peerUser user = new TLGen_Peer_peerUser();
                 user.user_id = Long.parseLong(key.substring(5));
                 peer.peer = user;
                 return peer;
             }
             if (key.startsWith("channel_")) {
-                TLRPC.TL_notifyPeer peer = new TLRPC.TL_notifyPeer();
-                TLRPC.TL_peerChannel channel = new TLRPC.TL_peerChannel();
+                TLGen_NotifyPeer_notifyPeer peer = new TLGen_NotifyPeer_notifyPeer();
+                TLGen_Peer_peerChannel channel = new TLGen_Peer_peerChannel();
                 channel.channel_id = Long.parseLong(key.substring(8));
                 peer.peer = channel;
                 return peer;
             }
             if (key.startsWith("chat_")) {
-                TLRPC.TL_notifyPeer peer = new TLRPC.TL_notifyPeer();
-                TLRPC.TL_peerChat chat = new TLRPC.TL_peerChat();
+                TLGen_NotifyPeer_notifyPeer peer = new TLGen_NotifyPeer_notifyPeer();
+                TLGen_Peer_peerChat chat = new TLGen_Peer_peerChat();
                 chat.chat_id = Long.parseLong(key.substring(5));
                 peer.peer = chat;
                 return peer;
@@ -2440,9 +2440,9 @@ final class FlashBusiness {
         return null;
     }
 
-    private static TLRPC.TL_langPackLanguage languageFromRow(
+    private static TLGen_LangPackLanguage languageFromRow(
             JSONObject row) {
-        TLRPC.TL_langPackLanguage lang = new TLRPC.TL_langPackLanguage();
+        TLGen_LangPackLanguage lang = new TLGen_LangPackLanguage();
         lang.lang_code = row.optString("lang_code", "en");
         lang.name = row.optString("name", lang.lang_code);
         lang.native_name = row.optString("native_name", lang.name);
@@ -2462,8 +2462,8 @@ final class FlashBusiness {
             java.util.List<String> keys, RequestDelegate cb) {
         String safe = code == null || code.isEmpty() ? "en"
                 : code.replaceAll("[^A-Za-z0-9_-]", "");
-        TLRPC.TL_langPackDifference empty =
-                new TLRPC.TL_langPackDifference();
+        TLGen_LangPackDifference empty =
+                new TLGen_LangPackDifference();
         empty.lang_code = safe;
         empty.from_version = fromVersion;
         empty.version = Math.max(1, fromVersion);
@@ -2503,8 +2503,8 @@ final class FlashBusiness {
                 FlashBridge.client().select("lang_strings", query,
                         new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        TLRPC.TL_langPackDifference res =
-                                new TLRPC.TL_langPackDifference();
+                        TLGen_LangPackDifference res =
+                                new TLGen_LangPackDifference();
                         res.lang_code = safe;
                         res.from_version = fromVersion;
                         res.version = version;
@@ -2514,8 +2514,8 @@ final class FlashBusiness {
                             String key = row.optString("key", "");
                             if (key.isEmpty()) continue;
                             if (row.optBoolean("is_deleted", false)) {
-                                TLRPC.TL_langPackStringDeleted deleted =
-                                        new TLRPC.TL_langPackStringDeleted();
+                                TLGen_LangPackString_langPackStringDeleted deleted =
+                                        new TLGen_LangPackString_langPackStringDeleted();
                                 deleted.key = key;
                                 res.strings.add(deleted);
                                 continue;
@@ -2523,8 +2523,8 @@ final class FlashBusiness {
                             JSONObject plural =
                                     row.optJSONObject("plural");
                             if (plural != null) {
-                                TLRPC.TL_langPackStringPluralized item =
-                                        new TLRPC.TL_langPackStringPluralized();
+                                TLGen_LangPackString_langPackStringPluralized item =
+                                        new TLGen_LangPackString_langPackStringPluralized();
                                 item.key = key;
                                 item.zero_value =
                                         plural.optString("zero", null);
@@ -2545,8 +2545,8 @@ final class FlashBusiness {
                                 if (item.many_value != null) item.flags |= 16;
                                 res.strings.add(item);
                             } else {
-                                TLRPC.TL_langPackString item =
-                                        new TLRPC.TL_langPackString();
+                                TLGen_LangPackString_langPackString item =
+                                        new TLGen_LangPackString_langPackString();
                                 item.key = key;
                                 item.value = row.optString("value", "");
                                 res.strings.add(item);
@@ -2566,9 +2566,9 @@ final class FlashBusiness {
         });
     }
 
-    private static TLRPC.TL_langPackLanguage language(String code,
+    private static TLGen_LangPackLanguage language(String code,
             String name, String nativeName, boolean rtl) {
-        TLRPC.TL_langPackLanguage lang = new TLRPC.TL_langPackLanguage();
+        TLGen_LangPackLanguage lang = new TLGen_LangPackLanguage();
         lang.lang_code = code;
         lang.name = name;
         lang.native_name = nativeName;

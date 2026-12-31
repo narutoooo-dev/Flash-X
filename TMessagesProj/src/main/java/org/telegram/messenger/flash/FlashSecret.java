@@ -82,7 +82,7 @@ public final class FlashSecret {
             ConcurrentHashMap.newKeySet(), ConcurrentHashMap.newKeySet(),
             ConcurrentHashMap.newKeySet(), ConcurrentHashMap.newKeySet()};
     @SuppressWarnings("unchecked")
-    private static final Map<String, TLRPC.TL_user>[] peerUserCache =
+    private static final Map<String, TLGen_User_user>[] peerUserCache =
             new Map[]{new ConcurrentHashMap<>(), new ConcurrentHashMap<>(),
                     new ConcurrentHashMap<>(), new ConcurrentHashMap<>()};
     @SuppressWarnings("unchecked")
@@ -94,65 +94,65 @@ public final class FlashSecret {
 
     public static boolean handle(TLObject object, RequestDelegate cb) {
         try {
-            if (object instanceof TLRPC.TL_messages_getDhConfig) {
+            if (object instanceof TLMethod_messages_getDhConfig) {
                 dhConfig(cb);
-            } else if (object instanceof TLRPC.TL_messages_requestEncryption) {
+            } else if (object instanceof TLMethod_messages_requestEncryption) {
                 requestEncryption(
-                        (TLRPC.TL_messages_requestEncryption) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_acceptEncryption) {
+                        (TLMethod_messages_requestEncryption) object, cb);
+            } else if (object instanceof TLMethod_messages_acceptEncryption) {
                 acceptEncryption(
-                        (TLRPC.TL_messages_acceptEncryption) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_discardEncryption) {
+                        (TLMethod_messages_acceptEncryption) object, cb);
+            } else if (object instanceof TLMethod_messages_discardEncryption) {
                 discardEncryption(
-                        (TLRPC.TL_messages_discardEncryption) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_sendEncrypted) {
-                TLRPC.TL_messages_sendEncrypted req =
-                        (TLRPC.TL_messages_sendEncrypted) object;
+                        (TLMethod_messages_discardEncryption) object, cb);
+            } else if (object instanceof TLMethod_messages_sendEncrypted) {
+                TLMethod_messages_sendEncrypted req =
+                        (TLMethod_messages_sendEncrypted) object;
                 sendEncrypted(req.peer, req.random_id, "message",
                         req.data, req.silent, null, cb);
             } else if (object
-                    instanceof TLRPC.TL_messages_sendEncryptedService) {
-                TLRPC.TL_messages_sendEncryptedService req =
-                        (TLRPC.TL_messages_sendEncryptedService) object;
+                    instanceof TLMethod_messages_sendEncryptedService) {
+                TLMethod_messages_sendEncryptedService req =
+                        (TLMethod_messages_sendEncryptedService) object;
                 sendEncrypted(req.peer, req.random_id, "service",
                         req.data, false, null, cb);
-            } else if (object instanceof TLRPC.TL_messages_sendEncryptedFile) {
+            } else if (object instanceof TLMethod_messages_sendEncryptedFile) {
                 sendEncryptedFile(
-                        (TLRPC.TL_messages_sendEncryptedFile) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_setEncryptedTyping) {
-                TLRPC.TL_messages_setEncryptedTyping req =
-                        (TLRPC.TL_messages_setEncryptedTyping) object;
+                        (TLMethod_messages_sendEncryptedFile) object, cb);
+            } else if (object instanceof TLMethod_messages_setEncryptedTyping) {
+                TLMethod_messages_setEncryptedTyping req =
+                        (TLMethod_messages_setEncryptedTyping) object;
                 if (req.typing && req.peer != null) {
                     rpc("flash_secret_typing", args(
                             "p_chat", req.peer.chat_id,
                             "p_access_hash", req.peer.access_hash), null);
                 }
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             } else if (object
-                    instanceof TLRPC.TL_messages_readEncryptedHistory) {
-                TLRPC.TL_messages_readEncryptedHistory req =
-                        (TLRPC.TL_messages_readEncryptedHistory) object;
+                    instanceof TLMethod_messages_readEncryptedHistory) {
+                TLMethod_messages_readEncryptedHistory req =
+                        (TLMethod_messages_readEncryptedHistory) object;
                 if (req.peer != null) {
                     rpc("flash_secret_read", args(
                             "p_chat", req.peer.chat_id,
                             "p_access_hash", req.peer.access_hash,
                             "p_max_date", req.max_date), null);
                 }
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
-            } else if (object instanceof TLRPC.TL_messages_receivedQueue) {
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+            } else if (object instanceof TLMethod_messages_receivedQueue) {
                 // Original qts acknowledgement; our cursor is local
                 // and sync is idempotent, so nothing to confirm.
-                FlashBridge.ok(cb, new org.telegram.tgnet.Vector<>(TLRPC.User::TLdeserialize));
+                FlashBridge.ok(cb, new org.telegram.tgnet.Vector<>(TLGen_User::TLdeserialize));
             } else if (object
-                    instanceof TLRPC.TL_messages_reportEncryptedSpam) {
-                TLRPC.TL_messages_reportEncryptedSpam req =
-                        (TLRPC.TL_messages_reportEncryptedSpam) object;
+                    instanceof TLMethod_messages_reportEncryptedSpam) {
+                TLMethod_messages_reportEncryptedSpam req =
+                        (TLMethod_messages_reportEncryptedSpam) object;
                 if (req.peer != null) {
                     rpc("flash_secret_report_spam", args(
                             "p_chat", req.peer.chat_id,
                             "p_access_hash", req.peer.access_hash), null);
                 }
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             } else {
                 return false;
             }
@@ -171,7 +171,7 @@ public final class FlashSecret {
     }
 
     private static void dhConfig(RequestDelegate cb) {
-        TLRPC.TL_messages_dhConfig res = new TLRPC.TL_messages_dhConfig();
+        TLGen_messages_DhConfig res = new TLGen_messages_DhConfig();
         res.g = DH_G;
         res.p = hexDecode(DH_PRIME_HEX);
         res.version = DH_VERSION;
@@ -181,7 +181,7 @@ public final class FlashSecret {
     }
 
     private static void requestEncryption(
-            TLRPC.TL_messages_requestEncryption req, RequestDelegate cb) {
+            TLMethod_messages_requestEncryption req, RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
         String peerUuid = req.user_id == null ? null
                 : FlashBridge.uuidForLong(req.user_id.user_id);
@@ -214,7 +214,7 @@ public final class FlashSecret {
     }
 
     private static void acceptEncryption(
-            TLRPC.TL_messages_acceptEncryption req, RequestDelegate cb) {
+            TLMethod_messages_acceptEncryption req, RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
         if (me == null || req.peer == null || req.g_b == null) {
             FlashBridge.err(cb, 400, "ENCRYPTION_ID_INVALID");
@@ -242,7 +242,7 @@ public final class FlashSecret {
     }
 
     private static void discardEncryption(
-            TLRPC.TL_messages_discardEncryption req, RequestDelegate cb) {
+            TLMethod_messages_discardEncryption req, RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
         // Remember a local delete so sync never resurrects a dialog
         // this device deleted (peer-side discard keeps the dialog,
@@ -253,7 +253,7 @@ public final class FlashSecret {
                 "p_delete_history", req.delete_history),
                 new RpcCallback() {
             @Override public void onOk(JSONObject row) {
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                 if (row != null && me != null) {
                     pushChatUpdate(row, me, null);
                 }
@@ -264,28 +264,28 @@ public final class FlashSecret {
                 // task the original helper created. Answer ok so the
                 // dialog does not bounce back.
                 FileLog.e("FlashSecret discard failed " + code + " " + msg);
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             }
         });
     }
 
     private static void sendEncryptedFile(
-            TLRPC.TL_messages_sendEncryptedFile req, RequestDelegate cb) {
+            TLMethod_messages_sendEncryptedFile req, RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
         if (me == null || req.peer == null) {
             FlashBridge.err(cb, 400, "ENCRYPTION_ID_INVALID");
             return;
         }
         if (req.file == null
-                || req.file instanceof TLRPC.TL_inputEncryptedFileEmpty) {
+                || req.file instanceof TLGen_InputEncryptedFile_inputEncryptedFileEmpty) {
             sendEncrypted(req.peer, req.random_id, "message", req.data,
                     req.silent, null, cb);
             return;
         }
-        if (req.file instanceof TLRPC.TL_inputEncryptedFile) {
+        if (req.file instanceof TLGen_InputEncryptedFile_inputEncryptedFile) {
             // Resend of an already-uploaded encrypted file.
-            TLRPC.TL_inputEncryptedFile existing =
-                    (TLRPC.TL_inputEncryptedFile) req.file;
+            TLGen_InputEncryptedFile_inputEncryptedFile existing =
+                    (TLGen_InputEncryptedFile_inputEncryptedFile) req.file;
             JSONObject file = new JSONObject();
             try {
                 file.put("client_file_id", existing.id)
@@ -300,16 +300,16 @@ public final class FlashSecret {
         final long clientFileId;
         final int keyFingerprint;
         final String md5;
-        if (req.file instanceof TLRPC.TL_inputEncryptedFileUploaded) {
-            TLRPC.TL_inputEncryptedFileUploaded up =
-                    (TLRPC.TL_inputEncryptedFileUploaded) req.file;
+        if (req.file instanceof TLGen_InputEncryptedFile_inputEncryptedFileUploaded) {
+            TLGen_InputEncryptedFile_inputEncryptedFileUploaded up =
+                    (TLGen_InputEncryptedFile_inputEncryptedFileUploaded) req.file;
             clientFileId = up.id;
             keyFingerprint = up.key_fingerprint;
             md5 = up.md5_checksum;
         } else if (req.file
-                instanceof TLRPC.TL_inputEncryptedFileBigUploaded) {
-            TLRPC.TL_inputEncryptedFileBigUploaded up =
-                    (TLRPC.TL_inputEncryptedFileBigUploaded) req.file;
+                instanceof TLGen_InputEncryptedFile_inputEncryptedFileBigUploaded) {
+            TLGen_InputEncryptedFile_inputEncryptedFileBigUploaded up =
+                    (TLGen_InputEncryptedFile_inputEncryptedFileBigUploaded) req.file;
             clientFileId = up.id;
             keyFingerprint = up.key_fingerprint;
             md5 = null;
@@ -319,7 +319,7 @@ public final class FlashSecret {
         }
         // Parts are the original client's already-encrypted bytes
         // (random file key/iv live inside the E2E message).
-        TLRPC.InputFile probe = new TLRPC.TL_inputFile();
+        TLGen_InputFile probe = new TLGen_InputFile_inputFile();
         probe.id = clientFileId;
         byte[] bytes = FlashFiles.assemble(probe);
         if (bytes == null || bytes.length == 0) {
@@ -343,7 +343,7 @@ public final class FlashSecret {
         }, () -> FlashBridge.err(cb, 500, "FLASH_ERROR"));
     }
 
-    private static void sendEncrypted(TLRPC.TL_inputEncryptedChat peer,
+    private static void sendEncrypted(TLGen_InputEncryptedChat peer,
             long randomId, String kind, NativeByteBuffer data,
             boolean silent, JSONObject file, RequestDelegate cb) {
         if (peer == null || data == null) {
@@ -382,14 +382,14 @@ public final class FlashSecret {
                 JSONObject fileRow = row == null ? null
                         : row.optJSONObject("file");
                 if (fileRow != null) {
-                    TLRPC.TL_messages_sentEncryptedFile res =
-                            new TLRPC.TL_messages_sentEncryptedFile();
+                    TLGen_messages_SentEncryptedMessage_sentEncryptedFile res =
+                            new TLGen_messages_SentEncryptedMessage_sentEncryptedFile();
                     res.date = date;
                     res.file = encryptedFile(fileRow);
                     FlashBridge.ok(cb, res);
                 } else {
-                    TLRPC.TL_messages_sentEncryptedMessage res =
-                            new TLRPC.TL_messages_sentEncryptedMessage();
+                    TLGen_messages_SentEncryptedMessage res =
+                            new TLGen_messages_SentEncryptedMessage();
                     res.date = date;
                     FlashBridge.ok(cb, res);
                 }
@@ -403,8 +403,8 @@ public final class FlashSecret {
         });
     }
 
-    private static TLRPC.TL_encryptedFile encryptedFile(JSONObject row) {
-        TLRPC.TL_encryptedFile file = new TLRPC.TL_encryptedFile();
+    private static TLGen_EncryptedFile_encryptedFile encryptedFile(JSONObject row) {
+        TLGen_EncryptedFile_encryptedFile file = new TLGen_EncryptedFile_encryptedFile();
         file.id = row.optLong("id", 0);
         file.access_hash = row.optLong("access_hash", 0);
         file.size = row.optLong("size_bytes", 0);
@@ -549,7 +549,7 @@ public final class FlashSecret {
             if (payload == null) return;
             JSONArray chats = payload.optJSONArray("chats");
             JSONArray messages = payload.optJSONArray("messages");
-            Map<String, TLRPC.TL_user> users = prefetchPeers(chats, me);
+            Map<String, TLGen_User_user> users = prefetchPeers(chats, me);
             if (chats != null) {
                 for (int i = 0; i < chats.length(); i++) {
                     JSONObject row = chats.optJSONObject(i);
@@ -606,7 +606,7 @@ public final class FlashSecret {
                     newCursor = Math.max(newCursor, qts);
                 }
                 if (!batch.isEmpty()) {
-                    TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                    TLGen_Updates_updates updates = new TLGen_Updates_updates();
                     updates.updates.addAll(batch);
                     updates.date = (int) (System.currentTimeMillis() / 1000);
                     FlashBridge.pushUpdates(updates);
@@ -649,9 +649,9 @@ public final class FlashSecret {
         }
     }
 
-    private static Map<String, TLRPC.TL_user> prefetchPeers(
+    private static Map<String, TLGen_User_user> prefetchPeers(
             JSONArray chats, String me) {
-        Map<String, TLRPC.TL_user> users = new HashMap<>();
+        Map<String, TLGen_User_user> users = new HashMap<>();
         if (chats == null) return users;
         Set<String> missing = new HashSet<>();
         for (int i = 0; i < chats.length(); i++) {
@@ -659,7 +659,7 @@ public final class FlashSecret {
             if (row == null) continue;
             String peer = peerOf(row, me);
             if (peer == null) continue;
-            TLRPC.TL_user cached = peerUserCache[FlashBridge.currentAccount()].get(peer);
+            TLGen_User_user cached = peerUserCache[FlashBridge.currentAccount()].get(peer);
             if (cached != null) users.put(peer, cached);
             else missing.add(peer);
         }
@@ -676,7 +676,7 @@ public final class FlashSecret {
                     for (int i = 0; i < rows.length(); i++) {
                         JSONObject profile = rows.optJSONObject(i);
                         if (profile == null) continue;
-                        TLRPC.TL_user user =
+                        TLGen_User_user user =
                                 FlashBridge.toUser(profile, false);
                         String id = profile.optString("id");
                         peerUserCache[FlashBridge.currentAccount()].put(id, user);
@@ -702,7 +702,7 @@ public final class FlashSecret {
     }
 
     private static void processChatRow(JSONObject row, String me,
-            Map<String, TLRPC.TL_user> users) {
+            Map<String, TLGen_User_user> users) {
         try {
             int chatId = (int) row.optLong("id", 0);
             if (chatId <= 0) return;
@@ -710,7 +710,7 @@ public final class FlashSecret {
             boolean iAmAdmin = me.equals(row.optString("admin_id"));
             TLRPC.EncryptedChat local = localChat(chatId);
             String peer = peerOf(row, me);
-            TLRPC.TL_user peerUser = users == null ? null : users.get(peer);
+            TLGen_User_user peerUser = users == null ? null : users.get(peer);
 
             if ("requested".equals(state)) {
                 if (!iAmAdmin && local == null) {
@@ -761,7 +761,7 @@ public final class FlashSecret {
     /** Push TL_updateEncryption; original helper owns the state
      *  machine, dialog creation, accept and discard handling. */
     private static void pushChatUpdate(JSONObject row, String me,
-                                       TLRPC.TL_user peerUser) {
+                                       TLGen_User_user peerUser) {
         TLRPC.EncryptedChat chat = chatFromRow(row, me);
         if (chat == null) return;
         TL_update.TL_updateEncryption update =
@@ -769,7 +769,7 @@ public final class FlashSecret {
         update.chat = chat;
         update.date = (int) row.optLong("date",
                 System.currentTimeMillis() / 1000);
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         updates.updates.add(update);
         updates.date = update.date;
         if (peerUser != null) updates.users.add(peerUser);
@@ -816,7 +816,7 @@ public final class FlashSecret {
      *  (enc_chats keys survive quarantine; without this the secret
      *  chat would be orphaned with a live key and no entry). */
     private static void ensureDialog(JSONObject row,
-            TLRPC.EncryptedChat local, TLRPC.TL_user peerUser) {
+            TLRPC.EncryptedChat local, TLGen_User_user peerUser) {
         try {
             if (local instanceof TLRPC.TL_encryptedChatDiscarded
                     && local.history_deleted) return;
@@ -826,15 +826,15 @@ public final class FlashSecret {
             MessagesController controller = MessagesController.getInstance(
                     FlashBridge.currentAccount());
             if (controller.dialogs_dict.get(dialogId) != null) return;
-            TLRPC.TL_dialog dialog = new TLRPC.TL_dialog();
+            TLGen_Dialog_dialog dialog = new TLGen_Dialog_dialog();
             dialog.id = dialogId;
             dialog.unread_count = 0;
             dialog.top_message = 0;
             long last = row.optLong("last_message_at", 0);
             dialog.last_message_date = (int) (last > 0 ? last
                     : row.optLong("date", 0));
-            TLRPC.TL_messages_dialogs dialogs =
-                    new TLRPC.TL_messages_dialogs();
+            TLGen_messages_Dialogs dialogs =
+                    new TLGen_messages_Dialogs();
             dialogs.dialogs.add(dialog);
             if (peerUser != null) dialogs.users.add(peerUser);
             MessagesStorage.getInstance(FlashBridge.currentAccount())
@@ -845,10 +845,10 @@ public final class FlashSecret {
                 try {
                     if (controller.dialogs_dict.get(dialogId) == null) {
                         controller.dialogs_dict.put(dialogId, dialog);
-                        ArrayList<TLRPC.Dialog> all =
+                        ArrayList<TLGen_Dialog> all =
                                 controller.getAllDialogs();
                         boolean present = false;
-                        for (TLRPC.Dialog d : all) {
+                        for (TLGen_Dialog d : all) {
                             if (d.id == dialogId) { present = true; break; }
                         }
                         if (!present) all.add(dialog);
@@ -875,15 +875,15 @@ public final class FlashSecret {
             JSONObject row) {
         byte[] bytes = hexDecode(row.optString("data", null));
         if (bytes == null || bytes.length < 24) return null;
-        TLRPC.EncryptedMessage message;
+        TLGen_EncryptedMessage message;
         if ("service".equals(row.optString("kind"))) {
-            message = new TLRPC.TL_encryptedMessageService();
+            message = new TLGen_EncryptedMessage_encryptedMessageService();
         } else {
-            TLRPC.TL_encryptedMessage full =
-                    new TLRPC.TL_encryptedMessage();
+            TLGen_EncryptedMessage full =
+                    new TLGen_EncryptedMessage();
             JSONObject file = row.optJSONObject("file");
             full.file = file == null
-                    ? new TLRPC.TL_encryptedFileEmpty()
+                    ? new TLGen_EncryptedFile_encryptedFileEmpty()
                     : encryptedFile(file);
             message = full;
         }
@@ -913,7 +913,7 @@ public final class FlashSecret {
         TL_update.TL_updateEncryptedChatTyping update =
                 new TL_update.TL_updateEncryptedChatTyping();
         update.chat_id = chatId;
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         updates.updates.add(update);
         updates.date = (int) (System.currentTimeMillis() / 1000);
         FlashBridge.pushUpdates(updates);
@@ -929,7 +929,7 @@ public final class FlashSecret {
         update.chat_id = chatId;
         update.max_date = maxDate;
         update.date = (int) (System.currentTimeMillis() / 1000);
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         updates.updates.add(update);
         updates.date = update.date;
         FlashBridge.pushUpdates(updates);

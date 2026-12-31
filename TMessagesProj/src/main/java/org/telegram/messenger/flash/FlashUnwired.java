@@ -29,58 +29,58 @@ public final class FlashUnwired {
             return true;
         }
         try {
-            if (object instanceof TLRPC.TL_channels_exportMessageLink) {
-                TLRPC.TL_channels_exportMessageLink req =
-                        (TLRPC.TL_channels_exportMessageLink) object;
+            if (object instanceof TLMethod_channels_exportMessageLink) {
+                TLMethod_channels_exportMessageLink req =
+                        (TLMethod_channels_exportMessageLink) object;
                 exportMessageLink(req, cb);
-            } else if (object instanceof TLRPC.TL_messages_clearAllDrafts) {
+            } else if (object instanceof TLMethod_messages_clearAllDrafts) {
                 clearAllDrafts(cb);
-            } else if (object instanceof TLRPC.TL_help_getSupportName) {
+            } else if (object instanceof TLMethod_help_getSupportName) {
                 supportName(cb);
-            } else if (object instanceof TLRPC.TL_channels_getInactiveChannels) {
+            } else if (object instanceof TLMethod_channels_getInactiveChannels) {
                 // No inactive-channel eviction on our server: the
                 // truthful answer is an empty list, not an error.
-                FlashBridge.ok(cb, new TLRPC.TL_messages_inactiveChats());
-            } else if (object instanceof TLRPC.TL_contacts_getTopPeers) {
+                FlashBridge.ok(cb, new TLGen_messages_InactiveChats());
+            } else if (object instanceof TLMethod_contacts_getTopPeers) {
                 // No top-peer rating is stored; empty categories is
                 // the original shape for "no suggestions yet".
-                FlashBridge.ok(cb, new TLRPC.TL_contacts_topPeers());
-            } else if (object instanceof TLRPC.TL_contacts_resetTopPeerRating) {
+                FlashBridge.ok(cb, new TLGen_contacts_TopPeers_topPeers());
+            } else if (object instanceof TLMethod_contacts_resetTopPeerRating) {
                 // Nothing stored to reset (see getTopPeers above).
-                FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             } else if (object instanceof TLRPC.TL_messages_getAllChats) {
                 allChats((TLRPC.TL_messages_getAllChats) object, cb);
-            } else if (object instanceof TLRPC.TL_messages_getWebPage) {
-                webPage((TLRPC.TL_messages_getWebPage) object, cb);
-            } else if (object instanceof TLRPC.TL_channels_getSendAs) {
+            } else if (object instanceof TLMethod_messages_getWebPage) {
+                webPage((TLMethod_messages_getWebPage) object, cb);
+            } else if (object instanceof TLMethod_channels_getSendAs) {
                 sendAs(cb);
-            } else if (object instanceof TLRPC.TL_contacts_getSponsoredPeers) {
+            } else if (object instanceof TLMethod_contacts_getSponsoredPeers) {
                 // No sponsored peers are sold/served on our server:
                 // the original empty constructor is the truthful
                 // answer (was silent FLASH_UNSUPPORTED in search).
                 FlashBridge.ok(cb,
-                        new TLRPC.TL_contacts_sponsoredPeersEmpty());
+                        new TLGen_contacts_SponsoredPeers_sponsoredPeersEmpty());
             } else if (object instanceof TLRPC.TL_help_getAppChangelog) {
                 // Update sheet is unpublished at the owner's order;
                 // no changelog entries exist to return.
-                FlashBridge.ok(cb, new TLRPC.TL_updates());
-            } else if (object instanceof TLRPC.TL_messages_getVoipModels) {
+                FlashBridge.ok(cb, new TLGen_Updates_updates());
+            } else if (object instanceof TLMethod_messages_getVoipModels) {
                 // No server voip models are published; empty vector
                 // keeps the call library on its built-in defaults.
                 FlashBridge.ok(cb, new Vector<>(
-                        TLRPC.TL_voipModel::TLdeserialize));
-            } else if (object instanceof TLRPC.TL_upload_getFileHashes
-                    || object instanceof TLRPC.TL_upload_getCdnFileHashes) {
+                        TLGen_VoipModel::TLdeserialize));
+            } else if (object instanceof TLMethod_upload_getFileHashes
+                    || object instanceof TLMethod_upload_getCdnFileHashes) {
                 // Files are served from our storage, never a CDN, so
                 // there are no CDN file hashes to verify against.
                 FlashBridge.ok(cb, new Vector<>(
-                        TLRPC.TL_fileHash::TLdeserialize));
+                        TLGen_FileHash::TLdeserialize));
             } else if (object instanceof TL_bots.getPopularAppBots) {
                 // No popularity ranking is stored; empty page ends
                 // the original list loading instead of erroring.
                 FlashBridge.ok(cb, new TL_bots.popularAppBots());
             } else if (object instanceof TL_bots.getBotRecommendations) {
-                FlashBridge.ok(cb, new TLRPC.TL_users());
+                FlashBridge.ok(cb, new TLGen_users_Users());
             } else {
                 return false;
             }
@@ -95,10 +95,10 @@ public final class FlashUnwired {
      *  (private channel: /c/<chat>/<seq> shape the deep-link router
      *  already resolves), never t.me. */
     private static void exportMessageLink(
-            TLRPC.TL_channels_exportMessageLink req, RequestDelegate cb) {
-        String chatId = req.channel instanceof TLRPC.TL_inputChannel
+            TLMethod_channels_exportMessageLink req, RequestDelegate cb) {
+        String chatId = req.channel instanceof TLGen_InputChannel_inputChannel
                 ? FlashBridge.uuidForLong(
-                        ((TLRPC.TL_inputChannel) req.channel).channel_id)
+                        ((TLGen_InputChannel_inputChannel) req.channel).channel_id)
                 : null;
         if (chatId == null) {
             FlashBridge.err(cb, 400, "CHANNEL_INVALID");
@@ -113,8 +113,8 @@ public final class FlashUnwired {
                         String username = chat == null ? null
                                 : FlashBridge.cleanText(
                                         chat.optString("username", null));
-                        TLRPC.TL_exportedMessageLink res =
-                                new TLRPC.TL_exportedMessageLink();
+                        TLGen_ExportedMessageLink res =
+                                new TLGen_ExportedMessageLink();
                         res.link = FlashBridge.profileLinkBase()
                                 + (username != null
                                         ? username + "/" + req.id
@@ -141,7 +141,7 @@ public final class FlashUnwired {
                     new JSONObject().put("draft_text", JSONObject.NULL),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                             FlashBridge.loadDialogs(null);
                         }
                         @Override public void onError(int code, String msg) {
@@ -161,8 +161,8 @@ public final class FlashUnwired {
                     @Override public void onSuccess(JSONArray rows) {
                         JSONObject row = rows.length() > 0
                                 ? rows.optJSONObject(0) : null;
-                        TLRPC.TL_help_supportName res =
-                                new TLRPC.TL_help_supportName();
+                        TLGen_help_SupportName res =
+                                new TLGen_help_SupportName();
                         res.name = row == null ? "Flash X Support"
                                 : row.optString("display_name",
                                         row.optString("username",
@@ -200,8 +200,8 @@ public final class FlashUnwired {
                             }
                         }
                         FlashBridge.loadChatsIdentity(ids, chats -> {
-                            TLRPC.TL_messages_chats res =
-                                    new TLRPC.TL_messages_chats();
+                            TLGen_messages_Chats res =
+                                    new TLGen_messages_Chats();
                             res.chats.addAll(chats);
                             FlashBridge.ok(cb, res);
                         });
@@ -212,14 +212,14 @@ public final class FlashUnwired {
                 });
     }
 
-    private static void webPage(TLRPC.TL_messages_getWebPage req,
+    private static void webPage(TLMethod_messages_getWebPage req,
                                 RequestDelegate cb) {
         FlashBridge.fetchWebPage(req.url, webpage -> {
-            TLRPC.TL_messages_webPage res = new TLRPC.TL_messages_webPage();
+            TLGen_messages_WebPage res = new TLGen_messages_WebPage();
             TLRPC.MessageMedia media = FlashBridge.webPageMedia(webpage);
             res.webpage = media instanceof TLRPC.TL_messageMediaWebPage
                     ? ((TLRPC.TL_messageMediaWebPage) media).webpage
-                    : new TLRPC.TL_webPageEmpty();
+                    : new TLGen_WebPage_webPageEmpty();
             res.chats = new ArrayList<>();
             res.users = new ArrayList<>();
             FlashBridge.ok(cb, res);
@@ -230,8 +230,8 @@ public final class FlashUnwired {
      *  server-side; returning other peers would be a fake control. */
     private static void sendAs(RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
-        TLRPC.TL_channels_sendAsPeers res =
-                new TLRPC.TL_channels_sendAsPeers();
+        TLGen_channels_SendAsPeers res =
+                new TLGen_channels_SendAsPeers();
         if (me == null) {
             FlashBridge.ok(cb, res);
             return;
@@ -239,8 +239,8 @@ public final class FlashUnwired {
         ArrayList<String> ids = new ArrayList<>();
         ids.add(me);
         FlashBridge.loadProfiles(ids, users -> {
-            TLRPC.TL_sendAsPeer peer = new TLRPC.TL_sendAsPeer();
-            TLRPC.TL_peerUser user = new TLRPC.TL_peerUser();
+            TLGen_SendAsPeer peer = new TLGen_SendAsPeer();
+            TLGen_Peer_peerUser user = new TLGen_Peer_peerUser();
             user.user_id = FlashBridge.longId(me);
             peer.peer = user;
             res.peers.add(peer);

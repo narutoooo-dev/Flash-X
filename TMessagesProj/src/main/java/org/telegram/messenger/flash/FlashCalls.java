@@ -100,13 +100,13 @@ final class FlashCalls {
 
     /** Parse stun:/turn:/turns: urls into original WebRTC connections.
      *  Hostnames are resolved to IPs: tgcalls endpoints expect IPs. */
-    private static ArrayList<TLRPC.PhoneConnection> connections(JSONObject cfg) {
-        ArrayList<TLRPC.PhoneConnection> out = new ArrayList<>();
+    private static ArrayList<TLGen_PhoneConnection> connections(JSONObject cfg) {
+        ArrayList<TLGen_PhoneConnection> out = new ArrayList<>();
         long id = 1;
         JSONArray stun = cfg.optJSONArray("stun_urls");
         if (stun != null) {
             for (int i = 0; i < stun.length(); i++) {
-                TLRPC.TL_phoneConnectionWebrtc c = parseUrl(
+                TLGen_PhoneConnection_phoneConnectionWebrtc c = parseUrl(
                         stun.optString(i, ""), "", "", id++);
                 if (c != null) { c.stun = true; c.turn = false; out.add(c); }
             }
@@ -116,7 +116,7 @@ final class FlashCalls {
         String pass = cfg.optString("turn_credential", "");
         if (turn != null && !user.isEmpty()) {
             for (int i = 0; i < turn.length(); i++) {
-                TLRPC.TL_phoneConnectionWebrtc c = parseUrl(
+                TLGen_PhoneConnection_phoneConnectionWebrtc c = parseUrl(
                         turn.optString(i, ""), user, pass, id++);
                 if (c != null) { c.turn = true; c.stun = false; out.add(c); }
             }
@@ -124,7 +124,7 @@ final class FlashCalls {
         return out;
     }
 
-    private static TLRPC.TL_phoneConnectionWebrtc parseUrl(
+    private static TLGen_PhoneConnection_phoneConnectionWebrtc parseUrl(
             String url, String user, String pass, long id) {
         try {
             String s = url.trim();
@@ -145,7 +145,7 @@ final class FlashCalls {
             } catch (Exception ignored) {
                 // keep hostname; native stack may still resolve it
             }
-            TLRPC.TL_phoneConnectionWebrtc c = new TLRPC.TL_phoneConnectionWebrtc();
+            TLGen_PhoneConnection_phoneConnectionWebrtc c = new TLGen_PhoneConnection_phoneConnectionWebrtc();
             c.id = id;
             c.ip = ip;
             c.ipv6 = "";
@@ -300,18 +300,18 @@ final class FlashCalls {
                 insertSignal(stateFor(peer, req.peer.id), "ringing",
                         new JSONObject(), () -> {});
             }
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
         if (request instanceof TL_phone.setCallRating
                 || request instanceof TL_phone.saveCallDebug
                 || request instanceof TL_phone.saveCallLog) {
-            FlashBridge.ok(cb, new TLRPC.TL_boolTrue());
+            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return true;
         }
         if (request instanceof TL_phone.getCallConfig) {
             loadConfig(cfg -> {
-                TLRPC.TL_dataJSON res = new TLRPC.TL_dataJSON();
+                TLGen_DataJSON res = new TLGen_DataJSON();
                 // tgcalls server config JSON; empty = library defaults.
                 res.data = cfg.optString("tgcalls_config", "{}");
                 FlashBridge.ok(cb, res);
@@ -503,22 +503,22 @@ final class FlashCalls {
         }
     }
 
-    private static String reasonName(TLRPC.PhoneCallDiscardReason reason) {
-        if (reason instanceof TLRPC.TL_phoneCallDiscardReasonBusy) return "busy";
-        if (reason instanceof TLRPC.TL_phoneCallDiscardReasonMissed) return "missed";
-        if (reason instanceof TLRPC.TL_phoneCallDiscardReasonDisconnect) {
+    private static String reasonName(TLGen_PhoneCallDiscardReason reason) {
+        if (reason instanceof TLGen_PhoneCallDiscardReason_phoneCallDiscardReasonBusy) return "busy";
+        if (reason instanceof TLGen_PhoneCallDiscardReason_phoneCallDiscardReasonMissed) return "missed";
+        if (reason instanceof TLGen_PhoneCallDiscardReason_phoneCallDiscardReasonDisconnect) {
             return "disconnect";
         }
         return "hangup";
     }
 
-    private static TLRPC.PhoneCallDiscardReason reasonObject(String name) {
-        if ("busy".equals(name)) return new TLRPC.TL_phoneCallDiscardReasonBusy();
-        if ("missed".equals(name)) return new TLRPC.TL_phoneCallDiscardReasonMissed();
+    private static TLGen_PhoneCallDiscardReason reasonObject(String name) {
+        if ("busy".equals(name)) return new TLGen_PhoneCallDiscardReason_phoneCallDiscardReasonBusy();
+        if ("missed".equals(name)) return new TLGen_PhoneCallDiscardReason_phoneCallDiscardReasonMissed();
         if ("disconnect".equals(name)) {
-            return new TLRPC.TL_phoneCallDiscardReasonDisconnect();
+            return new TLGen_PhoneCallDiscardReason_phoneCallDiscardReasonDisconnect();
         }
-        return new TLRPC.TL_phoneCallDiscardReasonHangup();
+        return new TLGen_PhoneCallDiscardReason_phoneCallDiscardReasonHangup();
     }
 
     private static void discardCall(TL_phone.discardCall req, RequestDelegate cb) {
@@ -563,7 +563,7 @@ final class FlashCalls {
         try {
             JSONObject payload = new JSONObject().put("data", b64(req.data));
             insertSignal(stateFor(toUser, req.peer.id), "signaling", payload,
-                    () -> FlashBridge.ok(cb, new TLRPC.TL_boolTrue()));
+                    () -> FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue)));
         } catch (Exception e) {
             FlashBridge.err(cb, 500, "FLASH_ERROR");
         }
@@ -702,7 +702,7 @@ final class FlashCalls {
                         new TL_update.TL_updatePhoneCallSignalingData();
                 update.phone_call_id = peerLong;
                 update.data = unb64(payload.optString("data", ""));
-                TLRPC.TL_updates updates = new TLRPC.TL_updates();
+                TLGen_Updates_updates updates = new TLGen_Updates_updates();
                 updates.updates.add(update);
                 FlashBridge.pushUpdates(updates);
                 break;
@@ -731,7 +731,7 @@ final class FlashCalls {
     private static void pushPhoneCall(TL_phone.PhoneCall phoneCall) {
         TL_update.TL_updatePhoneCall update = new TL_update.TL_updatePhoneCall();
         update.phone_call = phoneCall;
-        TLRPC.TL_updates updates = new TLRPC.TL_updates();
+        TLGen_Updates_updates updates = new TLGen_Updates_updates();
         updates.updates.add(update);
         FlashBridge.pushUpdates(updates);
     }

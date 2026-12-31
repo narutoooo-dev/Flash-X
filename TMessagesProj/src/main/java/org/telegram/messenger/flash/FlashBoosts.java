@@ -50,14 +50,14 @@ public final class FlashBoosts {
         return true;
     }
 
-    private static String chatUuid(TLRPC.InputPeer peer) {
-        if (peer instanceof TLRPC.TL_inputPeerChannel) {
+    private static String chatUuid(TLGen_InputPeer peer) {
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
             return FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerChannel) peer).channel_id);
+                    ((TLGen_InputPeer_inputPeerChannel) peer).channel_id);
         }
-        if (peer instanceof TLRPC.TL_inputPeerChat) {
+        if (peer instanceof TLGen_InputPeer_inputPeerChat) {
             return FlashBridge.uuidForLong(
-                    ((TLRPC.TL_inputPeerChat) peer).chat_id);
+                    ((TLGen_InputPeer_inputPeerChat) peer).chat_id);
         }
         return null;
     }
@@ -114,7 +114,7 @@ public final class FlashBoosts {
             String chatId = FlashBridge.cleanText(b.optString("chat_id", null));
             if (chatId != null) {
                 boost.flags |= 1;
-                TLRPC.TL_peerChannel peer = new TLRPC.TL_peerChannel();
+                TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
                 peer.channel_id = FlashBridge.longId(chatId);
                 boost.peer = peer;
                 JSONObject chat = new JSONObject();
@@ -144,7 +144,7 @@ public final class FlashBoosts {
                 row -> FlashBridge.ok(cb, toMyBoosts(row)));
     }
 
-    private static void status(TLRPC.InputPeer peer, RequestDelegate cb) {
+    private static void status(TLGen_InputPeer peer, RequestDelegate cb) {
         String chatId = chatUuid(peer);
         if (chatId == null) {
             FlashBridge.err(cb, 400, "PEER_ID_INVALID");
@@ -200,7 +200,7 @@ public final class FlashBoosts {
         }
     }
 
-    private static void apply(TLRPC.InputPeer peer, List<Integer> slots,
+    private static void apply(TLGen_InputPeer peer, List<Integer> slots,
                               RequestDelegate cb) {
         String chatId = chatUuid(peer);
         if (chatId == null) {
