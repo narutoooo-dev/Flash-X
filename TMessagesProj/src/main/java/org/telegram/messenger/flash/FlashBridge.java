@@ -11410,7 +11410,11 @@ public final class FlashBridge {
             if (done != null) done.accept(null);
             return;
         }
-        if (settings != null) settings.block_contact = true;
+        // No block bar until the server confirms the peer is not a
+        // saved contact: the original bar sits beside Add Contact
+        // only for non-contacts, and the old unconditional true
+        // (kept on RPC error) showed Block over saved contacts.
+        if (settings != null) settings.block_contact = false;
         try {
             client().rpc("flash_peer_phone_settings",
                     new JSONObject().put("p_other", otherId),
@@ -11420,8 +11424,9 @@ public final class FlashBridge {
                             if (settings != null && row != null) {
                                 boolean isContact = row.optBoolean(
                                         "is_contact", false);
-                                settings.add_contact = row.optBoolean(
-                                        "add_contact", !isContact);
+                                settings.add_contact = !isContact
+                                        && row.optBoolean(
+                                        "add_contact", true);
                                 settings.share_contact = row.optBoolean(
                                         "share_contact", false);
                                 settings.need_contacts_exception =
@@ -11436,7 +11441,11 @@ public final class FlashBridge {
                                         "blocked", false);
                                 settings.report_spam = !isContact
                                         && !blocked;
-                                settings.block_contact = !blocked;
+                                // Block bar only beside Add
+                                // Contact: never for a saved
+                                // contact (original semantics).
+                                settings.block_contact = !isContact
+                                        && !blocked;
                                 if (blocked) {
                                     settings.add_contact = false;
                                     settings.share_contact = false;

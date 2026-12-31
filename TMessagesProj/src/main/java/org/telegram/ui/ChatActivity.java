@@ -31190,6 +31190,17 @@ public class ChatActivity extends BaseFragment implements
         boolean showReport = preferences.getBoolean("dialog_bar_report" + did, false) || DEBUG_TOP_PANELS;
         boolean showBlock = preferences.getBoolean("dialog_bar_block" + did, false) || DEBUG_TOP_PANELS;
         boolean showAdd = preferences.getBoolean("dialog_bar_add" + did, false) || DEBUG_TOP_PANELS;
+        // Original semantics, self-healing stale dialog_bar prefs:
+        // the Block/Report bar sits beside Add Contact only while
+        // the peer is NOT a saved contact. A saved contact never
+        // gets the bar, whatever an older peerSettings wrote.
+        if (currentUser != null && !DEBUG_TOP_PANELS
+                && (currentUser.contact
+                    || getContactsController().contactsDict.get(currentUser.id) != null)) {
+            showBlock = false;
+            showReport = false;
+            showAdd = false;
+        }
         boolean showArchive = preferences.getBoolean("dialog_bar_archived" + dialog_id, false) || DEBUG_TOP_PANELS;
         boolean showGeo = preferences.getBoolean("dialog_bar_location" + did, false);
         String chatWithAdmin = preferences.getString("dialog_bar_chat_with_admin_title" + did, null);

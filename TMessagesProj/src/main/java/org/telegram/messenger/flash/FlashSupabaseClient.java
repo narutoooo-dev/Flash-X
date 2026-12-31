@@ -2048,8 +2048,21 @@ public final class FlashSupabaseClient {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setRequestMethod(method);
         conn.setConnectTimeout(10000);
-        conn.setReadTimeout(120000);
-        conn.setRequestProperty("Connection", "keep-alive");
+        if (body != null) {
+            // Upload (photo/voice/small file): a pooled keep-alive
+            // socket that died silently accepted the write and
+            // then parked the read for the full 120 s, so the
+            // photo bubble hung on the clock. Fresh connection,
+            // bounded read, fixed-length streaming (no second
+            // full copy buffered inside HttpURLConnection); the
+            // caller's parked retry then heals in seconds.
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("Connection", "close");
+            conn.setFixedLengthStreamingMode(body.length);
+        } else {
+            conn.setReadTimeout(120000);
+            conn.setRequestProperty("Connection", "keep-alive");
+        }
         if (auth || url.startsWith(FlashServerConfig.STORAGE_URL)
                 || url.startsWith(FlashServerConfig.SUPABASE_URL)) {
             conn.setRequestProperty("apikey",

@@ -26,6 +26,11 @@ public final class FlashFiles {
     // 8: avatars/thumbs/media ranges download in parallel on chat
     // and profile entry; 4 serialised them behind uploads.
     private static final ExecutorService POOL = Executors.newFixedThreadPool(8);
+    // Uploads get their own lane: photo sends queued behind eight
+    // long-read-timeout downloads looked hung (clock bubble, no
+    // progress) although the upload itself was fine.
+    private static final ExecutorService UPLOAD_POOL =
+            Executors.newFixedThreadPool(2);
     private static final Map<String, java.util.List<RequestDelegate>>
             downloadWaiters = new ConcurrentHashMap<>();
     // Upload parts are per account+file: the same file_id in two
@@ -148,6 +153,12 @@ public final class FlashFiles {
     private static void executeBound(Runnable task) {
         final int account = FlashBridge.currentAccount();
         POOL.execute(() -> FlashSupabaseClient.withAccount(account, task));
+    }
+
+    private static void executeUploadBound(Runnable task) {
+        final int account = FlashBridge.currentAccount();
+        UPLOAD_POOL.execute(() ->
+                FlashSupabaseClient.withAccount(account, task));
     }
 
     private FlashFiles() {}
@@ -472,7 +483,7 @@ public final class FlashFiles {
     private static void uploadAttempt(String bucket, String path,
             byte[] bytes, String mime, String flightKey,
             UploadFlight flight, int attempt) {
-        executeBound(() -> {
+        executeUploadBound(() -> {
             String contentType = mime == null
                     ? "application/octet-stream" : mime;
             try {
