@@ -52,14 +52,12 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
-import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.tgnet.tl.TL_stats;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -120,7 +118,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
     private final Theme.ResourcesProvider resourcesProvider;
     private final int currentAccount;
     public final long dialogId;
-    private TL_stories.TL_premium_boostsStatus boostsStatus;
+    private TLGen_premium_BoostsStatus boostsStatus;
     private int currentBoostLevel;
 
     private final CharSequence titleInfo;
@@ -227,7 +225,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         this.dialogId = dialogId;
         initLevel();
 
-        final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+        final TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
 
         titleInfo = AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(formatString(R.string.MonetizationInfo, 50), -1, REPLACING_TAG_TYPE_LINK_NBSP, () -> {
             fragment.showDialog(makeLearnSheet(context, false, resourcesProvider));
@@ -569,10 +567,10 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         addView(progress, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
     }
 
-    private void initWithdraw(boolean stars, TLRPC.InputCheckPasswordSRP password, TwoStepVerificationActivity passwordFragment) {
+    private void initWithdraw(boolean stars, TLGen_InputCheckPasswordSRP password, TwoStepVerificationActivity passwordFragment) {
         if (fragment == null) return;
         Activity parentActivity = fragment.getParentActivity();
-        TLRPC.User currentUser = UserConfig.getInstance(currentAccount).getCurrentUser();
+        TLGen_User currentUser = UserConfig.getInstance(currentAccount).getCurrentUser();
         if (parentActivity == null || currentUser == null) return;
 
         // Internal flow only: Stars -> GRAM wallet on our server
@@ -655,25 +653,25 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
     private void loadStarsStats(boolean force) {
         if (!starsRevenueAvailable) return;
 
-        TLRPC.TL_payments_starsRevenueStats cachedStats = BotStarsController.getInstance(currentAccount).getStarsRevenueStats(dialogId, force);
+        TLGen_payments_StarsRevenueStats cachedStats = BotStarsController.getInstance(currentAccount).getStarsRevenueStats(dialogId, force);
         if (cachedStats != null) {
             AndroidUtilities.runOnUIThread(() -> {
                 applyStarsStats(cachedStats);
             });
         } else {
-            TLRPC.TL_payments_getStarsRevenueStats req2 = new TLRPC.TL_payments_getStarsRevenueStats();
+            TLMethod_payments_getStarsRevenueStats req2 = new TLMethod_payments_getStarsRevenueStats();
             req2.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
             req2.dark = Theme.isCurrentThemeDark();
             ConnectionsManager.getInstance(currentAccount).sendRequest(req2, (res2, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (res2 instanceof TLRPC.TL_payments_starsRevenueStats) {
-                    TLRPC.TL_payments_starsRevenueStats stats = (TLRPC.TL_payments_starsRevenueStats) res2;
+                if (res2 instanceof TLGen_payments_StarsRevenueStats) {
+                    TLGen_payments_StarsRevenueStats stats = (TLGen_payments_StarsRevenueStats) res2;
                     applyStarsStats(stats);
                 }
             }));
         }
     }
 
-    private void applyStarsStats(TLRPC.TL_payments_starsRevenueStats stats) {
+    private void applyStarsStats(TLGen_payments_StarsRevenueStats stats) {
         final boolean first = starsRevenueChart == null;
         stars_rate = stats.usd_rate;
         starsRevenueChart = StatisticActivity.createViewData(stats.revenue_graph, getString(R.string.MonetizationGraphStarsRevenue), 2);
@@ -698,7 +696,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
     }
 
     private void initLevel() {
-        TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+        TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
         if (chat != null) {
             currentBoostLevel = chat.level;
         }
@@ -731,20 +729,20 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         }
 
         if (tonRevenueAvailable) {
-            TLRPC.TL_payments_getStarsRevenueStats req = new TLRPC.TL_payments_getStarsRevenueStats();
+            TLMethod_payments_getStarsRevenueStats req = new TLMethod_payments_getStarsRevenueStats();
             req.dark = Theme.isCurrentThemeDark();
             req.ton = true;
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
 //            int stats_dc = -1;
-            TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
+            TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
             if (chatFull != null) {
 //                stats_dc = chatFull.stats_dc;
                 initialSwitchOffValue = switchOffValue = chatFull.restricted_sponsored;
             }
 //            if (stats_dc == -1) return;
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (res instanceof TLRPC.TL_payments_starsRevenueStats) {
-                    TLRPC.TL_payments_starsRevenueStats stats = (TLRPC.TL_payments_starsRevenueStats) res;
+                if (res instanceof TLGen_payments_StarsRevenueStats) {
+                    TLGen_payments_StarsRevenueStats stats = (TLGen_payments_StarsRevenueStats) res;
 
                     impressionsChart = StatisticActivity.createViewData(stats.top_hours_graph, getString(R.string.MonetizationGraphImpressions), 0);
                     if (stats.revenue_graph != null) {
@@ -768,7 +766,11 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         }
     }
 
-    public void setupBalances(boolean ton, TLRPC.TL_starsRevenueStatus balances) {
+    public void setupBalances(boolean ton, TLGen_StarsRevenueStatus balances) {
+        if (ton && !tonRevenueAvailable) {
+            // Without can_view_revenue only the TON transactions are shown, as in tdesktop.
+            return;
+        }
         if (ton) {
             availableValue.contains1 = true;
             availableValue.crypto_amount = balances.available_balance.amount;
@@ -894,8 +896,8 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         transactionsRow = RecyclerView.NO_POSITION;
         int stats_dc = -1;
-        TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
-        TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
+        TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+        TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
         if (chatFull != null) {
             stats_dc = chatFull.stats_dc;
         }
@@ -1003,7 +1005,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         if (switchOffValue == initialSwitchOffValue)
             return;
 
-        TLRPC.TL_channels_restrictSponsoredMessages req = new TLRPC.TL_channels_restrictSponsoredMessages();
+        TLMethod_channels_restrictSponsoredMessages req = new TLMethod_channels_restrictSponsoredMessages();
         req.channel = MessagesController.getInstance(currentAccount).getInputChannel(-dialogId);
         req.restricted = switchOffValue;
         final boolean requested = switchOffValue;
@@ -1018,11 +1020,11 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                     }
                     BulletinFactory.showError(err);
                 });
-            } else if (res instanceof TLRPC.Updates) {
+            } else if (res instanceof TLGen_Updates) {
                 AndroidUtilities.runOnUIThread(() -> {
                     initialSwitchOffValue = switchOffValue;
                 });
-                MessagesController.getInstance(currentAccount).processUpdates((TLRPC.Updates) res, false);
+                MessagesController.getInstance(currentAccount).processUpdates((TLGen_Updates) res, false);
             }
         });
     }
@@ -1510,11 +1512,11 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
             String ownerName;
             TLObject owner;
             if (dialogId < 0) {
-                TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+                TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
                 ownerName = chat == null ? "" : chat.title;
                 owner = chat;
             } else {
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
+                TLGen_User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
                 ownerName = UserObject.getUserName(user);
                 owner = user;
             }
@@ -1671,6 +1673,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
         private final PageAdapter adapter;
         private final ViewPagerFixed.TabsView tabsView;
         private final FrameLayout tabsContainer;
+        private final FrameLayout tabsBubble;
         private final long dialogId;
         private final Runnable updateParentList;
 
@@ -1803,8 +1806,12 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                     return super.dispatchTouchEvent(event);
                 }
             };
-            tabsContainer.setPadding(dp(4), dp(4), dp(4), dp(4));
-            tabsContainer.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.TOP));
+            // The glass bubble wraps the tabs and is centered; the full-width container stays transparent.
+            tabsBubble = new FrameLayout(context);
+            tabsBubble.setPadding(dp(4), dp(4), dp(4), dp(4));
+            tabsView.setWrapContent(true);
+            tabsBubble.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 48, Gravity.TOP));
+            tabsContainer.addView(tabsBubble, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
             addView(viewPager, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
             loadTransactions(TON_TRANSACTIONS);
@@ -1837,7 +1844,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
             final boolean hadTransactions = hasTransactions();
             for (int i = 0; i < 2; ++i) {
                 final int type = i;
-                if (loadingTransactions[type]) return;
+                if (loadingTransactions[type]) continue;
                 if (type == TON_TRANSACTIONS) {
                     tonTransactions.clear();
                     tonTransactionsLastOffset = "";
@@ -1882,17 +1889,19 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
             final boolean hadTransactions = hasTransactions();
             final boolean hadTheseTransactions = hasTransactions(type);
             if (type == TON_TRANSACTIONS) {
-                if (tonTransactionsLastOffset == null || !tonRevenueAvailable)
+                // Like tdesktop: TON history (e.g. from gift sales) is loaded even without
+                // can_view_revenue, which only gates the ad revenue parts of this screen.
+                if (tonTransactionsLastOffset == null)
                     return;
                 loadingTransactions[type] = true;
-                TL_stars.TL_payments_getStarsTransactions req = new TL_stars.TL_payments_getStarsTransactions();
+                TLMethod_payments_getStarsTransactions req = new TLMethod_payments_getStarsTransactions();
                 req.ton = true;
                 req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
                 req.offset = tonTransactionsLastOffset;
                 req.limit = tonTransactions.isEmpty() ? 5 : 20;
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (res instanceof TL_stars.StarsStatus) {
-                        TL_stars.StarsStatus r = (TL_stars.StarsStatus) res;
+                    if (res instanceof TLGen_payments_StarsStatus) {
+                        TLGen_payments_StarsStatus r = (TLGen_payments_StarsStatus) res;
                         MessagesController.getInstance(currentAccount).putUsers(r.users, false);
                         MessagesController.getInstance(currentAccount).putChats(r.chats, false);
                         // Flash X: dedupe by id, empty offset = end,
@@ -1906,8 +1915,11 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                         loadingTransactions[type] = false;
                         updateLists(true, true);
                     } else if (err != null) {
+                        tonTransactionsLastOffset = null;
                         loadingTransactions[type] = false;
-                        BulletinFactory.showError(err);
+                        if (tonRevenueAvailable) {
+                            BulletinFactory.showError(err);
+                        }
                     }
                     if (hasTransactions() != hadTransactions && updateParentList != null) {
                         updateParentList.run();
@@ -1920,14 +1932,14 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
                 if (starsLastOffset == null || !starsRevenueAvailable)
                     return;
                 loadingTransactions[type] = true;
-                TL_stars.TL_payments_getStarsTransactions req = new TL_stars.TL_payments_getStarsTransactions();
+                TLMethod_payments_getStarsTransactions req = new TLMethod_payments_getStarsTransactions();
                 req.ton = false;
                 req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
                 req.offset = starsLastOffset;
                 req.limit = starsTransactions.isEmpty() ? 5 : 20;
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (res instanceof TL_stars.StarsStatus) {
-                        TL_stars.StarsStatus r = (TL_stars.StarsStatus) res;
+                    if (res instanceof TLGen_payments_StarsStatus) {
+                        TLGen_payments_StarsStatus r = (TLGen_payments_StarsStatus) res;
                         MessagesController.getInstance(currentAccount).putUsers(r.users, false);
                         MessagesController.getInstance(currentAccount).putChats(r.chats, false);
                         // Flash X: dedupe by id, empty offset = end,
@@ -2063,7 +2075,7 @@ public class ChannelMonetizationLayout extends SiblingRecyclerPagerLayout implem
 
     /** Configures detached transaction tabs after the screen's glass source is initialized. */
     public void configureTabsGlass(BaseFragmentSimpleGlass glass) {
-        FrameLayout tabs = transactionsLayout.tabsContainer;
+        FrameLayout tabs = transactionsLayout.tabsBubble;
         tabs.setBackground(glass.factory.create(tabs)
                 .setColorProvider(BlurredBackgroundProviderImpl.simpleActionBar(resourcesProvider))
                 .setPadding(dp(9.66f)).setRadius(dp(18)));

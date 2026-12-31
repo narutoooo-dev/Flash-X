@@ -34,6 +34,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.voip.CellFlickerDrawable;
@@ -51,7 +52,7 @@ public class BlockingUpdateView extends FrameLayout implements NotificationCente
 
     private AnimatorSet progressAnimation;
 
-    private TLRPC.TL_help_appUpdate appUpdate;
+    private TLGen_help_AppUpdate_appUpdate appUpdate;
     private String fileName;
     private int accountNum;
     private int pressCount;
@@ -291,7 +292,7 @@ public class BlockingUpdateView extends FrameLayout implements NotificationCente
         progressAnimation.start();
     }
 
-    public void show(int account, TLRPC.TL_help_appUpdate update, boolean check) {
+    public void show(int account, TLGen_help_AppUpdate_appUpdate update, boolean check) {
         pressCount = 0;
         appUpdate = update;
         accountNum = account;
@@ -312,8 +313,12 @@ public class BlockingUpdateView extends FrameLayout implements NotificationCente
         NotificationCenter.getInstance(accountNum).addWeakObserver(this, NotificationCenter.fileLoaded);
         NotificationCenter.getInstance(accountNum).addWeakObserver(this, NotificationCenter.fileLoadFailed);
         NotificationCenter.getInstance(accountNum).addWeakObserver(this, NotificationCenter.fileLoadProgressChanged);
+        // Flash: re-check in every variant (Beta is not standalone).
+        // This only self-dismisses a stale blocking view when Admin
+        // turns the update off or it is installed; it never publishes
+        // the (unpublished) update sheet.
         if (check) {
-            TLRPC.TL_help_getAppUpdate req = new TLRPC.TL_help_getAppUpdate();
+            TLMethod_help_getAppUpdate req = new TLMethod_help_getAppUpdate();
             try {
                 req.source = ApplicationLoader.applicationContext.getPackageManager().getInstallerPackageName(ApplicationLoader.applicationContext.getPackageName());
             } catch (Exception ignore) {
@@ -323,14 +328,14 @@ public class BlockingUpdateView extends FrameLayout implements NotificationCente
                 req.source = "";
             }
             ConnectionsManager.getInstance(accountNum).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                if (response instanceof TLRPC.TL_help_appUpdate) {
-                    final TLRPC.TL_help_appUpdate res = (TLRPC.TL_help_appUpdate) response;
+                if (response instanceof TLGen_help_AppUpdate_appUpdate) {
+                    final TLGen_help_AppUpdate_appUpdate res = (TLGen_help_AppUpdate_appUpdate) response;
                     if (!res.can_not_skip) {
                         setVisibility(GONE);
                         SharedConfig.pendingAppUpdate = null;
                         SharedConfig.saveConfig();
                     }
-                } else if (response instanceof TLRPC.TL_help_noAppUpdate) {
+                } else if (response instanceof TLGen_help_AppUpdate_noAppUpdate) {
                     // Installed the new version (or Admin turned the
                     // update off): never keep blocking on a stale
                     // pending update.
