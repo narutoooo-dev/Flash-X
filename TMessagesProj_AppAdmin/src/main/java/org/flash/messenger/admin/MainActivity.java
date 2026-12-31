@@ -370,11 +370,14 @@ public class MainActivity extends Activity {
         try {
             android.content.pm.PackageInfo pInfo = getPackageManager()
                     .getPackageInfo(getPackageName(), 0);
+            int year = Math.max(2027,
+                    java.util.Calendar.getInstance()
+                            .get(java.util.Calendar.YEAR));
             return String.format(java.util.Locale.US,
-                    "Flash X Admin v%s\n\u00A9\uFE0F Flash Team - 2026",
-                    pInfo.versionName);
+                    "Flash X Admin v%s\n\u00A9\uFE0F Flash Team - %d",
+                    pInfo.versionName, year);
         } catch (Exception e) {
-            return "Flash X Admin\n\u00A9\uFE0F Flash Team - 2026";
+            return "Flash X Admin\n\u00A9\uFE0F Flash Team - 2027";
         }
     }
 

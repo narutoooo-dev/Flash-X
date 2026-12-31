@@ -371,8 +371,10 @@ public class ProfileWalletCardDialog extends Dialog {
     /** Owner-only card editor: gifts on the card + balance visibility. */
     private void showEditOptions() {
         final int account = fragment.getCurrentAccount();
-        // Refresh editor state first so checks reflect the server.
-        FlashWallet.refresh(account, () -> AndroidUtilities.runOnUIThread(() -> {
+        // Open instantly from cached editor state; refresh in the
+        // background so the tap never hangs on wallet_me.
+        FlashWallet.refresh(account, null);
+        {
             if (closed || dismissing || fragment.getParentActivity() == null) return;
             final String visibility = FlashWallet.cardVisibility(account);
             ItemOptions.makeOptions(fragment, editPill)
@@ -397,7 +399,7 @@ public class ProfileWalletCardDialog extends Dialog {
                             () -> saveVisibility("nobody"))
                     .setMinWidth(240)
                     .show();
-        }));
+        }
     }
 
     private void saveVisibility(String visibility) {

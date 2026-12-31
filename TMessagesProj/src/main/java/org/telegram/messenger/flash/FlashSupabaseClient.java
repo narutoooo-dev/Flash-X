@@ -2293,7 +2293,12 @@ public final class FlashSupabaseClient {
         // p_client_msg_id makes every retry safe.
         boolean walletRead = "wallet_me".equals(fn)
                 || "wallet_history".equals(fn) || "wallet_peer".equals(fn)
-                || "gram_earnings_status".equals(fn);
+                || "gram_earnings_status".equals(fn)
+                // Idempotent card set: bounded 15 s / 2 attempts so
+                // the original Save button never spins for 30 s.
+                || "wallet_card_set".equals(fn)
+                || "check_username_available".equals(fn)
+                || "set_my_profile_photo".equals(fn);
         // History pages are scroll-blocking: a 45 s deadline with
         // 4 attempts read as a hung chat. 20 s / 3 attempts with
         // the bridge watchdog + screen retry keeps the spinner
@@ -2336,6 +2341,8 @@ public final class FlashSupabaseClient {
         // labelled (breaker class + pre-refresh + priority).
         int attempts = parkedSend ? Integer.MAX_VALUE
                 : "wallet_transfer".equals(fn) ? 4
+                : "wallet_card_set".equals(fn)
+                        || "set_my_profile_photo".equals(fn) ? 2
                 : walletRead ? 1
                 : "flash_presence_heartbeat".equals(fn) ? 1
                 : historyRead ? 3

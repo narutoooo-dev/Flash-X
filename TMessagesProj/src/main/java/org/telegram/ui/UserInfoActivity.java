@@ -587,11 +587,16 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
 
     /** Same editor as the profile card dialog: card gifts + visibility. */
     private void showWalletCardOptions(View view) {
+        // Open instantly from cached editor state; refresh in the
+        // background (2026-12-31: gating the tap on wallet_me read
+        // as a hang on slow networks).
         FlashWallet.refresh(currentAccount, () -> AndroidUtilities.runOnUIThread(() -> {
-            if (getParentActivity() == null) return;
             if (listView != null && listView.adapter != null) {
                 listView.adapter.update(true);
             }
+        }));
+        {
+            if (getParentActivity() == null) return;
             final String visibility = FlashWallet.cardVisibility(currentAccount);
             ItemOptions.makeOptions(this, view)
                     .add(R.drawable.menu_gift, getString(R.string.WalletCardGifts), () -> {
@@ -616,7 +621,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
                             () -> saveWalletVisibility("nobody"))
                     .setMinWidth(240)
                     .show();
-        }));
+        }
     }
 
     private void saveWalletVisibility(String visibility) {
