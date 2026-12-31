@@ -983,6 +983,12 @@ public final class FlashBridge {
                     }
                 });
     }
+    static void afterNumberChange() {
+        forceSelfProfileFetch[currentAccount()] = true;
+        lastSelfProfileFetchAt[currentAccount()] = 0;
+        ensureSelfProfile(null);
+    }
+
     // photo-n-regression (13.4.24 device report): the previous round
     // healed the profile DATA but never PUBLISHED it. Every self
     // path called MessagesController.putUser(self, true) -- upstream
