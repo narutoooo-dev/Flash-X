@@ -80,6 +80,13 @@ public final class FlashUnwired {
                 FlashBridge.ok(cb, new TLGen_bots_PopularAppBots());
             } else if (object instanceof TLMethod_bots_getBotRecommendations) {
                 FlashBridge.ok(cb, new TLGen_users_Users_users());
+            } else if (object instanceof TLMethod_bots_checkUsername) {
+                // Original Create Bot sheet username check: same
+                // server availability rule as account.checkUsername
+                // (was unhandled -> FLASH_UNSUPPORTED, create stayed
+                // blocked; audit 2026-12-31).
+                FlashBridge.checkUsername(
+                        ((TLMethod_bots_checkUsername) object).username, cb);
             } else {
                 return false;
             }

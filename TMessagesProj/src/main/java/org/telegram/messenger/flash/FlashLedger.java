@@ -2378,7 +2378,11 @@ public final class FlashLedger {
                 return;
             }
             try {
-                rpc("bot_mint_token",
+                // Owner-checked wrapper: bot_mint_token itself is
+                // service-role only with no owner check inside, so
+                // calling it directly always failed (audit
+                // 2026-12-31, migration 202612310010).
+                rpc("flash_export_bot_token",
                         new JSONObject().put("p_bot", botId),
                         minted -> {
                             String token = null;
@@ -2388,7 +2392,7 @@ public final class FlashLedger {
                                     token = (String) value;
                                 } else if (value instanceof JSONObject) {
                                     token = ((JSONObject) value)
-                                            .optString("bot_mint_token",
+                                            .optString("flash_export_bot_token",
                                                     null);
                                 }
                             }

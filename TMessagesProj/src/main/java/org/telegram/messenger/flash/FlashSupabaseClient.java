@@ -461,6 +461,13 @@ public final class FlashSupabaseClient {
             case "select:bots": case "select:chats":
             case "select:messages": case "update:messages":
             case "update:polls":
+            // User-initiated settings read/write (privacy, notify,
+            // global privacy): tiny, and shedding them made the
+            // original Privacy screen show its flood alert
+            // ("too many requests") for ANY save error while the
+            // breaker was open (2026-12-31).
+            case "select:user_settings":
+            case "upsert:user_settings":
             case "select:gift_ownership":
             case "select:gifts_catalog":
             case "flash_gifts_home":
@@ -2164,12 +2171,19 @@ public final class FlashSupabaseClient {
     public void upsert(String table, String onConflict, JSONObject row,
                        Callback<JSONArray> callback) {
         upsert(table, onConflict, row,
-                withDeadline("upsert:" + table, 30_000, callback), false);
+                withDeadline("upsert:" + table, 30_000, callback), 0);
     }
 
     private void upsert(String table, String onConflict, JSONObject row,
-                        Callback<JSONArray> callback, boolean retried) {
-        if (!retried && breakerRemainingMs() > 0) {
+                        Callback<JSONArray> callback, int attempt) {
+        // Merge-duplicates upsert is idempotent: the same row can be
+        // re-sent safely, so transient 429/408/5xx/transport outcomes
+        // retry bounded (1 s, 3 s) instead of failing a user-initiated
+        // settings save on the first blip -- the original Privacy
+        // screen renders any such error as its flood alert
+        // ("too many requests", 2026-12-31).
+        if (attempt == 0 && !breakerCritical("upsert:" + table)
+                && breakerRemainingMs() > 0) {
             safeError(callback, -3, "FLASH_SERVER_BUSY");
             return;
         }
@@ -2210,16 +2224,30 @@ public final class FlashSupabaseClient {
             } catch (HttpError e) {
                 reportHttp(e.code);
                 breakerNoteHttp(e.code);
-                if (e.code == 401 && !retried && refreshToken != null
+                if (e.code == 401 && attempt == 0 && refreshToken != null
                         && refreshOnce(sentToken, false)) {
-                    upsert(table, onConflict, row, callback, true);
+                    upsert(table, onConflict, row, callback, 1);
+                } else if ((e.code == 429 || e.code == 408
+                        || e.code >= 500) && attempt < 2) {
+                    retryScheduler.schedule(() -> upsert(table,
+                            onConflict, row, callback, attempt + 1),
+                            attempt == 0 ? 1000 : 3000,
+                            java.util.concurrent.TimeUnit.MILLISECONDS);
                 } else {
                     safeError(callback, e.code, e.getMessage());
                 }
             } catch (Exception e) {
                 FlashConnection.onTransportFailure(account);
                 breakerFailure();
-                safeError(callback, -1, String.valueOf(e.getMessage()));
+                if (attempt < 2) {
+                    retryScheduler.schedule(() -> upsert(table,
+                            onConflict, row, callback, attempt + 1),
+                            attempt == 0 ? 1000 : 3000,
+                            java.util.concurrent.TimeUnit.MILLISECONDS);
+                } else {
+                    safeError(callback, -1,
+                            String.valueOf(e.getMessage()));
+                }
             }
         });
         } catch (java.util.concurrent.RejectedExecutionException e) {
