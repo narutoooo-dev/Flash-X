@@ -46,6 +46,7 @@ import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.ForegroundDetector;
 import org.telegram.ui.Components.ItemOptions;
@@ -383,7 +384,7 @@ public class ApplicationLoader extends Application {
             UserConfig.getInstance(selected).loadConfig();
             MessagesController.getInstance(selected);
             SharedConfig.pushStringStatus = "__FIREBASE_GENERATING_SINCE_" + ConnectionsManager.getInstance(selected).getCurrentTime() + "__";
-            TLRPC.User user = UserConfig.getInstance(selected).getCurrentUser();
+            TLGen_User user = UserConfig.getInstance(selected).getCurrentUser();
             if (user != null) {
                 MessagesController.getInstance(selected).putUser(user, true);
                 SendMessagesHelper.getInstance(selected).checkUnsentMessages();
@@ -1014,7 +1015,7 @@ public class ApplicationLoader extends Application {
         return exists;
     }
 
-    public boolean showUpdateAppPopup(Context context, TLRPC.TL_help_appUpdate update, int account) {
+    public boolean showUpdateAppPopup(Context context, TLGen_help_AppUpdate_appUpdate update, int account) {
         return false;
     }
 
@@ -1029,11 +1030,7 @@ public class ApplicationLoader extends Application {
         return null;
     }
 
-    public TLRPC.Update parseTLUpdate(int constructor) {
-        return null;
-    }
-
-    public void processUpdate(int currentAccount, TLRPC.Update update) {
+    public void processUpdate(int currentAccount, TLGen_Update update) {
 
     }
 
