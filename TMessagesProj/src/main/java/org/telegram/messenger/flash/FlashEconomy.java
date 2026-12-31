@@ -560,6 +560,25 @@ public final class FlashEconomy {
 
     /** GRAM wallet ledger for the Monetization GRAM tab. */
     private static void gramTransactions(int offset, int limit, RequestDelegate cb) {
+        // Balance line = GRAM wallet balance (wallet_me), never a
+        // hard-coded 0 over a funded wallet (2026-12-31).
+        FlashBridge.client().rpc("wallet_me", new JSONObject(),
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        JSONObject o = rows != null && rows.length() > 0
+                                ? rows.optJSONObject(0) : null;
+                        gramTransactionsPage(offset, limit,
+                                o == null ? 0 : Math.max(0,
+                                        o.optLong("balance", 0)), cb);
+                    }
+                    @Override public void onError(int code, String msg) {
+                        gramTransactionsPage(offset, limit, 0, cb);
+                    }
+                });
+    }
+
+    private static void gramTransactionsPage(int offset, int limit,
+            long walletBalance, RequestDelegate cb) {
         try {
             JSONObject args = new JSONObject().put("p_limit", limit).put("p_offset", offset);
             FlashBridge.client().rpc("wallet_history", args,
@@ -567,7 +586,7 @@ public final class FlashEconomy {
                         @Override public void onSuccess(JSONArray rows) {
                             TLGen_payments_StarsStatus res =
                                     new TLGen_payments_StarsStatus_starsStatus();
-                            res.balance = tonAmount(0);
+                            res.balance = tonAmount(walletBalance);
                             res.next_offset = "";
                             JSONArray history = null;
                             if (rows != null && rows.length() > 0) {
@@ -609,7 +628,7 @@ public final class FlashEconomy {
                         @Override public void onError(int code, String msg) {
                             TLGen_payments_StarsStatus res =
                                     new TLGen_payments_StarsStatus_starsStatus();
-                            res.balance = tonAmount(0);
+                            res.balance = tonAmount(walletBalance);
                             res.next_offset = "";
                             FlashBridge.ok(cb, res);
                         }
@@ -617,16 +636,16 @@ public final class FlashEconomy {
         } catch (Exception e) {
             TLGen_payments_StarsStatus res =
                     new TLGen_payments_StarsStatus_starsStatus();
-            res.balance = tonAmount(0);
+            res.balance = tonAmount(walletBalance);
             res.next_offset = "";
             FlashBridge.ok(cb, res);
         }
     }
 
-    /** GRAM (earnings) balance for getStarsStatus ton=true: the
-     *  Gift Market header's second line and the Gram Earnings
-     *  screen. Server pot is gram_earnings_status.available_nano;
-     *  the GRAM wallet itself is shown by the wallet screens. */
+    /** GRAM balance for getStarsStatus ton=true: the Gift Market
+     *  header's second line. This is the internal GRAM wallet
+     *  balance (wallet_balance_nano), the same balance the wallet
+     *  screens show -- never the Stars-earnings pot. */
     private static void gramStatus(RequestDelegate cb) {
         try {
             FlashBridge.client().rpc("gram_earnings_status",
@@ -643,9 +662,13 @@ public final class FlashEconomy {
                             }
                             TLGen_payments_StarsStatus res =
                                     new TLGen_payments_StarsStatus_starsStatus();
+                            // Gift Market GRAM line = the GRAM wallet
+                            // balance itself (2026-12-31: it read the
+                            // Stars-earnings pot, so a funded wallet
+                            // showed 0 in the market header).
                             res.balance = tonAmount(o == null ? 0
                                     : Math.max(0, o.optLong(
-                                            "available_nano", 0)));
+                                            "wallet_balance_nano", 0)));
                             res.flags |= 1 << 3; // history present (empty)
                             FlashBridge.ok(cb, res);
                         }
