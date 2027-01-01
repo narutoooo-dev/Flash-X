@@ -4122,6 +4122,87 @@ public final class FlashExtra {
         return 0;
     }
 
+
+    // Freeze ban -> original AccountFrozen surface. The server
+    // my_freeze_status() result was stored in FlashBridge but never
+    // reached AppGlobalConfig freeze_since_date/freeze_until_date,
+    // so MessagesController.isFrozen() stayed false, the original
+    // frozen bottom overlay/dialog never showed, and a frozen
+    // first-send went to the server and came back as a red failed
+    // message. Feed the original config keys from the server freeze
+    // row (and keep them in every app-config answer, whose absent
+    // keys reset to default) so the original overlay + tap dialog
+    // render exactly as upstream.
+    public static boolean accountFrozenNow() {
+        try {
+            FlashBridge.loadMyFreeze();
+            long[] epochs = freezeEpochs();
+            if (epochs == null) return false;
+            applyFreezeConfig(epochs);
+            return epochs[0] != 0 && epochs[1] != 0;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** {since, until} epoch seconds, {0,0} known not frozen,
+     *  null freeze status not loaded yet. */
+    private static long[] freezeEpochs() {
+        JSONObject freeze = FlashBridge.selfFreeze();
+        if (freeze == null) return null;
+        JSONObject account = freeze.optJSONObject("account");
+        if (account == null || !account.optBoolean("active")) {
+            return new long[]{0, 0};
+        }
+        long since = FlashBridge.epochSeconds(
+                account.optString("starts_at", ""));
+        if (since <= 0) {
+            since = System.currentTimeMillis() / 1000;
+        }
+        String endsAt = account.optString("ends_at", "");
+        long until = endsAt.isEmpty() || "null".equals(endsAt)
+                || account.optBoolean("permanent")
+                ? 0 : FlashBridge.epochSeconds(endsAt);
+        if (until <= since) {
+            // Permanent freeze (ends_at null): original dialog
+            // always prints an appeal-before date; use a far date
+            // rather than implying imminent deletion. The server
+            // restriction text still says permanent until an admin
+            // lifts it.
+            until = since + 10L * 365 * 24 * 3600;
+        }
+        return new long[]{since, until};
+    }
+
+    private static void applyFreezeConfig(long[] epochs) {
+        try {
+            int account = FlashBridge.currentAccount();
+            org.telegram.messenger.MessagesController controller =
+                    org.telegram.messenger.MessagesController
+                            .getInstance(account);
+            if (controller.config.freezeSinceDate.get() == epochs[0]
+                    && controller.config.freezeUntilDate.get()
+                            == epochs[1]) {
+                return;
+            }
+            TLGen_JSONValue_jsonObject object =
+                    new TLGen_JSONValue_jsonObject();
+            addJson(object, "freeze_since_date", epochs[0]);
+            addJson(object, "freeze_until_date", epochs[1]);
+            android.content.SharedPreferences prefs =
+                    org.telegram.messenger.ApplicationLoader
+                            .applicationContext.getSharedPreferences(
+                                    account == 0 ? "mainconfig"
+                                            : "mainconfig" + account,
+                                    android.content.Context.MODE_PRIVATE);
+            android.content.SharedPreferences.Editor editor =
+                    prefs.edit();
+            controller.config.apply(editor, object);
+            editor.apply();
+            controller.config.dispatchChanges();
+        } catch (Throwable ignored) {}
+    }
+
     private static TLGen_JSONValue appConfigJson(JSONArray limits,
             JSONObject extraFeatures) {
         // Long-post state is process-cached by the getAppConfig
@@ -4132,6 +4213,28 @@ public final class FlashExtra {
         // AppGlobalConfig defaults stargifts_blocked=true and GiftSheet
         // hides the whole gift catalog while it is true, so our server
         // must explicitly unblock it or no gift entry point shows gifts.
+        // Frozen account: original freeze_since/until config keys
+        // (see accountFrozenNow). Absent keys reset to default on
+        // every app-config apply, so they must ride every answer;
+        // while the freeze status is still loading, echo the
+        // current config instead of clearing a known freeze.
+        FlashBridge.loadMyFreeze();
+        long[] freezeEpochs = freezeEpochs();
+        if (freezeEpochs == null) {
+            try {
+                org.telegram.messenger.MessagesController controller =
+                        org.telegram.messenger.MessagesController
+                                .getInstance(
+                                        FlashBridge.currentAccount());
+                freezeEpochs = new long[]{
+                        controller.config.freezeSinceDate.get(),
+                        controller.config.freezeUntilDate.get()};
+            } catch (Throwable ignored) {
+                freezeEpochs = new long[]{0, 0};
+            }
+        }
+        addJson(res, "freeze_since_date", freezeEpochs[0]);
+        addJson(res, "freeze_until_date", freezeEpochs[1]);
         addJsonBool(res, "stargifts_blocked", false);
         // Stars purchase runs on our server (Admin packages + manual
         // Vodafone Cash proof/Admin approve). AppGlobalConfig defaults

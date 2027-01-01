@@ -8649,7 +8649,7 @@ public class ChatActivity extends BaseFragment implements
         bottomChannelButtonsLayout.getContainer().addView(bottomOverlayLinksText, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
         ThemeBind.selectorBackground(bottomOverlayLinksText, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL), null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
         bottomOverlayLinksText.setOnClickListener(v -> {
-            if (chatMode == MODE_DEFAULT && getMessagesController().config.freezeUntilDate.get() > getConnectionsManager().getCurrentTime() && !AccountFrozenAlert.isSpamBot(currentAccount, currentUser)) {
+            if (chatMode == MODE_DEFAULT && (getMessagesController().config.freezeUntilDate.get() > getConnectionsManager().getCurrentTime() || org.telegram.messenger.flash.FlashExtra.accountFrozenNow()) && !AccountFrozenAlert.isSpamBot(currentAccount, currentUser)) {
                 AccountFrozenAlert.show(getContext(), currentAccount, getResourceProvider());
             }
         });
@@ -23630,6 +23630,41 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    // Flash X freeze policy (server guard_freeze_message): a frozen
+    // account may still reply in chats that already existed, but
+    // cannot send the first message to someone new, start a new
+    // chat, or use bots. The original frozen bottom overlay (tap ->
+    // AccountFrozenAlert dialog) therefore replaces the composer
+    // only where the first send is actually forbidden; existing
+    // conversations keep the normal composer instead of producing
+    // a red failed message.
+    private boolean frozenFirstSendBlocked() {
+        if (currentUser != null && UserObject.isUserSelf(currentUser)) {
+            return false;
+        }
+        if (currentUser != null && currentUser.bot) {
+            return true;
+        }
+        if (messages != null) {
+            for (int i = 0; i < messages.size(); i++) {
+                MessageObject message = messages.get(i);
+                if (message == null || message.isOut()
+                        || message.isSponsored()) {
+                    continue;
+                }
+                if (message.messageOwner != null
+                        && message.messageOwner.action != null) {
+                    continue;
+                }
+                return false;
+            }
+            if (currentChat != null && !messages.isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void didReceivedNotification2(int id, int account, final Object... args) {
         if (id == NotificationCenter.invalidateMotionBackground) {
             if (chatListView != null) {
@@ -29766,7 +29801,7 @@ public class ChatActivity extends BaseFragment implements
         boolean showSuggestButton = false;
         boolean showSearchButton = chatMode == MODE_DEFAULT && ChatObject.isChannelOrGiga(currentChat);
         boolean showGigaGroupButton = false;
-        if (chatMode == MODE_DEFAULT && getMessagesController().isFrozen() && !AccountFrozenAlert.isSpamBot(currentAccount, currentUser)) {
+        if (chatMode == MODE_DEFAULT && (getMessagesController().isFrozen() || org.telegram.messenger.flash.FlashExtra.accountFrozenNow()) && frozenFirstSendBlocked() && !AccountFrozenAlert.isSpamBot(currentAccount, currentUser)) {
             if (bottomOverlayStartButton != null) {
                 bottomOverlayStartButton.setVisibility(View.INVISIBLE);
             }
