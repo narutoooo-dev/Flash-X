@@ -147,14 +147,14 @@ android {
     // code 7428 (displayed scale) + name 13.4.13. Users on
     // 13.4.10/7425 see the update; after installing 13.4.13/7428
     // neither code nor name is newer, so no update loop.
-    defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE) + 1
+    defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE) + 2
 
     defaultConfig {
         minSdk 23
         targetSdk 36
         // Single source: gradle.properties (was stale 13.4.13
         // while BUILD_VERSION_STRING moved on; fixed 13.4.29).
-        versionName APP_VERSION_NAME
+        versionName '13.5.6'
         ndkVersion "27.2.12479018"
 
         multiDexEnabled true
@@ -186,6 +186,7 @@ telegramApp {
 }
 
 apply plugin: 'com.google.gms.google-services'
+
 
 
 
