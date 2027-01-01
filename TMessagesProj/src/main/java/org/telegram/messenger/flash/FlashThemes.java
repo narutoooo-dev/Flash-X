@@ -4532,7 +4532,9 @@ final class FlashThemes {
             // animation document: the old static-icon-only hash
             // kept a stale cache when only the animated art or
             // premium flag changed (static/ugly reactions).
-            long hash = 0x040862L;
+            // Version bump: drop stale static-only reaction
+            // caches so original select/effect animations load.
+            long hash = 0x20270101L;
             for (TLGen_AvailableReaction r : res.reactions) {
                 hash = hash * 31 + normalizeReaction(r.reaction)
                         .hashCode();

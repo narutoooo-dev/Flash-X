@@ -15595,13 +15595,27 @@ public final class FlashBridge {
                     if (user.contact || user.self) res.my_results.add(peer);
                     else res.results.add(peer);
                 }
-                String botQ = q.replaceAll("[^A-Za-z0-9_ ]", "").trim();
+                // Keep Arabic: stripping it made the official Stars
+                // example bots (Arabic description/commands) vanish
+                // from Arabic search, and a raw space inside or=()
+                // broke the PostgREST filter entirely.
+                String botQ = q.replaceAll("[,()*%\\\\]", " ").trim();
                 if (botQ.isEmpty()) {
                     searchChats(repo, q, res, cb);
                     return;
                 }
-                selectBots("is_active=eq.true&or=(username.ilike.*" + botQ
-                                + "*,display_name.ilike.*" + botQ
+                String botEnc;
+                try {
+                    botEnc = java.net.URLEncoder.encode(botQ, "UTF-8")
+                            .replace("+", "%20");
+                } catch (Exception e) {
+                    botEnc = botQ.replace(" ", "%20");
+                }
+                selectBots("is_active=eq.true&or=(username.ilike.*"
+                                + botEnc
+                                + "*,display_name.ilike.*" + botEnc
+                                + "*,description.ilike.*" + botEnc
+                                + "*,commands_text.ilike.*" + botEnc
                                 + "*)&limit=30",
                         new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray bots) {
@@ -16097,7 +16111,14 @@ public final class FlashBridge {
                 int stars = (int) Math.max(1,
                         row.optLong("stars_amount", 1));
                 count.count += stars;
-                if (mine) count.chosen = true;
+                if (mine && !count.chosen) {
+                    // FLAG_0 carries chosen+chosen_order in storage;
+                    // setting chosen alone lost the paid chip state
+                    // on reload (reaction did not persist).
+                    count.chosen = true;
+                    count.flags |= 1;
+                    count.chosen_order = chosenOrder++;
+                }
                 if (userId != null) {
                     // Paid privacy (original sheet): anonymous hides
                     // the peer, peer mode shows the chosen channel.
