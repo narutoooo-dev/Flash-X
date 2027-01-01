@@ -235,11 +235,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         glassDrawable = factory.create(this)
                 .setColorProvider(colorProvider)
                 .setPadding(dp(6));
-        if (isForum) {
-            glassDrawable.setRadius(dp(18.33f), dp(23), dp(23), dp(18.33f));
-        } else {
-            glassDrawable.setRadius(dp(23));
-        }
+        // Flash: the forum/topic header pill used smaller left radii,
+        // which rendered as a square bar sticking out of its edges
+        // beside the back button. Use the same full pill radius as a
+        // normal chat header so the bar stays inside its bounds.
+        glassDrawable.setRadius(dp(23));
 
 
         glassDrawableBack = factory.create(this)
@@ -1373,9 +1373,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             searchFieldVisibleAlpha = (float) anm.getAnimatedValue();
 
             if (glassDrawable != null && glassModeIsForum) {
-                final float r1 = dp(23);
-                final float r2 = lerp(dp(18.33f), dp(23), searchFieldVisibleAlpha);
-                glassDrawable.setRadius(r2, r1, r1, r2);
+                // Flash: keep the full pill radius during search too.
+                glassDrawable.setRadius(dp(23));
                 invalidate();
             }
 

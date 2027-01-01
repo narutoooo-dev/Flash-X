@@ -49,6 +49,7 @@ import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.ColoredImageSpan;
 import org.telegram.ui.Components.CombinedDrawable;
 import org.telegram.ui.Components.LetterDrawable;
+import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.TopicsFragment;
 
 import java.util.ArrayList;
@@ -283,7 +284,28 @@ public class ForumUtilities {
     public static void openTopic(BaseFragment baseFragment, long chatId, TLRPC.TL_forumTopic topic, int fromMessageId) {
         ChatActivity chatActivity = getChatActivityForTopic(baseFragment, chatId, topic, fromMessageId, new Bundle());
         if (chatActivity != null) {
-            baseFragment.presentFragment(chatActivity);
+            // Flash: opening a topic from the sliding topics preview
+            // (RightSlidingDialogContainer inside DialogsActivity) used
+            // to present the chat over DialogsActivity and leave the
+            // preview alive underneath it -- its header ("Show as List")
+            // ghosted over the chat, e.g. in chat search. Same pattern
+            // as TopicsFragment.finishDialogRightSlidingPreviewOnTransitionEnd:
+            // mark the preview to finish when the chat transition ends
+            // (DialogsActivity handles the end callback); clear the mark
+            // if the present is refused so a later transition is not
+            // affected.
+            DialogsActivity dialogsActivity = baseFragment instanceof TopicsFragment
+                    ? ((TopicsFragment) baseFragment).parentDialogsActivity : null;
+            boolean fromRightSlidingPreview = dialogsActivity != null
+                    && dialogsActivity.rightSlidingDialogContainer != null
+                    && dialogsActivity.rightSlidingDialogContainer.getFragment() == baseFragment;
+            if (fromRightSlidingPreview) {
+                dialogsActivity.setFinishRightSlidingPreviewOnNextCoverTransitionEnd(true);
+            }
+            boolean presented = baseFragment.presentFragment(chatActivity);
+            if (!presented && fromRightSlidingPreview) {
+                dialogsActivity.setFinishRightSlidingPreviewOnNextCoverTransitionEnd(false);
+            }
         }
     }
 

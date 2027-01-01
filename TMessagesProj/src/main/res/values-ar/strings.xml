@@ -1486,10 +1486,11 @@
     <string name="UnknownError">خطأ غير معروف</string>
     <string name="VideoConvertFail">تعذرت معالجة ملف الفيديو.</string>
     <string name="VideoSavedHint">حُفظ الفيديو في المعرض</string>
+    <string name="ActionSuggestPhoto">الصورة المقترحة</string>
+    <string name="ActionSuggestPhotoFromYouDescription">اقترحتَ على %s استخدام هذه الصورة لحسابه</string>
+    <string name="ActionSuggestPhotoToYouDescription">يقترح عليك %s استخدام هذه الصورة لحسابك</string>
+    <string name="ActionSuggestPhotoShort">صورة ملف شخصي مقترحة</string>
+    <string name="ViewPhotoAction">عرض الصورة</string>
+    <string name="TranslateToButton">الترجمة إلى %s</string>
+    <string name="TranslateToButtonOther">الترجمة إلى %s</string>
 </resources>
-
-
-
-
-
-

@@ -3555,6 +3555,7 @@ final class FlashChats {
         String[] known = {"CHAT_ADMIN_REQUIRED", "USERNAME_OCCUPIED",
                 "USERNAME_INVALID", "CHAT_ID_INVALID", "USER_NOT_PARTICIPANT",
                 "INVITE_HASH_INVALID", "INVITE_HASH_EXPIRED",
+                "INVITE_REQUEST_SENT",
                 "USER_BANNED_IN_CHANNEL", "LINK_NOT_MODIFIED",
                 "CHANNEL_INVALID", "TOPIC_DELETED",
                 "CHANNEL_ALREADY_LINKED", "CHANNELS_TOO_MUCH",
@@ -3603,6 +3604,14 @@ final class FlashChats {
     }
 
     private static void chatUpdates(String chatId, RequestDelegate cb) {
+        chatUpdates(chatId, cb, false);
+    }
+
+    // inviteResult wraps the updates in chatInviteJoinResultOk, the
+    // result type messages.importChatInvite consumers (JoinGroupAlert)
+    // wait for to open the chat; other callers keep plain Updates.
+    private static void chatUpdates(String chatId, RequestDelegate cb,
+                                    boolean inviteResult) {
         if (chatId == null) {
             FlashBridge.err(cb, 400, "CHAT_ID_INVALID");
             return;
@@ -3612,7 +3621,14 @@ final class FlashChats {
         FlashBridge.loadChats(ids, chats -> {
             TLGen_Updates_updates res = new TLGen_Updates_updates();
             res.chats.addAll(chats);
-            FlashBridge.ok(cb, res);
+            if (inviteResult) {
+                TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultOk ok =
+                        new TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultOk();
+                ok.updates = res;
+                FlashBridge.ok(cb, ok);
+            } else {
+                FlashBridge.ok(cb, res);
+            }
             FlashBridge.loadDialogs(null);
         });
     }
@@ -4337,22 +4353,14 @@ final class FlashChats {
                                 return;
                             }
                             if ("requested".equals(status)) {
-                                // Original join-request state: a pending
-                                // request, not a joined dialog.
-                                TLGen_Updates_updates res = new TLGen_Updates_updates();
-                                ArrayList<String> ids = new ArrayList<>();
-                                ids.add(chatId);
-                                FlashBridge.loadChats(ids, chats -> {
-                                    for (TLGen_Chat chat : chats) {
-                                        chat.left = true;
-                                        chat.join_request = true;
-                                    }
-                                    res.chats.addAll(chats);
-                                    FlashBridge.ok(cb, res);
-                                });
+                                // Original join-request state: consumers
+                                // (JoinGroupAlert) wait for this error to
+                                // show the request-sent bulletin instead
+                                // of opening the chat.
+                                FlashBridge.err(cb, 400, "INVITE_REQUEST_SENT");
                                 return;
                             }
-                            chatUpdates(chatId, cb);
+                            chatUpdates(chatId, cb, true);
                         }
                         @Override public void onError(int code, String msg) {
                             settingsError(cb, code, msg);

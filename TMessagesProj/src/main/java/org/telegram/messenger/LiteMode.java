@@ -67,18 +67,17 @@ public class LiteMode {
         FLAG_ANIMATED_EMOJI_KEYBOARD_PREMIUM |
         FLAG_ANIMATED_EMOJI_REACTIONS_PREMIUM |
         FLAG_ANIMATED_EMOJI_CHAT |
-        FLAG_CHAT_FORUM_TWOCOLUMN |
         FLAG_CALLS_ANIMATIONS |
         FLAG_AUTOPLAY_VIDEOS |
         FLAG_AUTOPLAY_GIFS |
         FLAG_CHAT_THANOS |
         FLAG_PARTICLES
-    ); // 204383
+    ); // 204319 -- Flash: FLAG_CHAT_FORUM_TWOCOLUMN is not a default
+       // (see PRESET_HIGH); it stays toggleable in Lite settings.
     public static int PRESET_HIGH = (
         FLAGS_ANIMATED_STICKERS |
         FLAGS_ANIMATED_EMOJI |
         FLAG_CHAT_BACKGROUND |
-        FLAG_CHAT_FORUM_TWOCOLUMN |
         FLAG_CHAT_SPOILER |
         FLAG_CHAT_BLUR |
         FLAG_CHAT_SCALE |
@@ -87,7 +86,17 @@ public class LiteMode {
         FLAG_AUTOPLAY_VIDEOS |
         FLAG_AUTOPLAY_GIFS |
         FLAG_PARTICLES
-    ); // 262143
+    ); // 262079 -- Flash: FLAG_CHAT_FORUM_TWOCOLUMN removed from the
+       // defaults. On a phone the two-column forum mode leaves a 76dp
+       // avatar strip beside the topics list, so the list neither fills
+       // the screen nor stays inside the edges like the original; with
+       // the flag off DialogsActivity presents TopicsFragment full
+       // screen. The flag itself and FLAGS_CHAT grouping are kept, so it
+       // can still be enabled from Lite settings, and tablets are
+       // unaffected (isEnabled() always returns true for it there).
+       // Note: an already-saved lite_mode6 value keeps its bit until
+       // the user toggles it or re-applies a preset; presets are the
+       // default for fresh installs / preset selection only.
     public static int PRESET_POWER_SAVER = 0;
 
     private static int BATTERY_LOW = 10;
@@ -251,6 +260,12 @@ public class LiteMode {
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
+                // Flash: server-pushed preset masks must not silently
+                // restore the two-column forum default on phones (see
+                // PRESET_HIGH); users can still enable it in Lite
+                // settings, and tablets always have it via isEnabled().
+                PRESET_MEDIUM &= ~FLAG_CHAT_FORUM_TWOCOLUMN;
+                PRESET_HIGH &= ~FLAG_CHAT_FORUM_TWOCOLUMN;
             } else if ("battery_low".equals(kv.key) && kv.value instanceof TLGen_JSONValue_jsonArray) {
                 ArrayList<TLGen_JSONValue> array = ((TLGen_JSONValue_jsonArray) kv.value).value;
                 try {
@@ -340,6 +355,19 @@ public class LiteMode {
                     }
                 }
             }
+        }
+
+        // Flash one-time self-heal: existing installs saved lite_mode6
+        // with the forum two-column bit from the old presets, so the
+        // topics list kept opening as a right-offset panel with the chat
+        // list strip showing beside it. Clear the bit once; the flag
+        // stays available in Lite settings for anyone who wants it back.
+        if (!preferences.contains("flash_forum_twocolumn_default_off_v1")) {
+            int saved = preferences.getInt("lite_mode6", defaultValue);
+            preferences.edit()
+                .putInt("lite_mode6", saved & ~FLAG_CHAT_FORUM_TWOCOLUMN)
+                .putBoolean("flash_forum_twocolumn_default_off_v1", true)
+                .apply();
         }
 
         int prevValue = value;

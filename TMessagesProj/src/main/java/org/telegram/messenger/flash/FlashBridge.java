@@ -2240,6 +2240,100 @@ public final class FlashBridge {
         return true;
     }
 
+    /** Synthesize a lost send ack from the realtime own-echo row.
+     *  Runs ~10 s after the echo; a real ack in the meantime (the
+     *  normal case) removes the pending entry and this is a no-op.
+     *  Delivery goes through ok(wrapped, updates): the wrapped
+     *  callback's delivered CAS is the single once-guard shared
+     *  with the real ack, and it also removes the pending key,
+     *  wakes coalesced waiters and releases the per-chat FIFO.
+     *  A late real ack afterwards is dropped by that same guard;
+     *  its pre-callback side effects (fetch-newer, poll attach)
+     *  are idempotent and are also run here, since a truly lost
+     *  ack never ran them. */
+    private static void healPendingSendAck(String pendingKey,
+                                           JSONObject echoMsg) {
+        try {
+            PendingSendAck pending = pendingSendAcks.get(pendingKey);
+            if (pending == null || pending.delivered.get()
+                    || !pendingSendKeys.contains(pendingKey)
+                    || pending.account != currentAccount()
+                    || pending.peer == null || echoMsg == null) {
+                return;
+            }
+            FileLog.e("FlashBridge send ack lost, healing from "
+                    + "realtime echo account=" + pending.account
+                    + " kind=" + pending.kind);
+            seenMessageIds[currentAccount()].add(
+                    echoMsg.optString("id"));
+            registerMessageRow(echoMsg);
+            historyPrefetch[currentAccount()].remove(pending.chatUuid);
+            historyPrefetchAt[currentAccount()]
+                    .remove(pending.chatUuid);
+            // Side effects the lost ack would have run.
+            fetchNewerMessages(pending.chatUuid, pending.peer,
+                    (int) echoMsg.optLong("seq", 0));
+            attachEntitiesAndPoll(echoMsg, null, pending.kind,
+                    pending.media, () -> {});
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
+            TLRPC.Message message = toMessage(echoMsg, pending.peer);
+            // Same unread truth as the real ack: one tick until
+            // the recipient marker passes it; self chat and own
+            // channel post are the exceptions.
+            String sentType = chatTypeOf(pending.chatUuid);
+            boolean selfChat = pending.peer instanceof
+                    TLGen_Peer_peerUser
+                    && client().getUserId() != null
+                    && client().getUserId().equals(
+                            uuidForLong(pending.peer.user_id));
+            message.unread = !selfChat
+                    && !"channel".equals(sentType);
+            Integer inPrev = inboxSeqByChat[currentAccount()]
+                    .get(pending.chatUuid);
+            inboxSeqByChat[currentAccount()].put(pending.chatUuid,
+                    inPrev == null ? message.id
+                            : Math.max(inPrev, message.id));
+            if (pending.randomId != 0) {
+                TLGen_Update_updateMessageID idUpdate =
+                        new TLGen_Update_updateMessageID();
+                idUpdate.id = message.id;
+                idUpdate.random_id = pending.randomId;
+                updates.updates.add(idUpdate);
+            }
+            boolean scheduled = pending.scheduleDate != 0x7FFFFFFE
+                    && pending.scheduleDate
+                            > System.currentTimeMillis() / 1000;
+            if (scheduled) {
+                TLGen_Update_updateNewScheduledMessage update =
+                        new TLGen_Update_updateNewScheduledMessage();
+                update.message = message;
+                updates.updates.add(update);
+            } else if (pending.peer instanceof
+                    TLGen_Peer_peerChannel) {
+                TLGen_Update_updateNewChannelMessage update =
+                        new TLGen_Update_updateNewChannelMessage();
+                update.message = message;
+                update.pts = message.id;
+                update.pts_count = 1;
+                updates.updates.add(update);
+            } else {
+                TLGen_Update_updateNewMessage update =
+                        new TLGen_Update_updateNewMessage();
+                update.message = message;
+                update.pts = message.id;
+                update.pts_count = 1;
+                updates.updates.add(update);
+            }
+            updates.date = message.date;
+            if (selfProfile() != null) {
+                updates.users.add(toUser(selfProfile(), true));
+            }
+            ok(pending.wrapped, updates);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     private static void handleRealtimeChange(String table, String event,
             JSONObject record, JSONObject oldRecord) {
         try {
@@ -2334,6 +2428,16 @@ public final class FlashBridge {
                                 + ":" + chatUuid + ":"
                                 + cleanText(msg.optString(
                                         "client_msg_id", null)))) {
+                    // The row exists server-side. If the send ack
+                    // does not land within ~10 s it is lost, not
+                    // slow: synthesize it from this realtime row
+                    // through the same once-only guard (below).
+                    final String healKey = currentAccount() + ":"
+                            + chatUuid + ":" + cleanText(msg.optString(
+                                    "client_msg_id", null));
+                    final JSONObject echoMsg = msg;
+                    FlashGuard.delayed("send-ack-heal", 10_000,
+                            () -> healPendingSendAck(healKey, echoMsg));
                     return;
                 }
                 if ("INSERT".equals(event) && sender != null
@@ -9283,6 +9387,27 @@ public final class FlashBridge {
             if (!media.has("kind")) {
                 try { media.put("kind", kind); } catch (Exception ignored) {}
             }
+            // Heal the stored source before building: FlashFiles
+            // reads bucket/path raw, so a bucket stored as the
+            // literal "null"/"" or an external http(s) URL stored
+            // as a storage path built a photo/document with real
+            // dimensions but no downloadable source -- the big
+            // empty blue bubble in Saved Messages (2027-01-01),
+            // caption and all. A URL path is an external source;
+            // a missing bucket is the default media bucket.
+            String srcPath = cleanText(media.optString("path", null));
+            String srcBucket = cleanText(
+                    media.optString("bucket", null));
+            try {
+                if (srcPath != null) media.put("path", srcPath);
+                if (srcPath != null && (srcPath.startsWith("http://")
+                        || srcPath.startsWith("https://"))
+                        && !"external".equals(srcBucket)) {
+                    media.put("bucket", "external");
+                } else if (srcBucket == null) {
+                    media.put("bucket", "media");
+                }
+            } catch (Exception ignored) {}
             message.media = FlashFiles.messageMedia(media, mediaKind);
             if (message.media != null && media.optBoolean("spoiler", false)) {
                 message.media.spoiler = true;
@@ -9317,6 +9442,213 @@ public final class FlashBridge {
             // Link preview stored with the text message; rendered by
             // the original webpage bubble on every account.
             message.media = webPageMedia(media.optJSONObject("webpage"));
+        }
+        // Media completeness gate (2027-01-01 Saved Messages big
+        // empty blue bubble): a row whose stored media snapshot is
+        // incomplete built a photo/document/poll/geo/webpage with
+        // dimensions but no renderable source, and the bubble
+        // measured as a huge blank tile while row.text sat on the
+        // server. Validate the BUILT media; on any gap downgrade
+        // to TL_messageMediaEmpty and restore row.text as the
+        // plain original text bubble -- never drop the message.
+        // Sound types are untouched: sticker/voice/audio/file/
+        // contact/service keep their exact original shapes, and a
+        // valid sticker/rich body keeps its empty plain text.
+        {
+            boolean mediaIncomplete = false;
+            TLRPC.MessageMedia built = message.media;
+            if (built instanceof TLRPC.TL_messageMediaPhoto) {
+                TLRPC.TL_photo photo =
+                        ((TLRPC.TL_messageMediaPhoto) built).photo;
+                boolean sizedSource = false;
+                if (photo != null && photo.id != 0
+                        && photo.sizes != null) {
+                    for (Object sizeObj : photo.sizes) {
+                        TLRPC.TL_photoSize size = sizeObj instanceof
+                                TLRPC.TL_photoSize
+                                ? (TLRPC.TL_photoSize) sizeObj : null;
+                        if (size != null && size.w > 0 && size.h > 0
+                                && size.location != null
+                                && size.location.file_reference != null
+                                && size.location.file_reference.length > 0) {
+                            String[] ref = FlashFiles.parseReference(
+                                    size.location.file_reference);
+                            if (ref != null
+                                    && cleanText(ref[0]) != null
+                                    && cleanText(ref[1]) != null
+                                    && !ref[1].startsWith("file:")
+                                    && !ref[1].startsWith("/")) {
+                                sizedSource = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                mediaIncomplete = !sizedSource;
+            } else if (built instanceof TLRPC.TL_messageMediaDocument) {
+                TLRPC.TL_document document =
+                        ((TLRPC.TL_messageMediaDocument) built).document;
+                if (document == null || document.id == 0
+                        || cleanText(document.mime_type) == null
+                        || document.file_reference == null
+                        || document.file_reference.length == 0) {
+                    mediaIncomplete = true;
+                } else {
+                    String[] ref = FlashFiles.parseReference(
+                            document.file_reference);
+                    if (ref == null || cleanText(ref[0]) == null
+                            || cleanText(ref[1]) == null
+                            || ref[1].startsWith("file:")
+                            || ref[1].startsWith("/")) {
+                        mediaIncomplete = true;
+                    } else {
+                        // Typed kinds need their typing attribute;
+                        // a plain file needs only id/mime/source
+                        // (a nameless .bin has no attributes and
+                        // is still a sound original file bubble).
+                        String mime = document.mime_type
+                                .split(";")[0].trim().toLowerCase();
+                        boolean typed = "video".equals(mediaKind)
+                                || "video_note".equals(mediaKind)
+                                || "voice".equals(mediaKind)
+                                || "audio".equals(mediaKind)
+                                || FlashFiles.isStickerKind(mediaKind)
+                                || "gif".equals(mediaKind)
+                                || mime.startsWith("video/")
+                                || mime.startsWith("audio/");
+                        if (typed && (document.attributes == null
+                                || document.attributes.isEmpty())) {
+                            mediaIncomplete = true;
+                        }
+                    }
+                }
+            } else if (built instanceof TLRPC.TL_messageMediaPoll) {
+                TLRPC.TL_messageMediaPoll pollMedia =
+                        (TLRPC.TL_messageMediaPoll) built;
+                String question = pollMedia.poll == null
+                        || pollMedia.poll.question == null ? null
+                        : cleanText(pollMedia.poll.question.text);
+                if (question == null && cleanText(text) != null
+                        && pollMedia.poll != null) {
+                    // Old rows kept the question only in row.text;
+                    // heal the poll instead of downgrading it, and
+                    // do not duplicate it as a caption.
+                    pollMedia.poll.question = textWithEntities(text);
+                    question = cleanText(text);
+                    message.message = "";
+                }
+                mediaIncomplete = pollMedia.poll == null
+                        || question == null
+                        || pollMedia.poll.answers == null
+                        || pollMedia.poll.answers.size() < 2;
+            } else if (built instanceof TLRPC.TL_messageMediaToDo) {
+                TLRPC.TL_messageMediaToDo todo =
+                        (TLRPC.TL_messageMediaToDo) built;
+                mediaIncomplete = todo.todo == null
+                        || ((todo.todo.title == null
+                                || cleanText(todo.todo.title.text) == null)
+                            && (todo.todo.list == null
+                                || todo.todo.list.isEmpty()));
+            } else if (built instanceof TLRPC.TL_messageMediaGeo
+                    || built instanceof TLRPC.TL_messageMediaGeoLive
+                    || built instanceof TLRPC.TL_messageMediaVenue) {
+                // Coordinates from the stored snapshot (the same
+                // keys geoMedia reads), with the alternate
+                // latitude/longitude key names healed once.
+                double lat = media == null ? 0
+                        : media.optDouble("lat", 0);
+                double lng = media == null ? 0
+                        : media.optDouble("long",
+                                media.optDouble("lng", 0));
+                if ((lat == 0 && lng == 0) && media != null
+                        && (media.has("latitude")
+                            || media.has("longitude"))) {
+                    try {
+                        media.put("lat",
+                                media.optDouble("latitude", 0));
+                        media.put("long",
+                                media.optDouble("longitude", 0));
+                    } catch (Exception ignored) {}
+                    message.media = geoMedia(msg, media);
+                    built = message.media;
+                    lat = media.optDouble("lat", 0);
+                    lng = media.optDouble("long", 0);
+                }
+                mediaIncomplete = Double.isNaN(lat) || Double.isNaN(lng)
+                        || lat < -90 || lat > 90
+                        || lng < -180 || lng > 180
+                        || (lat == 0 && lng == 0);
+            } else if (built instanceof TLRPC.TL_messageMediaWebPage) {
+                JSONObject page = media == null ? null
+                        : media.optJSONObject("webpage");
+                JSONObject pagePhoto = page == null ? null
+                        : page.optJSONObject("photo_media");
+                mediaIncomplete = page == null
+                        || (cleanText(page.optString("title", null)) == null
+                            && cleanText(page.optString(
+                                    "description", null)) == null
+                            && cleanText(page.optString(
+                                    "site_name", null)) == null
+                            && (pagePhoto == null || cleanText(
+                                    pagePhoto.optString("path", null))
+                                    == null));
+            } else if (built instanceof TLRPC.TL_messageMediaContact) {
+                TLRPC.TL_messageMediaContact contact =
+                        (TLRPC.TL_messageMediaContact) built;
+                mediaIncomplete = cleanText(contact.phone_number) == null
+                        && cleanText(contact.first_name) == null
+                        && cleanText(contact.last_name) == null
+                        && cleanText(contact.vcard) == null
+                        && contact.user_id == 0;
+            } else if (built instanceof TLRPC.TL_messageMediaStory) {
+                mediaIncomplete =
+                        ((TLRPC.TL_messageMediaStory) built).id == 0;
+            } else if (built instanceof TLRPC.TL_messageMediaGame) {
+                TLRPC.TL_messageMediaGame game =
+                        (TLRPC.TL_messageMediaGame) built;
+                mediaIncomplete = game.game == null
+                        || (cleanText(game.game.title) == null
+                            && cleanText(game.game.short_name) == null);
+            } else if (built instanceof TLRPC.TL_messageMediaInvoice) {
+                TLRPC.TL_messageMediaInvoice invoice =
+                        (TLRPC.TL_messageMediaInvoice) built;
+                mediaIncomplete = cleanText(invoice.title) == null
+                        && cleanText(invoice.description) == null;
+            } else if (built == null && message.rich_message == null
+                    && ("photo".equals(mediaKind)
+                        || "video".equals(mediaKind)
+                        || "video_note".equals(mediaKind)
+                        || "voice".equals(mediaKind)
+                        || "audio".equals(mediaKind)
+                        || "file".equals(mediaKind)
+                        || "gif".equals(mediaKind)
+                        || FlashFiles.isStickerKind(mediaKind)
+                        || "poll".equals(mediaKind)
+                        || "location".equals(mediaKind)
+                        || "contact".equals(mediaKind))) {
+                // Media kind with no buildable snapshot at all
+                // (path/question/coords missing): same downgrade.
+                mediaIncomplete = true;
+            }
+            if (mediaIncomplete) {
+                message.media = new TLRPC.TL_messageMediaEmpty();
+                // Row text is the caption/original text: restore
+                // it verbatim (a sticker/rich clear above must not
+                // blank the downgraded bubble). Entities below
+                // parse against this restored text.
+                if (message.rich_message == null) {
+                    message.message = text == null ? "" : text;
+                    if (message.message.isEmpty()) {
+                        // No caption either: one invisible NBSP
+                        // keeps original bubble geometry instead
+                        // of a collapsed sliver (same heal as the
+                        // legacy empty text row below).
+                        message.message = "\u00A0";
+                    }
+                }
+                // A downgraded tile is not an album member.
+                message.grouped_id = 0;
+            }
         }
         String viaBot = media == null ? null
                 : cleanText(media.optString("via_bot_id", null));
@@ -9461,7 +9793,17 @@ public final class FlashBridge {
                 JSONObject entity = entities.optJSONObject(i);
                 TLRPC.MessageEntity parsed = parseEntity(entity);
                 // Out-of-range entities crash original text layout.
-                if (parsed != null && parsed.offset >= 0
+                // A custom-emoji entity with no document id can
+                // never resolve its document (alt/sizes live on
+                // that document); keeping it blanked the alt
+                // character in the text. Dropping only the entity
+                // shows the original alt emoji, text untouched.
+                boolean deadCustomEmoji = parsed instanceof
+                        TLRPC.TL_messageEntityCustomEmoji
+                        && ((TLRPC.TL_messageEntityCustomEmoji) parsed)
+                                .document_id == 0;
+                if (parsed != null && !deadCustomEmoji
+                        && parsed.offset >= 0
                         && parsed.length > 0
                         && parsed.offset + parsed.length
                                 <= message.message.length()
@@ -9823,7 +10165,33 @@ public final class FlashBridge {
             case "custom_emoji": {
                 TLRPC.TL_messageEntityCustomEmoji custom =
                         new TLRPC.TL_messageEntityCustomEmoji();
-                custom.document_id = entity.optLong("document_id", 0);
+                // document_id shapes in stored rows: number (current
+                // entitiesJson), numeric string, or the sticker-item
+                // UUID string (old rows, 2026-12-27/28: content
+                // nearly invisible, only symbol remnants -- optLong
+                // on a UUID is 0, and a 0-id custom span renders as
+                // a blank over the alt character). The item document
+                // id everywhere else is longId(item uuid), so map a
+                // UUID string the same way; alternate key names too.
+                Object rawId = entity.opt("document_id");
+                if (rawId == null || JSONObject.NULL.equals(rawId)) {
+                    rawId = entity.opt("documentId");
+                }
+                if (rawId == null || JSONObject.NULL.equals(rawId)) {
+                    rawId = entity.opt("emoji_id");
+                }
+                if (rawId instanceof Number) {
+                    custom.document_id = ((Number) rawId).longValue();
+                } else if (rawId != null) {
+                    String idText = cleanText(String.valueOf(rawId));
+                    if (idText != null) {
+                        try {
+                            custom.document_id = Long.parseLong(idText);
+                        } catch (Exception notNumeric) {
+                            custom.document_id = longId(idText);
+                        }
+                    }
+                }
                 result = custom;
                 break;
             }
@@ -15206,11 +15574,18 @@ public final class FlashBridge {
                     .put("p_message", messageUuid)
                     .put("p_emojis", emojis)
                     .put("p_big", req.big);
-            if (withBigEmoji && req.big && tappedKey != null) {
-                // Big applies to the tapped reaction only (migration
-                // in this stage). A server without it rejects the
-                // unknown argument; onError retries without it.
-                args.put("p_big_emoji", tappedKey);
+            if (withBigEmoji) {
+                // Always send p_big_emoji (tapped key for a big
+                // reaction, explicit null otherwise): with both the
+                // 4-arg and the 5-arg (p_big_emoji default) overloads
+                // on the server, a 4-arg named call is ambiguous and
+                // PostgREST rejects it PGRST203 before any write --
+                // a plain reaction never saved (2027-01-01). The
+                // 5-arg call matches exactly one overload. A server
+                // without the 5-arg form rejects the unknown
+                // argument; onError retries without it (below).
+                args.put("p_big_emoji", req.big && tappedKey != null
+                        ? tappedKey : JSONObject.NULL);
             }
             client().rpc("flash_set_reactions", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
@@ -15234,10 +15609,13 @@ public final class FlashBridge {
                         }
                         @Override public void onError(int code,
                                                       String msg) {
-                            if (withBigEmoji && req.big
-                                    && tappedKey != null && msg != null
+                            if (withBigEmoji && msg != null
                                     && (msg.contains("p_big_emoji")
                                         || msg.contains("PGRST202"))) {
+                                // Old server without the 5-arg form:
+                                // retry once with 4 args, whatever
+                                // the reaction size (the big flag
+                                // still travels in p_big).
                                 applyReaction(chatUuid, messageUuid,
                                         peer, req, emojis, tappedKey,
                                         addToRecent, cb, false);
@@ -18012,49 +18390,173 @@ public final class FlashBridge {
                     media.put("animated", true);
                 }
             } catch (Exception ignored) {}
-            uploadThumb(input, bucket, prefix, media,
+            uploadThumb(input, bucket, prefix, media, bytes,
                     () -> callback.onMedia(media, finalKind));
         }, () -> callback.onMedia(null, finalKind));
     }
 
     /** Upload the InputMedia thumbnail (video/video-note cover) as its
      *  own object and record it on the media json. Best-effort: a
-     *  missing/failed thumb never fails the send itself. */
+     *  missing/failed thumb never fails the send itself.
+     *
+     *  The composer does not always attach input.thumb (gallery
+     *  video, some video-note and forwarded-file sends), and
+     *  FlashFiles.document builds document.thumbs only from
+     *  media.thumb_path -- those videos arrived with no preview
+     *  frame at all. When no thumb was attached, generate one
+     *  from the assembled video bytes themselves (first frame,
+     *  max 320px JPEG) so every uploaded video/video-note
+     *  records thumb_path. */
     private static void uploadThumb(TLRPC.InputMedia input, String bucket,
                                     String prefix, JSONObject media,
-                                    Runnable done) {
+                                    byte[] sourceBytes, Runnable done) {
         try {
             TLGen_InputFile thumb = input == null ? null : input.thumb;
             byte[] thumbBytes = thumb == null
                     ? null : FlashFiles.assemble(thumb);
+            String thumbName = thumb == null ? null : thumb.name;
+            int thumbWidth = 0;
+            int thumbHeight = 0;
             if (thumbBytes == null || thumbBytes.length == 0) {
-                done.run();
-                return;
+                String kind = media == null ? ""
+                        : media.optString("kind", "");
+                String mime = media == null ? ""
+                        : media.optString("mime", "");
+                boolean videoKind = "video".equals(kind)
+                        || "video_note".equals(kind)
+                        || mime.startsWith("video/");
+                if (!videoKind || sourceBytes == null
+                        || sourceBytes.length == 0) {
+                    done.run();
+                    return;
+                }
+                int[] dims = new int[2];
+                thumbBytes = videoFrameJpeg(sourceBytes, dims);
+                if (thumbBytes == null || thumbBytes.length == 0) {
+                    done.run();
+                    return;
+                }
+                thumb = null;
+                thumbName = "thumb.jpg";
+                thumbWidth = dims[0];
+                thumbHeight = dims[1];
+            } else {
+                // Real thumb dimensions, not the video's: the
+                // stored thumb_width/height drive the original
+                // cell's preview aspect.
+                try {
+                    android.graphics.BitmapFactory.Options bounds =
+                            new android.graphics.BitmapFactory
+                                    .Options();
+                    bounds.inJustDecodeBounds = true;
+                    android.graphics.BitmapFactory.decodeByteArray(
+                            thumbBytes, 0, thumbBytes.length, bounds);
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        thumbWidth = bounds.outWidth;
+                        thumbHeight = bounds.outHeight;
+                    }
+                } catch (Exception ignored) {}
             }
-            String thumbMime = FlashFiles.mime(thumb.name, "image/jpeg")
+            String thumbMime = FlashFiles.mime(thumbName, "image/jpeg")
                     .split(";")[0].trim().toLowerCase();
             if (!thumbMime.startsWith("image/")) thumbMime = "image/jpeg";
-            String thumbPath = FlashFiles.newPath(prefix, thumb.name,
+            String thumbPath = FlashFiles.newPath(prefix, thumbName,
                     thumbMime);
             final String finalThumbMime = thumbMime;
+            final TLGen_InputFile finalThumb = thumb;
+            final byte[] finalThumbBytes = thumbBytes;
+            final int finalThumbWidth = thumbWidth > 0 ? thumbWidth
+                    : Math.max(1, media.optInt("width", 320));
+            final int finalThumbHeight = thumbHeight > 0 ? thumbHeight
+                    : Math.max(1, media.optInt("height", 320));
             FlashFiles.upload(bucket, thumbPath, thumbBytes, thumbMime,
                     () -> {
-                        FlashFiles.forget(thumb);
+                        if (finalThumb != null) {
+                            FlashFiles.forget(finalThumb);
+                        }
                         try {
                             media.put("thumb_bucket", bucket)
                                  .put("thumb_path", thumbPath)
                                  .put("thumb_mime", finalThumbMime)
                                  .put("thumb_size_bytes",
-                                         thumbBytes.length)
-                                 .put("thumb_width",
-                                         media.optInt("width", 320))
-                                 .put("thumb_height",
-                                         media.optInt("height", 320));
+                                         finalThumbBytes.length)
+                                 .put("thumb_width", finalThumbWidth)
+                                 .put("thumb_height", finalThumbHeight);
                         } catch (Exception ignored) {}
                         done.run();
                     }, done);
         } catch (Exception e) {
             done.run();
+        }
+    }
+
+    /** First-frame JPEG (max 320px on the long side) from assembled
+     *  video bytes, or null. Best-effort: any decoder failure just
+     *  means no generated thumb, the send itself is unaffected.
+     *  dimsOut receives the JPEG width/height when non-null. */
+    private static byte[] videoFrameJpeg(byte[] videoBytes,
+                                         int[] dimsOut) {
+        java.io.File temp = null;
+        android.media.MediaMetadataRetriever retriever = null;
+        android.graphics.Bitmap frame = null;
+        android.graphics.Bitmap scaled = null;
+        try {
+            java.io.File cacheDir = ApplicationLoader
+                    .applicationContext.getCacheDir();
+            if (cacheDir == null) return null;
+            temp = java.io.File.createTempFile(
+                    "flash-thumb-", ".mp4", cacheDir);
+            try (java.io.FileOutputStream out =
+                    new java.io.FileOutputStream(temp)) {
+                out.write(videoBytes);
+            }
+            retriever = new android.media.MediaMetadataRetriever();
+            retriever.setDataSource(temp.getAbsolutePath());
+            frame = retriever.getFrameAtTime(0,
+                    android.media.MediaMetadataRetriever
+                            .OPTION_CLOSEST_SYNC);
+            if (frame == null) {
+                frame = retriever.getFrameAtTime();
+            }
+            if (frame == null) return null;
+            int width = frame.getWidth();
+            int height = frame.getHeight();
+            if (width <= 0 || height <= 0) return null;
+            int longest = Math.max(width, height);
+            android.graphics.Bitmap toCompress = frame;
+            if (longest > 320) {
+                float scale = 320f / longest;
+                scaled = android.graphics.Bitmap.createScaledBitmap(
+                        frame, Math.max(1, Math.round(width * scale)),
+                        Math.max(1, Math.round(height * scale)), true);
+                if (scaled != null) toCompress = scaled;
+            }
+            java.io.ByteArrayOutputStream jpeg =
+                    new java.io.ByteArrayOutputStream();
+            if (!toCompress.compress(
+                    android.graphics.Bitmap.CompressFormat.JPEG,
+                    80, jpeg)) {
+                return null;
+            }
+            if (dimsOut != null && dimsOut.length >= 2) {
+                dimsOut[0] = toCompress.getWidth();
+                dimsOut[1] = toCompress.getHeight();
+            }
+            return jpeg.toByteArray();
+        } catch (Exception e) {
+            FileLog.e(e);
+            return null;
+        } finally {
+            if (scaled != null && scaled != frame) scaled.recycle();
+            if (frame != null) frame.recycle();
+            if (retriever != null) {
+                // release() is API 29; minSdk is 23, so an old
+                // device throws NoSuchMethodError (an Error).
+                try { retriever.release(); } catch (Throwable ignored) {}
+            }
+            if (temp != null) {
+                try { temp.delete(); } catch (Throwable ignored) {}
+            }
         }
     }
 
@@ -18731,6 +19233,29 @@ public final class FlashBridge {
     private static final Set<String> pendingSendKeys =
             java.util.Collections.newSetFromMap(
                     new java.util.concurrent.ConcurrentHashMap<>());
+    // Pending-send ack heal (2027-01-01 voice/media clock+X): the
+    // realtime own-echo is suppressed for a locally pending send,
+    // trusting the send ack alone to clear the clock. If that ack
+    // is lost (response dropped after the row landed -- recipient
+    // has the message), the sender bubble stayed sending/error
+    // forever. Keep everything needed to synthesize the SAME ack
+    // from the realtime row, delivered through the SAME wrapped
+    // callback and its once-only delivered guard, so a late real
+    // ack is dropped exactly like a duplicate callback today.
+    private static final class PendingSendAck {
+        int account;
+        String chatUuid;
+        TLGen_Peer peer;
+        String kind;
+        JSONObject media;
+        long randomId;
+        int scheduleDate;
+        boolean silent;
+        java.util.concurrent.atomic.AtomicBoolean delivered;
+        RequestDelegate wrapped;
+    }
+    private static final Map<String, PendingSendAck> pendingSendAcks =
+            new java.util.concurrent.ConcurrentHashMap<>();
     // Logical sends (account:chat:client_msg_id) already queued or
     // in flight, plus callbacks of duplicate submissions of the
     // same bubble (unsent-queue flush racing the parked in-process
@@ -18883,6 +19408,7 @@ public final class FlashBridge {
                         + " ms=" + (System.currentTimeMillis()
                         - sendStartedAt));
                 pendingSendKeys.remove(pendingKey);
+                pendingSendAcks.remove(pendingKey);
                 java.util.List<RequestDelegate> waiters = null;
                 if (inFlightKey != null) {
                     synchronized (sendQueues) {
@@ -18911,6 +19437,18 @@ public final class FlashBridge {
                 }
             };
             wrappedHolder[0] = wrapped;
+            PendingSendAck pendingAck = new PendingSendAck();
+            pendingAck.account = sendAccount;
+            pendingAck.chatUuid = chatUuid;
+            pendingAck.peer = peer;
+            pendingAck.kind = kind;
+            pendingAck.media = media;
+            pendingAck.randomId = randomId;
+            pendingAck.scheduleDate = scheduleDate;
+            pendingAck.silent = silent;
+            pendingAck.delivered = delivered;
+            pendingAck.wrapped = wrapped;
+            pendingSendAcks.put(pendingKey, pendingAck);
             sendToChatInner(chatUuid, peer, text, kind, media, replyTo,
                     entities, silent, scheduleDate, groupedId, randomId,
                     effect, clientMsgId, wrapped);

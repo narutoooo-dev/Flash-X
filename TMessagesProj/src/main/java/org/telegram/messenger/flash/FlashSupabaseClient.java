@@ -2312,6 +2312,13 @@ public final class FlashSupabaseClient {
                 || "wallet_history".equals(fn)
                 || "mark_read_seq".equals(fn)
                 || "mark_read".equals(fn)
+                // Full-set reaction write: replaying the same args
+                // re-applies the same set, so it is idempotent like
+                // the read marks above. One attempt meant one
+                // transport blip silently dropped the reaction
+                // (2027-01-01); bounded retry (4 attempts / 45 s
+                // deadline via retryableRead) heals it.
+                || "flash_set_reactions".equals(fn)
                 || "flash_delete_messages".equals(fn)
                 || "flash_presence_heartbeat".equals(fn);
         // 7 attempts (1s/3s/10s/30s/60s/60s): a send that lands

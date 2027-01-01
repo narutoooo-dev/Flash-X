@@ -5418,7 +5418,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }
             });
         } else if (group != null) {
-            if (state == 0) {
+            // state == 1 is the same link re-run after the account
+            // picker / debug delay, not a join confirmation: route it
+            // through check + JoinGroupAlert sheet like state == 0 so
+            // the invite is never imported without the user joining.
+            if (state == 0 || state == 1) {
                 final TLMethod_messages_checkChatInvite req = new TLMethod_messages_checkChatInvite();
                 req.hash = group;
                 requestId[0] = ConnectionsManager.getInstance(intentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -5526,66 +5530,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         }
                     }
                 }), ConnectionsManager.RequestFlagFailOnServerErrors);
-            } else if (state == 1) {
-                TLMethod_messages_importChatInvite req = new TLMethod_messages_importChatInvite();
-                req.hash = group;
-                ConnectionsManager.getInstance(intentAccount).sendRequestTyped(req, null, (response, error) -> {
-                    final TLGen_Updates updates;
-                    if (response instanceof TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultOk) {
-                        updates = ((TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultOk) response).updates;
-                        MessagesController.getInstance(currentAccount).processUpdates(updates, false);
-                    } else if (response instanceof TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView) {
-                        TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView resultWebView = (TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView) response;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            MessagesController.getInstance(currentAccount).putUsers(resultWebView.users, false);
-                            BotGuardHelper.getInstance(currentAccount).openGuardBotWebApp(resultWebView.bot_id,
-                                    resultWebView.bot_id, resultWebView.query_id);
-                        });
-
-                        updates = null;
-                    } else {
-                        updates = null;
-                    }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (!LaunchActivity.this.isFinishing()) {
-                            try {
-                                dismissLoading.run();
-                            } catch (Exception e) {
-                                FileLog.e(e);
-                            }
-                            if (error == null) {
-                                if (actionBarLayout != null) {
-                                    if (updates != null && !updates.chats.isEmpty()) {
-                                        TLGen_Chat chat = updates.chats.get(0);
-                                        chat.left = false;
-                                        chat.kicked = false;
-                                        MessagesController.getInstance(intentAccount).putUsers(updates.users, false);
-                                        MessagesController.getInstance(intentAccount).putChats(updates.chats, false);
-                                        Bundle args = new Bundle();
-                                        args.putLong("chat_id", chat.id);
-                                        if (mainFragmentsStack.isEmpty() || MessagesController.getInstance(intentAccount).checkCanOpenChat(args, mainFragmentsStack.get(mainFragmentsStack.size() - 1))) {
-                                            ChatActivity fragment = new ChatActivity(args);
-                                            NotificationCenter.getInstance(intentAccount).postNotificationName(NotificationCenter.closeChats);
-                                            getActionBarLayout().presentFragment(fragment, false, true, true, false);
-                                        }
-                                    }
-                                }
-                            } else {
-                                AlertDialog.Builder builder = new AlertDialog.Builder(LaunchActivity.this);
-                                builder.setTitle(LocaleController.getString(R.string.AppName));
-                                if (error.text.startsWith("FLOOD_WAIT")) {
-                                    builder.setMessage(LocaleController.getString(R.string.FloodWait));
-                                } else if (error.text.equals("USERS_TOO_MUCH")) {
-                                    builder.setMessage(LocaleController.getString(R.string.JoinToGroupErrorFull));
-                                } else {
-                                    builder.setMessage(LocaleController.getString(R.string.JoinToGroupErrorNotExist));
-                                }
-                                builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
-                                showAlertDialog(builder);
-                            }
-                        }
-                    });
-                }, ConnectionsManager.RequestFlagFailOnServerErrors);
             }
         } else if (sticker != null) {
             if (!mainFragmentsStack.isEmpty()) {

@@ -200,8 +200,15 @@ public class TranslateController extends BaseController {
     }
 
     public boolean isDialogTranslatable(long dialogId) {
+        // Flash: a restored/stale cached state must never show the bar
+        // for a language that is restricted (do-not-translate) or that
+        // already equals the target language.
+        final String detected = detectedDialogLanguage.get(dialogId);
         return (
             translatableDialogs.contains(dialogId) &&
+            detected != null &&
+            !isLanguageRestricted(detected) &&
+            !detected.equals(getDialogTranslateTo(dialogId)) &&
             isFeatureAvailable(dialogId) &&
             !DialogObject.isEncryptedDialog(dialogId) &&
             getUserConfig().getClientUserId() != dialogId
@@ -998,22 +1005,40 @@ public class TranslateController extends BaseController {
     // code and the true language must not be translated, take the
     // dialog back out of the translatable/translating state it only
     // entered because of the misdetection.
+    private static int countLetters(String text) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.isLetter(text.charAt(i))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private void revalidateStoredLanguage(MessageObject messageObject) {
         if (messageObject == null || messageObject.messageOwner == null) {
             return;
         }
         final String stored = messageObject.messageOwner.originalLanguage;
-        if (stored == null || UNKNOWN_LANGUAGE.equals(stored)
-                || !("ar".equals(stored) || "fa".equals(stored) || "ur".equals(stored)
-                    || "ps".equals(stored) || "sd".equals(stored) || "ku".equals(stored)
-                    || "ug".equals(stored))) {
+        if (stored == null || UNKNOWN_LANGUAGE.equals(stored)) {
             return;
         }
         final String text = getDetectLanguageText(messageObject);
         if (TextUtils.isEmpty(text)) {
             return;
         }
-        final String corrected = LanguageDetector.correctDetectedLanguage(text, stored);
+        // Flash: a stored language earned from a too-short text (a name
+        // like "Flash Support" detected as English) must not keep the
+        // translate bar alive; short texts carry no reliable language.
+        final boolean shortText = countLetters(text) < 12;
+        if (!shortText
+                && !("ar".equals(stored) || "fa".equals(stored) || "ur".equals(stored)
+                    || "ps".equals(stored) || "sd".equals(stored) || "ku".equals(stored)
+                    || "ug".equals(stored))) {
+            return;
+        }
+        final String corrected = shortText ? UNKNOWN_LANGUAGE
+            : LanguageDetector.correctDetectedLanguage(text, stored);
         if (corrected == null || corrected.equals(stored)) {
             return;
         }
@@ -1059,6 +1084,15 @@ public class TranslateController extends BaseController {
         }
         if (messageObject.messageOwner.originalLanguage != null) {
             revalidateStoredLanguage(messageObject);
+            checkDialogTranslatable(messageObject);
+            return;
+        }
+        // Flash: never detect a language from a too-short text; names and
+        // one-word messages were counted with full weight and raised the
+        // translate bar over chats with nothing to translate.
+        if (countLetters(detectText) < 12) {
+            messageObject.messageOwner.originalLanguage = UNKNOWN_LANGUAGE;
+            getMessagesStorage().updateMessageCustomParams(messageObject.getDialogId(), messageObject.messageOwner);
             checkDialogTranslatable(messageObject);
             return;
         }
@@ -2021,9 +2055,14 @@ public class TranslateController extends BaseController {
                 if (!untrustedArabicScript) {
                     detectedDialogLanguage.put(did, from);
                 }
-                if (!untrustedArabicScript && !isLanguageRestricted(from)) {
+                // Flash: do not restore the translatable bar from cache
+                // alone; real incoming messages re-earn it through
+                // checkDialogTranslatable. Restoring it showed
+                // "Translate to English" over chats with no translatable
+                // incoming text. Keep only the translating on/off state
+                // when it still makes sense.
+                if (!untrustedArabicScript && !isLanguageRestricted(from) && !from.equals(to)) {
                     translatingDialogs.put(did, !disabled);
-                    translatableDialogs.add(did);
                 }
                 if (to != null) {
                     translateDialogLanguage.put(did, to);

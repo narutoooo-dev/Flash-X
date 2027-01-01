@@ -773,6 +773,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private boolean rebuildLastAfterAnimation;
     private boolean showLastAfterAnimation;
     private long transitionAnimationStartTime;
+    private Runnable transitionWatchdogRunnable;
+    private long layoutAnimationStartTime;
     private boolean inActionMode;
     private int startedTrackingPointerId;
     private Runnable onCloseAnimationEndRunnable;
@@ -1411,6 +1413,123 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         delegate = INavigationLayoutDelegate;
     }
 
+    // Flash: single invariant for the two fragment containers after any
+    // transition/slide ends -- the top container is visible, in front and
+    // untransformed; the back container is hidden, emptied of stale views
+    // (they ghosted through transparent glass headers, e.g. text from the
+    // previous screen above Privacy and Security) and untransformed.
+    // The top container itself is never emptied here: it legitimately
+    // holds the top fragment's sheets/menu beside its fragmentView.
+    private static boolean isFragmentOwnView(BaseFragment fragment, View view) {
+        return fragment != null && view != null
+                && (view == fragment.fragmentView || view == fragment.actionBar);
+    }
+
+    private static void resetContainerTransform(LayoutContainer container) {
+        if (container == null) {
+            return;
+        }
+        container.setAlpha(1.0f);
+        container.setScaleX(1.0f);
+        container.setScaleY(1.0f);
+        container.setTranslationX(0);
+        container.setTranslationY(0);
+    }
+
+    // Remove every child of an inactive container that does not belong to
+    // the fragment about to be added to it, and clear any transform a
+    // previous transition left on it. Used as a defence before addView in
+    // presentFragment/closeLastFragment/prepareForMoving so a new screen
+    // is never stacked on top of leftovers in the same container.
+    private void clearStaleContainerChildren(LayoutContainer container, BaseFragment incomingFragment) {
+        if (container == null) {
+            return;
+        }
+        for (int i = container.getChildCount() - 1; i >= 0; i--) {
+            View child = container.getChildAt(i);
+            if (isFragmentOwnView(incomingFragment, child)) {
+                continue;
+            }
+            container.removeViewAt(i);
+        }
+        resetContainerTransform(container);
+    }
+
+    private void restoreContainerInvariantAfterTransition() {
+        if (containerView == null || containerViewBack == null) {
+            return;
+        }
+        resetContainerTransform(containerView);
+        resetContainerTransform(containerViewBack);
+        BaseFragment topFragment = getLastFragment();
+        boolean topInBack = false;
+        for (int i = containerViewBack.getChildCount() - 1; i >= 0; i--) {
+            View child = containerViewBack.getChildAt(i);
+            if (isFragmentOwnView(topFragment, child)) {
+                topInBack = true;
+                continue;
+            }
+            containerViewBack.removeViewAt(i);
+        }
+        if (topInBack) {
+            // Raced callback before the container swap: the top fragment
+            // lives in the back container, so that container is the
+            // visible/front one.
+            containerViewBack.setVisibility(View.VISIBLE);
+            containerView.setVisibility(View.INVISIBLE);
+            bringChildToFront(containerViewBack);
+        } else {
+            containerView.setVisibility(View.VISIBLE);
+            containerViewBack.setVisibility(View.INVISIBLE);
+            bringChildToFront(containerView);
+        }
+        if (sheetContainer != null) {
+            bringChildToFront(sheetContainer);
+        }
+    }
+
+    // Flash: a transition must finish even if its frame runnable /
+    // animator never runs again (main-thread jank, cancelled animator).
+    // checkTransitionAnimation() only re-checks on the next navigation,
+    // so arm a watchdog at transition start; it ends the transition
+    // through the normal onAnimationEndCheck path and is cancelled on
+    // natural end. It never touches swipe/predictive-back slides (those
+    // use animationInProgress, not transitionAnimationInProgress) and it
+    // defers while a keyboard-close / delayed-open runnable is pending,
+    // so legitimate delayed starts are not cut short.
+    private void scheduleTransitionWatchdog() {
+        cancelTransitionWatchdog();
+        Runnable watchdog = new Runnable() {
+            @Override
+            public void run() {
+                if (transitionWatchdogRunnable != this) {
+                    return;
+                }
+                transitionWatchdogRunnable = null;
+                if (!transitionAnimationInProgress) {
+                    return;
+                }
+                if (waitingForKeyboardCloseRunnable != null || delayedOpenAnimationRunnable != null) {
+                    scheduleTransitionWatchdog();
+                    return;
+                }
+                if (startedTracking || animationInProgress || predictiveBackInProgress) {
+                    return;
+                }
+                onAnimationEndCheck(true);
+            }
+        };
+        transitionWatchdogRunnable = watchdog;
+        AndroidUtilities.runOnUIThread(watchdog, 400);
+    }
+
+    private void cancelTransitionWatchdog() {
+        if (transitionWatchdogRunnable != null) {
+            AndroidUtilities.cancelRunOnUIThread(transitionWatchdogRunnable);
+            transitionWatchdogRunnable = null;
+        }
+    }
+
     private void onSlideAnimationEnd(final boolean backAnimation) {
         if (!backAnimation) {
             if (fragmentsStack.size() < 2) {
@@ -1469,13 +1588,16 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             }
             layoutToIgnore = null;
         }
-        containerViewBack.setVisibility(View.INVISIBLE);
         startedTracking = false;
         animationInProgress = false;
-        containerView.setTranslationX(0);
-        containerViewBack.setTranslationX(0);
         containerView.setLayerType(LAYER_TYPE_NONE, null);
         setInnerTranslationX(0);
+        // Flash: hiding the back container alone left the previous
+        // screen's views inside it; the next present/close added the new
+        // screen on top of those leftovers in the same container and they
+        // showed through transparent headers. Empty/hide/reset both
+        // containers and re-assert z-order, in both slide branches.
+        restoreContainerInvariantAfterTransition();
     }
 
     private void prepareForMoving() {
@@ -1505,6 +1627,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             lastFragment.onRemoveFromParent();
             parent.removeView(fragmentView);
         }
+        clearStaleContainerChildren(containerViewBack, lastFragment);
         containerViewBack.addView(fragmentView);
         containerViewBack.setShouldHandleBottomInsets(lastFragment.getEdgeToEdgeSupportMode());
         containerViewBack.setDrawNavigationBar(lastFragment.drawEdgeNavigationBar());
@@ -1835,6 +1958,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private void onAnimationEndCheck(boolean byCheck) {
+        cancelTransitionWatchdog();
         onCloseAnimationEnd();
         onOpenAnimationEnd();
         if (waitingForKeyboardCloseRunnable != null) {
@@ -1852,52 +1976,22 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             animationRunnable = null;
         }
         setAlpha(1.0f);
-        containerView.setAlpha(1.0f);
-        containerView.setScaleX(1.0f);
-        containerView.setScaleY(1.0f);
-        containerViewBack.setAlpha(1.0f);
-        containerViewBack.setScaleX(1.0f);
-        containerViewBack.setScaleY(1.0f);
-        // Flash d141: after a transition the covered fragment (dialogs
-        // under a chat, profile over a chat after back) stayed attached
-        // in the back container and ghosted through any transparent
-        // body. The top fragment is the only visible one; detach and
-        // hide the back container (swipe-back re-attaches on demand).
-        // Flash fdd8: removeAllViews alone did not restore z-order:
-        // a back container brought to front by an earlier swipe /
-        // close stayed above the top container, so the previous
-        // screen overlapped the profile even with an opaque body.
-        // Re-assert the invariant here -- top container front and
-        // visible, back container hidden and emptied -- and never
-        // detach the top fragment's own views if a raced callback
-        // finds them in the back container.
+        // Flash d141/fdd8, generalised: after a transition the covered
+        // fragment stayed attached in the back container and ghosted
+        // through any transparent body/header, and a back container
+        // brought to front by an earlier swipe/close stayed above the
+        // top container. restoreContainerInvariantAfterTransition()
+        // re-asserts top-front/visible/untransformed and
+        // back-hidden/emptied/untransformed (never detaching the top
+        // fragment's own views if a raced callback finds them in the
+        // back container). In preview mode the underlying fragment must
+        // stay attached and visible behind the preview, so only the
+        // transforms are reset there.
         if (!inPreviewMode && !transitionAnimationPreviewMode) {
-            BaseFragment topFragment = getLastFragment();
-            boolean topInBack = false;
-            for (int i = containerViewBack.getChildCount() - 1; i >= 0; i--) {
-                View child = containerViewBack.getChildAt(i);
-                if (topFragment != null && (child == topFragment.fragmentView
-                        || child == topFragment.actionBar)) {
-                    topInBack = true;
-                    continue;
-                }
-                containerViewBack.removeViewAt(i);
-            }
-            if (topInBack) {
-                // Raced callback before the container swap: the
-                // top fragment lives in the back container, so
-                // that container is the visible/front one.
-                containerViewBack.setVisibility(View.VISIBLE);
-                containerView.setVisibility(View.INVISIBLE);
-                bringChildToFront(containerViewBack);
-            } else {
-                containerView.setVisibility(View.VISIBLE);
-                containerViewBack.setVisibility(View.INVISIBLE);
-                bringChildToFront(containerView);
-            }
-            if (sheetContainer != null) {
-                bringChildToFront(sheetContainer);
-            }
+            restoreContainerInvariantAfterTransition();
+        } else {
+            resetContainerTransform(containerView);
+            resetContainerTransform(containerViewBack);
         }
     }
 
@@ -1944,6 +2038,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     private void presentFragmentInternalRemoveOld(boolean removeLast, final BaseFragment fragment) {
         if (fragment == null) {
+            if (!inPreviewMode && !transitionAnimationPreviewMode) {
+                restoreContainerInvariantAfterTransition();
+            }
             return;
         }
         fragment.onBecomeFullyHidden();
@@ -1978,13 +2075,21 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             }
             fragment.detachSheets();
         }
-        containerViewBack.setVisibility(View.INVISIBLE);
+        // Flash: the removeLast branch above never detached the old
+        // fragment's views, and hiding the back container alone left
+        // them to ghost under the next screen added to that container.
+        if (!inPreviewMode && !transitionAnimationPreviewMode) {
+            restoreContainerInvariantAfterTransition();
+        } else {
+            containerViewBack.setVisibility(View.INVISIBLE);
+        }
     }
 
     private void startLayoutAnimation(final boolean open, final boolean first, final boolean preview) {
         if (first) {
             animationProgress = 0.0f;
             lastFrameTime = System.nanoTime() / 1000000;
+            layoutAnimationStartTime = lastFrameTime;
         }
         AndroidUtilities.runOnUIThread(animationRunnable = new Runnable() {
             @Override
@@ -1997,25 +2102,23 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     transitionAnimationStartTime = System.currentTimeMillis();
                 }
                 long newTime = System.nanoTime() / 1000000;
-                long dt = newTime - lastFrameTime;
-                if (dt > 40 && first) {
-                    dt = 0;
-                } else if (dt > 100) {
-                    // Flash v628: the old 18 ms cap made the 150 ms
-                    // fade advance in frame-count time, not wall
-                    // time. Under main-thread jank (dialogs/history
-                    // sync on open/return) each real 100 ms frame
-                    // advanced progress by only 18/150, so the
-                    // translucent overlap of the two screens lasted
-                    // ~1 s -- the ghosted chat list over the chat
-                    // (and vice versa) in video 628e. Real dt keeps
-                    // the transition at its original 150 ms wall
-                    // duration; at 60 fps dt ~16 ms, unchanged.
-                    dt = 100;
-                }
                 lastFrameTime = newTime;
                 float duration = preview && open ? 190.0f : 150.0f;
-                animationProgress += dt / duration;
+                // Flash: progress from wall-clock elapsed time, not from
+                // accumulated per-frame dt. The v628 100 ms dt cap still
+                // stretched the 150 ms transition under jank: every real
+                // 300 ms frame advanced progress by only 100/150, so the
+                // translucent overlap of the two screens (near-invisible
+                // messages, previous screen ghosting over the new one)
+                // could last seconds. Elapsed/duration ends the
+                // transition at its original wall duration however late
+                // frames arrive; at 60 fps this is unchanged, and the
+                // v628 fade curve below (complete at ~55%) is kept.
+                long elapsed = newTime - layoutAnimationStartTime;
+                if (elapsed < 0) {
+                    elapsed = 0;
+                }
+                animationProgress = elapsed / duration;
                 if (animationProgress > 1.0f) {
                     animationProgress = 1.0f;
                 }
@@ -2216,6 +2319,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
 
         View wrappedView = fragmentView;
+        // Flash: never stack the incoming screen on leftovers from a
+        // previous screen in the same container (ghost text through
+        // transparent glass headers).
+        clearStaleContainerChildren(containerViewBack, fragment);
         containerViewBack.addView(wrappedView);
         containerViewBack.setShouldHandleBottomInsets(!preview ? edgeToEdgeSupportMode : EdgeToEdgeSupportMode.NONE);
         containerViewBack.setDrawNavigationBar(!preview && drawNavigationBar);
@@ -2345,6 +2452,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
                 transitionAnimationStartTime = System.currentTimeMillis();
                 transitionAnimationInProgress = true;
+                scheduleTransitionWatchdog();
                 layoutToIgnore = containerView;
                 onOpenAnimationEndRunnable = () -> {
                     if (currentFragment != null) {
@@ -2380,6 +2488,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 transitionAnimationPreviewMode = preview;
                 transitionAnimationStartTime = System.currentTimeMillis();
                 transitionAnimationInProgress = true;
+                scheduleTransitionWatchdog();
                 layoutToIgnore = containerView;
                 onOpenAnimationEndRunnable = () -> {
                     if (preview) {
@@ -2660,12 +2769,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         fragment.onFragmentDestroy();
         fragment.setParentLayout(null);
         fragmentsStack.remove(fragment);
-        containerViewBack.setVisibility(View.INVISIBLE);
-        containerViewBack.setTranslationY(0);
-        bringChildToFront(containerView);
-        if (sheetContainer != null) {
-            bringChildToFront(sheetContainer);
-        }
+        // Flash: the closing fragment's views were never detached here;
+        // hiding the back container left them for the next screen added
+        // to that container to stack on top of. Empty/hide/reset and
+        // re-assert z-order (also when closing a preview: the back
+        // container holds only the closing fragment at this point).
+        restoreContainerInvariantAfterTransition();
         onFragmentStackChanged("closeLastFragmentInternalRemoveOld");
     }
 
@@ -2799,6 +2908,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         FileLog.e(e);
                     }
                 }
+                // Flash: revealed screen must not stack on leftovers
+                // in its container (see presentFragment defence).
+                clearStaleContainerChildren(containerView, previousFragment);
                 containerView.addView(fragmentView);
                 containerView.setShouldHandleBottomInsets(previousFragment.getEdgeToEdgeSupportMode());
                 containerView.setDrawNavigationBar(previousFragment.drawEdgeNavigationBar());
@@ -2834,6 +2946,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             if (needAnimation) {
                 transitionAnimationStartTime = System.currentTimeMillis();
                 transitionAnimationInProgress = true;
+                scheduleTransitionWatchdog();
                 layoutToIgnore = containerView;
                 final BaseFragment previousFragmentFinal = previousFragment;
                 currentFragment.setRemovingFromStack(true);
@@ -2900,6 +3013,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             if (useAlphaAnimations && !forceNoAnimation) {
                 transitionAnimationStartTime = System.currentTimeMillis();
                 transitionAnimationInProgress = true;
+                scheduleTransitionWatchdog();
                 layoutToIgnore = containerView;
 
                 onCloseAnimationEndRunnable = () -> {
@@ -3383,6 +3497,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     private void onCloseAnimationEnd() {
         if (transitionAnimationInProgress && onCloseAnimationEndRunnable != null) {
+            cancelTransitionWatchdog();
             if (currentAnimation != null) {
                 AnimatorSet animatorSet = currentAnimation;
                 currentAnimation = null;
@@ -3421,6 +3536,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     private void onOpenAnimationEnd() {
         if (transitionAnimationInProgress && onOpenAnimationEndRunnable != null) {
+            cancelTransitionWatchdog();
             transitionAnimationInProgress = false;
             layoutToIgnore = null;
             transitionAnimationPreviewMode = false;

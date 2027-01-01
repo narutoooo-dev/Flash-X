@@ -334,6 +334,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private final String ACTION_MODE_SEARCH_DIALOGS_TAG = "search_dialogs_action_mode";
     private boolean rightFragmentTransitionInProgress;
     private boolean rightFragmentTransitionIsOpen;
+    // Flash: set by ForumUtilities.openTopic when a topic is opened from
+    // the sliding topics preview; the preview is finished at the end of
+    // the chat transition that covers this DialogsActivity.
+    private boolean finishRightSlidingPreviewOnCoverTransitionEnd;
+    // Flash: true while a transition is presenting another fragment over
+    // this DialogsActivity (onTransitionAnimationStart(false, false)).
+    private boolean coveredByAnotherFragmentTransition;
     private boolean allowGlobalSearch = true;
 
     private TLRPC.RequestPeerType requestPeerType;
@@ -9092,9 +9099,30 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         checkUi_mainTabsVisible();
     }
 
+    public void setFinishRightSlidingPreviewOnNextCoverTransitionEnd(boolean finish) {
+        finishRightSlidingPreviewOnCoverTransitionEnd = finish;
+    }
+
+    @Override
+    public void onTransitionAnimationStart(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationStart(isOpen, backward);
+        coveredByAnotherFragmentTransition = !isOpen && !backward;
+    }
+
+    // Flash: a normal fragment presented over DialogsActivity (not a
+    // long-press preview, which needs the forwarding below for its blur
+    // backdrop) must not drive the sliding preview fragment's transition
+    // callbacks: the preview treated them as its own open/close and
+    // stayed alive under the new fragment, ghosting its header over it.
+    private boolean isCoveredByNormalFragmentTransition() {
+        return coveredByAnotherFragmentTransition
+                && (parentLayout == null || !parentLayout.isInPreviewMode());
+    }
+
     @Override
     public void onTransitionAnimationProgress(boolean isOpen, float progress) {
-        if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
+        if (!isCoveredByNormalFragmentTransition()
+                && rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
             rightSlidingDialogContainer.getFragment().onTransitionAnimationProgress(isOpen, progress);
         } else if (blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
             if (isOpen) {
@@ -9108,7 +9136,29 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
-        if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
+        boolean coveredByAnotherFragment = !isOpen && !backward
+                && (parentLayout == null || !parentLayout.isInPreviewMode());
+        if (coveredByAnotherFragment
+                && rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
+            // Flash: do not forward this end to the preview fragment.
+            // Finish the preview instead when a topic/chat of the same
+            // forum was opened from it (marked by ForumUtilities.openTopic,
+            // or the TopicsFragment "view as messages" toggle, which
+            // presents a ChatActivity for the same dialog and previously
+            // relied on the forwarded end to finish the preview).
+            BaseFragment coveringFragment = parentLayout != null ? parentLayout.getLastFragment() : null;
+            BaseFragment previewFragment = rightSlidingDialogContainer.getFragment();
+            boolean sameForumChat = coveringFragment instanceof ChatActivity
+                    && previewFragment instanceof TopicsFragment
+                    && ((ChatActivity) coveringFragment).getDialogId() == ((TopicsFragment) previewFragment).getDialogId();
+            if (finishRightSlidingPreviewOnCoverTransitionEnd || sameForumChat) {
+                rightSlidingDialogContainer.finishPreview();
+            }
+            if (blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
+                blurredView.setVisibility(View.GONE);
+                blurredView.setBackground(null);
+            }
+        } else if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
             rightSlidingDialogContainer.getFragment().onTransitionAnimationEnd(isOpen, backward);
         } else {
             if (isOpen && blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
@@ -9124,6 +9174,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
         }
+        finishRightSlidingPreviewOnCoverTransitionEnd = false;
+        coveredByAnotherFragmentTransition = false;
 
         if (!isOpen && parentForwardDialogFragment != null) {
             parentForwardDialogFragment.removeSelfFromStack();

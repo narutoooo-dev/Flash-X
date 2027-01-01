@@ -405,6 +405,27 @@ public final class FlashFiles {
     // object. Small objects keep the single POST (photos/voice
     // already work there; TUS would add two round trips).
     private static final int TUS_CHUNK_BYTES = 6 * 1024 * 1024;
+    // Audio/document objects above ~1 MB also go resumable: the
+    // single POST below has a 30 s read bound (FlashSupabaseClient
+    // rawBytesOnce) and a lost ack re-sends the whole file from
+    // byte 0 on every parked retry, so a voice/music send on a
+    // slow uplink sat on the clock bubble long after the local
+    // part progress finished. TUS HEAD-resyncs to the server
+    // offset instead (a landed-but-unacked PATCH completes
+    // without re-sending) and its per-chunk read bound is 90 s.
+    // The 6 MB chunk size itself is unchanged (Supabase requires
+    // it); a 1-6 MB object is one final PATCH chunk. Photos and
+    // videos keep their existing paths (photos: single POST,
+    // videos: TUS only above 6 MB as before).
+    private static final int TUS_THRESHOLD_BYTES = 1024 * 1024;
+
+    private static boolean useTusUpload(byte[] bytes, String contentType) {
+        if (bytes.length > TUS_CHUNK_BYTES) return true;
+        if (bytes.length <= TUS_THRESHOLD_BYTES) return false;
+        String mime = contentType == null ? ""
+                : contentType.toLowerCase(java.util.Locale.ROOT);
+        return !mime.startsWith("image/") && !mime.startsWith("video/");
+    }
     private static final long TUS_SESSION_TTL_MS = 24 * 60 * 60 * 1000L;
 
     /** One in-flight upload per bucket/path/size: a duplicate
@@ -509,7 +530,7 @@ public final class FlashFiles {
                     }
                     UPLOAD_DONE.remove(doneKey, completed);
                 }
-                if (bytes.length > TUS_CHUNK_BYTES) {
+                if (useTusUpload(bytes, contentType)) {
                     tusUpload(bucket, path, bytes, contentType);
                 } else {
                     FlashBridge.client().rawBytes("POST",
@@ -1496,7 +1517,12 @@ public final class FlashFiles {
                 FlashBridge.err(cb, 404, "FILE_REFERENCE_EXPIRED");
                 return;
             }
-            downloadRange(ref[0], ref[1], req.offset, req.limit, cb);
+            long totalSize = 0;
+            try {
+                totalSize = Long.parseLong(ref[3]);
+            } catch (Exception ignored) {}
+            downloadRange(ref[0], ref[1], req.offset, req.limit,
+                    totalSize, cb);
             return;
         }
         if (req.location instanceof TLGen_InputFileLocation_inputEncryptedFileLocation) {
@@ -1512,7 +1538,7 @@ public final class FlashFiles {
                     FlashBridge.err(cb, 404, "FILE_REFERENCE_EXPIRED");
                 } else {
                     downloadRange("secret-media", path,
-                            req.offset, req.limit, cb);
+                            req.offset, req.limit, 0, cb);
                 }
             });
             return;
@@ -1529,7 +1555,8 @@ public final class FlashFiles {
                 if (bucket == null || path == null) {
                     FlashBridge.err(cb, 404, "FILE_REFERENCE_EXPIRED");
                 } else {
-                    downloadRange(bucket, path, req.offset, req.limit, cb);
+                    downloadRange(bucket, path, req.offset, req.limit,
+                            0, cb);
                 }
             });
             return;
@@ -1544,7 +1571,7 @@ public final class FlashFiles {
                                     "FILE_REFERENCE_EXPIRED");
                         } else {
                             downloadRange(bucket, path,
-                                    req.offset, req.limit, cb);
+                                    req.offset, req.limit, 0, cb);
                         }
                     });
             return;
@@ -1562,8 +1589,16 @@ public final class FlashFiles {
     // cache remains the durable layer across restarts.
     private static final Map<String, byte[]> SMALL_PUBLIC_CACHE =
             new ConcurrentHashMap<>();
+    // Identical in-flight ranges coalesce for every bucket, not
+    // only small public artwork: a seek re-ask plus the player's
+    // own prefetch of the same private chunk used to run two
+    // authenticated downloads of the same bytes. The key carries
+    // the account, so bytes fetched under one account's token are
+    // never handed to another account; nothing private is cached
+    // past the in-flight window (SMALL_PUBLIC_CACHE stays public
+    // artwork only).
     private static final Map<String, java.util.List<RequestDelegate>>
-            SMALL_PUBLIC_INFLIGHT = new ConcurrentHashMap<>();
+            RANGE_INFLIGHT = new ConcurrentHashMap<>();
 
     private static boolean isPublicBucket(String bucket) {
         return "avatars".equals(bucket) || "content".equals(bucket);
@@ -1586,17 +1621,72 @@ public final class FlashFiles {
         FlashBridge.ok(cb, result);
     }
 
-    /** Truthful chunk from a possibly full-file (200) answer. A
-     *  response no longer than the limit is a honoured 206 range and
-     *  is returned as-is; a longer one starts at byte 0. */
+    /** The requested window of a body known to start at byte 0
+     *  (a 200 full-file answer, a bundled asset). Always slices
+     *  from the requested offset: returning a short body as-is
+     *  wrote the file start at a seek offset whenever the whole
+     *  file happened to fit inside the limit. */
     private static byte[] sliceRange(byte[] bytes, long offset, int limit) {
         if (bytes == null) return new byte[0];
         int lim = Math.max(1, limit);
-        if (bytes.length <= lim) return bytes;
         int from = (int) Math.min(Math.max(0, offset), bytes.length);
-        int to = (int) Math.min(bytes.length, Math.max(0, offset) + lim);
+        int to = (int) Math.min(bytes.length, (long) from + lim);
         return java.util.Arrays.copyOfRange(bytes, from,
                 Math.max(from, to));
+    }
+
+    /** Validate one range answer and return exactly the requested
+     *  chunk, or throw so the caller's retry refetches. rawBytes
+     *  returns no status, so a honoured 206 and a 200 full-file
+     *  answer are told apart by length against the reference's
+     *  total size when it is known:
+     *  - length == min(limit, total-offset): honoured range.
+     *  - longer, and long enough to contain the window: a body
+     *    starting at byte 0; slice the window out of it. Longer
+     *    but too short to contain the window is a truncated 200
+     *    and must never be written at the seek offset.
+     *  - shorter than expected mid-file: truncated/shifted, throw.
+     *  - shorter on the final chunk: truncated, or the stored
+     *    total overstates the real EOF; throw while retries
+     *    remain, accept as EOF on the last attempt so a wrong
+     *    size_bytes can never make a file undownloadable.
+     *  With no known total the old length-only rule applies
+     *  (over-limit bodies sliced from the offset); closing that
+     *  residual hole needs the status/Content-Range surfaced
+     *  from FlashSupabaseClient.rawBytes. */
+    private static byte[] normalizeRange(byte[] bytes, long offset,
+            int limit, long totalSize, boolean lastAttempt)
+            throws java.io.IOException {
+        int lim = Math.max(1, limit);
+        if (bytes == null || bytes.length == 0) {
+            throw new java.io.IOException("empty range body");
+        }
+        if (totalSize <= 0 || offset < 0) {
+            return bytes.length > lim
+                    ? sliceRange(bytes, offset, lim) : bytes;
+        }
+        if (offset >= totalSize) {
+            // Data past the stored total: the total is wrong, the
+            // bytes are real. Accept a range-sized answer as-is;
+            // slice a full-file answer from the offset.
+            return bytes.length > lim
+                    ? sliceRange(bytes, offset, lim) : bytes;
+        }
+        long expected = Math.min(lim, totalSize - offset);
+        if (bytes.length == expected) return bytes;
+        if (bytes.length > expected) {
+            if (bytes.length >= offset + expected) {
+                return sliceRange(bytes, offset, (int) expected);
+            }
+            throw new java.io.IOException("range body " + bytes.length
+                    + " neither honoured " + expected
+                    + " nor full window at " + offset);
+        }
+        boolean finalChunk = offset + lim >= totalSize;
+        if (finalChunk && lastAttempt) return bytes;
+        throw new java.io.IOException("short range body "
+                + bytes.length + " < " + expected
+                + " at " + offset + "/" + totalSize);
     }
 
     private static boolean rangeMagicOk(String path, byte[] b) {
@@ -1620,8 +1710,91 @@ public final class FlashFiles {
         return true;
     }
 
+    /** Deterministic range refusals: retrying the same offset
+     *  cannot heal them, so they surface at once instead of after
+     *  the full retry ladder. Everything else (408/429/5xx,
+     *  transport, truncated/shifted bodies) is retried in place. */
+    private static boolean isPermanentRangeError(Exception e) {
+        if (!(e instanceof FlashSupabaseClient.HttpError)) return false;
+        int code = ((FlashSupabaseClient.HttpError) e).code;
+        return code == 400 || code == 403 || code == 404 || code == 416;
+    }
+
+    /** One range fetch (premium-parallel or single), validated to
+     *  exactly the requested chunk by normalizeRange. Throws on
+     *  any transient failure so downloadRange can retry the same
+     *  idempotent range instead of failing the FileLoadOperation. */
+    private static byte[] fetchRangeOnce(String url, String path,
+            boolean publicBucket, boolean external, long offset,
+            int limit, long totalSize, boolean lastAttempt)
+            throws Exception {
+        long end = offset + Math.max(1, limit) - 1;
+        if (!external && limit >= 262144
+                && FlashBridge.viewerIsPremium()) {
+            // Premium double: two parallel sub-range connections
+            // for the same chunk. Free keeps the single full-speed
+            // range below; nothing is throttled for anyone.
+            long mid = offset + limit / 2;
+            final byte[][] halves = new byte[2][];
+            final Exception[] failure = new Exception[1];
+            final int dlAccount = FlashBridge.currentAccount();
+            Thread second = new Thread(() ->
+                    FlashSupabaseClient.withAccount(dlAccount, () -> {
+                try {
+                    halves[1] = FlashBridge.client().rawBytes(
+                            "GET", url, null, null,
+                            !publicBucket,
+                            "bytes=" + mid + "-" + end);
+                } catch (Exception e) {
+                    failure[0] = e;
+                }
+            }), "flash-premium-download");
+            second.start();
+            halves[0] = FlashBridge.client().rawBytes(
+                    "GET", url, null, null, !publicBucket,
+                    "bytes=" + offset + "-" + (mid - 1));
+            second.join();
+            if (failure[0] != null) throw failure[0];
+            if (halves[0] == null || halves[1] == null) {
+                throw new java.io.IOException(
+                        "premium parallel download incomplete");
+            }
+            // Each half may be a 200 full-file answer when the CDN
+            // ignores Range; normalize it to its own sub-range
+            // before joining, or the joined chunk contains the
+            // song start in the middle and the position jumps to
+            // random segments. A truncated half throws here and
+            // the whole chunk is refetched by the retry ladder.
+            halves[0] = normalizeRange(halves[0], offset,
+                    (int) (mid - offset), totalSize, lastAttempt);
+            halves[1] = normalizeRange(halves[1], mid,
+                    (int) (end - mid + 1), totalSize, lastAttempt);
+            byte[] bytes = new byte[halves[0].length + halves[1].length];
+            System.arraycopy(halves[0], 0, bytes, 0, halves[0].length);
+            System.arraycopy(halves[1], 0, bytes,
+                    halves[0].length, halves[1].length);
+            return bytes;
+        }
+        byte[] bytes = FlashBridge.client().rawBytes("GET", url,
+                null, null, !external && !publicBucket,
+                external ? null : "bytes=" + offset + "-" + end);
+        if (bytes == null || bytes.length == 0) {
+            // An empty 200 body written as a finished cache file
+            // paints blank forever; treat it as a failure.
+            throw new java.io.IOException("empty range body");
+        }
+        if (offset == 0 && !rangeMagicOk(path, bytes)) {
+            // Error JSON / truncated head under an image name:
+            // retry, never hand it to FileLoader as finished.
+            throw new java.io.IOException(
+                    "bad range magic for " + path);
+        }
+        return normalizeRange(bytes, offset, limit, totalSize,
+                lastAttempt);
+    }
+
     private static void downloadRange(String bucket, String path, long offset, int limit,
-                                      RequestDelegate cb) {
+                                      long totalSize, RequestDelegate cb) {
         if ("flashassets".equals(bucket)) {
             // Artwork bundled in the APK (seeded crafted gifts): serve
             // the asset bytes through the same original download path.
@@ -1642,6 +1815,7 @@ public final class FlashFiles {
             return;
         }
         boolean publicBucket = isPublicBucket(bucket);
+        boolean external = "external".equals(bucket);
         String cacheKey = publicBucket && offset == 0
                 ? bucket + "/" + path + "|" + limit : null;
         if (cacheKey != null) {
@@ -1650,51 +1824,41 @@ public final class FlashFiles {
                 answerDownload(cb, cached);
                 return;
             }
-            java.util.List<RequestDelegate> waiters =
-                    SMALL_PUBLIC_INFLIGHT.get(cacheKey);
-            if (waiters != null) {
-                synchronized (waiters) {
-                    // Re-check under lock: the leader may have just
-                    // finished and cleared the in-flight entry.
-                    if (SMALL_PUBLIC_INFLIGHT.get(cacheKey) == waiters) {
-                        waiters.add(cb);
-                        return;
-                    }
-                }
-                byte[] done = SMALL_PUBLIC_CACHE.get(cacheKey);
-                if (done != null) {
-                    answerDownload(cb, done);
-                    return;
-                }
-            }
         }
-        final java.util.List<RequestDelegate> waiters = cacheKey == null
+        // Coalesce identical in-flight ranges for every bucket
+        // (account-scoped key; external URLs are not coalesced).
+        String inflightKey = external ? null
+                : FlashBridge.currentAccount() + "|" + bucket + "/"
+                        + path + "|" + offset + "|" + limit;
+        final java.util.List<RequestDelegate> waiters = inflightKey == null
                 ? null : java.util.Collections.synchronizedList(
                         new java.util.ArrayList<>());
-        if (cacheKey != null) {
+        if (inflightKey != null) {
             java.util.List<RequestDelegate> raced =
-                    SMALL_PUBLIC_INFLIGHT.putIfAbsent(cacheKey, waiters);
+                    RANGE_INFLIGHT.putIfAbsent(inflightKey, waiters);
             if (raced != null) {
                 synchronized (raced) {
-                    if (SMALL_PUBLIC_INFLIGHT.get(cacheKey) == raced) {
+                    // Re-check under lock: the leader may have just
+                    // finished and cleared the in-flight entry.
+                    if (RANGE_INFLIGHT.get(inflightKey) == raced) {
                         raced.add(cb);
                         return;
                     }
                 }
-                byte[] done = SMALL_PUBLIC_CACHE.get(cacheKey);
-                if (done != null) {
-                    answerDownload(cb, done);
-                    return;
+                if (cacheKey != null) {
+                    byte[] done = SMALL_PUBLIC_CACHE.get(cacheKey);
+                    if (done != null) {
+                        answerDownload(cb, done);
+                        return;
+                    }
                 }
-                // Leader finished with an error; fall through and
-                // retry as a fresh download below.
-                SMALL_PUBLIC_INFLIGHT.put(cacheKey, waiters);
+                // Leader finished (private bytes are not cached, or
+                // it errored); fall through as a fresh download.
+                RANGE_INFLIGHT.put(inflightKey, waiters);
             }
         }
         executeBound(() -> {
             try {
-                long end = offset + Math.max(1, limit) - 1;
-                boolean external = "external".equals(bucket);
                 // Public buckets go through the public endpoint (CDN
                 // cache, no auth-token refresh contention); private
                 // buckets keep the authenticated endpoint + RLS.
@@ -1703,108 +1867,50 @@ public final class FlashFiles {
                         + (publicBucket ? "/object/public/"
                                         : "/object/authenticated/")
                         + bucket + "/" + path;
-                byte[] bytes;
-                if (!external && limit >= 262144
-                        && FlashBridge.viewerIsPremium()) {
-                    // Premium double: two parallel sub-range
-                    // connections for the same chunk. Free keeps
-                    // the single full-speed range below; nothing
-                    // is throttled for anyone.
-                    long mid = offset + limit / 2;
-                    final byte[][] halves = new byte[2][];
-                    final Exception[] failure = new Exception[1];
-                    final int dlAccount = FlashBridge.currentAccount();
-                    Thread second = new Thread(() ->
-                            FlashSupabaseClient.withAccount(dlAccount, () -> {
-                        try {
-                            halves[1] = FlashBridge.client().rawBytes(
-                                    "GET", url, null, null,
-                                    !publicBucket,
-                                    "bytes=" + mid + "-" + end);
-                        } catch (Exception e) {
-                            failure[0] = e;
-                        }
-                    }), "flash-premium-download");
-                    second.start();
-                    halves[0] = FlashBridge.client().rawBytes(
-                            "GET", url, null, null, !publicBucket,
-                            "bytes=" + offset + "-" + (mid - 1));
-                    second.join();
-                    if (failure[0] != null) throw failure[0];
-                    if (halves[0] == null || halves[1] == null) {
-                        throw new java.io.IOException(
-                                "premium parallel download incomplete");
-                    }
-                    // Each half may be a 200 full-file answer when
-                    // the CDN ignores Range; slice it to its own
-                    // sub-range before joining, or the joined chunk
-                    // contains the song start in the middle and the
-                    // position jumps to random segments.
-                    halves[0] = sliceRange(halves[0], offset,
-                            (int) (mid - offset));
-                    halves[1] = sliceRange(halves[1], mid,
-                            (int) (end - mid + 1));
-                    bytes = new byte[halves[0].length + halves[1].length];
-                    System.arraycopy(halves[0], 0, bytes, 0,
-                            halves[0].length);
-                    System.arraycopy(halves[1], 0, bytes,
-                            halves[0].length, halves[1].length);
-                } else {
-                    // Small public artwork (gift .tgs/PNG thumb,
-                    // sticker/emoji): one transient storage blip
-                    // used to fail the FileLoadOperation for good
-                    // (see error mapping below), leaving a blank
-                    // gift tile until rebind/restart. Retry twice
-                    // in place; the range is idempotent.
-                    Exception last = null;
-                    bytes = null;
-                    // Retry small ranges for ALL buckets: private
-                    // media/stories tiles (Posts/Archived) used
-                    // to get ONE attempt, so a transient blip
-                    // was a terminally blank tile. The range
-                    // read is idempotent.
-                    int attempts = limit <= 262144 ? 3 : 1;
-                    for (int attempt = 0; attempt < attempts; attempt++) {
-                        try {
-                            bytes = FlashBridge.client().rawBytes("GET", url, null, null,
-                                    !external && !publicBucket,
-                                    external ? null : "bytes=" + offset + "-" + end);
-                            if (bytes == null || bytes.length == 0) {
-                                // An empty 200 body written as a
-                                // finished cache file paints blank
-                                // forever; treat it as a failure.
-                                throw new java.io.IOException(
-                                        "empty range body");
-                            }
-                            if (offset == 0
-                                    && !rangeMagicOk(path, bytes)) {
-                                // Error JSON / truncated head under
-                                // an image name: retry, never hand
-                                // it to FileLoader as finished.
-                                throw new java.io.IOException(
-                                        "bad range magic for " + path);
-                            }
-                            last = null;
+                // Private ranges (streaming seek, music/document
+                // download) retry far longer than artwork: one
+                // failed chunk used to be a terminal FLASH_ERROR,
+                // the FileLoadOperation died, and the player fell
+                // back to the last buffered position. The range
+                // read is idempotent, so refetch the same chunk
+                // with a rising, jittered backoff before giving
+                // up. Public/external keep their previous counts.
+                int attempts = (publicBucket || external)
+                        ? (limit <= 262144 ? 3 : 1) : 7;
+                // Strict length validation only where the stored
+                // size is the sender's exact byte count (private
+                // media). Public artwork/avatar references may
+                // carry placeholder sizes; slicing a real file
+                // down to a wrong stored size would corrupt it,
+                // so those keep the length-only rule.
+                long strictTotal = (publicBucket || external)
+                        ? 0 : totalSize;
+                byte[] bytes = null;
+                Exception last = null;
+                for (int attempt = 0; attempt < attempts; attempt++) {
+                    try {
+                        bytes = fetchRangeOnce(url, path, publicBucket,
+                                external, offset, limit, strictTotal,
+                                attempt + 1 >= attempts);
+                        last = null;
+                        break;
+                    } catch (Exception e) {
+                        last = e;
+                        if (attempt + 1 >= attempts
+                                || isPermanentRangeError(e)) {
                             break;
-                        } catch (Exception e) {
-                            last = e;
-                            if (attempt + 1 < attempts) {
-                                Thread.sleep(400L * (attempt + 1));
-                            }
+                        }
+                        long delay = Math.min(4000L, 300L << attempt)
+                                + (long) (Math.random() * 300);
+                        try {
+                            Thread.sleep(delay);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
                         }
                     }
-                    if (last != null) throw last;
                 }
-                if (bytes.length > Math.max(1, limit)) {
-                    // A 200 full-file answer to a Range request must
-                    // never be handed to FileLoader as if it were
-                    // the requested chunk: it writes at offset and
-                    // corrupts playback (position jumps randomly).
-                    // Always slice from the requested offset: the
-                    // old near-EOF branch sliced from 0, writing the
-                    // song start over its tail.
-                    bytes = sliceRange(bytes, offset, limit);
-                }
+                if (last != null) throw last;
                 if (cacheKey != null && bytes.length <= 262144) {
                     if (SMALL_PUBLIC_CACHE.size() > 512) {
                         SMALL_PUBLIC_CACHE.clear();
@@ -1813,12 +1919,15 @@ public final class FlashFiles {
                 }
                 answerDownload(cb, bytes);
                 if (waiters != null) {
+                    // Remove before copying: a joiner arriving after
+                    // the copy but before the removal would be
+                    // added to a list nobody answers again.
+                    RANGE_INFLIGHT.remove(inflightKey, waiters);
                     java.util.List<RequestDelegate> copy;
                     synchronized (waiters) {
                         copy = new java.util.ArrayList<>(waiters);
                         waiters.clear();
                     }
-                    SMALL_PUBLIC_INFLIGHT.remove(cacheKey, waiters);
                     for (RequestDelegate waiter : copy) {
                         answerDownload(waiter, bytes);
                     }
@@ -1834,12 +1943,12 @@ public final class FlashFiles {
                 // retry the same valid reference.
                 FlashBridge.err(cb, 500, "FLASH_ERROR");
                 if (waiters != null) {
+                    RANGE_INFLIGHT.remove(inflightKey, waiters);
                     java.util.List<RequestDelegate> copy;
                     synchronized (waiters) {
                         copy = new java.util.ArrayList<>(waiters);
                         waiters.clear();
                     }
-                    SMALL_PUBLIC_INFLIGHT.remove(cacheKey, waiters);
                     for (RequestDelegate waiter : copy) {
                         FlashBridge.err(waiter, 500, "FLASH_ERROR");
                     }
@@ -1848,14 +1957,3 @@ public final class FlashFiles {
         });
     }
 }
-
-
-
-
-
-
-
-
-
-
-

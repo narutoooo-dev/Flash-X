@@ -105,6 +105,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Adapters.FiltersView;
 import org.telegram.ui.CastSync;
 import org.telegram.ui.ChatActivity;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.EmbedBottomSheet;
 import org.telegram.ui.Components.PermissionRequest;
 import org.telegram.ui.Components.PhotoFilterView;
@@ -5144,6 +5145,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         private boolean cancelled;
         private boolean finished;
         private int copiedFiles;
+        private int failedFiles;
+        private volatile boolean lastLoadFailed;
         private CountDownLatch waitingForFile;
         private MessagesStorage.IntCallback onFinishRunnable;
         private boolean isMusic;
@@ -5233,9 +5236,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                             }
                             File sourceFile = new File(path);
                             if (!sourceFile.exists()) {
-                                waitingForFile = new CountDownLatch(1);
-                                addMessageToLoad(message);
-                                waitingForFile.await();
+                                loadMessageFile(message, sourceFile);
                             }
                             if (cancelled) {
                                 break;
@@ -5249,12 +5250,27 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                 if (cancelled) {
                                     break;
                                 }
-                                saveFileInternal(isMusic ? 3 : 2, composed != null ? composed : sourceFile, name != null ? name : sourceFile.getName());
+                                Uri savedUri = saveFileInternal(isMusic ? 3 : 2, composed != null ? composed : sourceFile, name != null ? name : sourceFile.getName());
                                 if (composed != null) {
                                     composed.delete();
                                 }
-                                copiedFiles++;
+                                if (savedUri != null) {
+                                    copiedFiles++;
+                                } else {
+                                    failedFiles++;
+                                }
+                            } else if (!cancelled) {
+                                failedFiles++;
                             }
+                            finishedProgress += 100.0f / messageObjects.size();
+                            final int saveProgress = (int) finishedProgress;
+                            AndroidUtilities.runOnUIThread(() -> {
+                                try {
+                                    progressDialog.setProgress(saveProgress);
+                                } catch (Exception e) {
+                                    FileLog.e(e);
+                                }
+                            });
                         }
                     } else {
                         File dir;
@@ -5313,9 +5329,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                 sourceFile = new File(path);
                             }
                             if (!sourceFile.exists()) {
-                                waitingForFile = new CountDownLatch(1);
-                                addMessageToLoad(message);
-                                waitingForFile.await();
+                                loadMessageFile(message, sourceFile);
                             }
                             if (sourceFile.exists()) {
                                 final File composed = composeRound(message, sourceFile);
@@ -5323,17 +5337,28 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                     destFile.delete();
                                     break;
                                 }
-                                copyFile(composed != null ? composed : sourceFile, destFile, message.getMimeType());
+                                boolean copied = copyFile(composed != null ? composed : sourceFile, destFile, message.getMimeType());
                                 if (composed != null) {
                                     composed.delete();
                                 }
-                                copiedFiles++;
+                                if (copied) {
+                                    copiedFiles++;
+                                } else if (!cancelled) {
+                                    failedFiles++;
+                                }
+                            } else if (!cancelled) {
+                                failedFiles++;
                             }
                         }
                     }
                     checkIfFinished();
                 } catch (Exception e) {
                     FileLog.e(e);
+                    if (!cancelled) {
+                        failedFiles++;
+                    }
+                    loadingMessageObjects.clear();
+                    checkIfFinished();
                 }
 
             }).start();
@@ -5345,6 +5370,14 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             }
             AndroidUtilities.runOnUIThread(() -> {
                 try {
+                    if (!cancelled) {
+                        finishedProgress = 100.0f;
+                        try {
+                            progressDialog.setProgress(100);
+                        } catch (Exception e) {
+                            FileLog.e(e);
+                        }
+                    }
                     if (progressDialog.isShowing()) {
                         progressDialog.dismiss();
                     } else {
@@ -5352,6 +5385,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     }
                     if (onFinishRunnable != null) {
                         AndroidUtilities.runOnUIThread(() -> onFinishRunnable.run(copiedFiles));
+                    }
+                    if (!cancelled && copiedFiles == 0 && failedFiles > 0) {
+                        BulletinFactory.global().createErrorBulletin(LocaleController.getString(R.string.ErrorOccurred)).show();
                     }
                 } catch (Exception e) {
                     FileLog.e(e);
@@ -5409,6 +5445,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 videoFile = fileLoader.getPathToAttach(media.document, null, true, true);
             }
             if (photoFile == null || !photoFile.exists() || videoFile == null || !videoFile.exists()) {
+                failedFiles++;
                 return true;
             }
 
@@ -5489,6 +5526,47 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 loadingMessageObjects.put(fileName, messageObject);
                 currentAccount.getFileLoader().loadFile(document, messageObject, FileLoader.PRIORITY_HIGH, messageObject.shouldEncryptPhotoOrVideo() ? 2 : 0);
             });
+        }
+
+        /** Download one message file, retrying a failed load twice
+         *  before giving up. fileLoadFailed used to count the
+         *  latch down exactly like fileLoaded, so one transient
+         *  chunk failure ended the save at whatever percent the
+         *  download had reached, with copiedFiles still 0 and no
+         *  error shown. A retry resumes the partial cache file
+         *  through the original FileLoader path. The latch wait
+         *  polls cancellation so cancelling the card never leaves
+         *  this thread parked on a notification that may not come. */
+        private boolean loadMessageFile(MessageObject message, File sourceFile) throws InterruptedException {
+            TLRPC.Document document = message.qualityToSave != null ? message.qualityToSave : message.getDocument();
+            if (document == null) {
+                return false;
+            }
+            for (int attempt = 0; attempt < 3; attempt++) {
+                if (cancelled) {
+                    return false;
+                }
+                lastLoadFailed = false;
+                waitingForFile = new CountDownLatch(1);
+                addMessageToLoad(message);
+                while (!waitingForFile.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    if (cancelled) {
+                        return false;
+                    }
+                }
+                if (sourceFile != null && sourceFile.exists() && sourceFile.length() > 0) {
+                    return true;
+                }
+                if (!lastLoadFailed) {
+                    // Loaded, but not at the expected path: the
+                    // caller re-resolves the attach path itself.
+                    return sourceFile != null && sourceFile.exists();
+                }
+                if (attempt < 2) {
+                    Thread.sleep(800L * (attempt + 1));
+                }
+            }
+            return false;
         }
 
         private boolean copyFile(File sourceFile, File destFile, String mime) {
@@ -5578,7 +5656,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             if (id == NotificationCenter.fileLoaded || id == NotificationCenter.fileLoadFailed) {
                 String fileName = (String) args[0];
                 if (loadingMessageObjects.remove(fileName) != null) {
-                    waitingForFile.countDown();
+                    if (id == NotificationCenter.fileLoadFailed) {
+                        lastLoadFailed = true;
+                    }
+                    if (waitingForFile != null) {
+                        waitingForFile.countDown();
+                    }
                 }
             } else if (id == NotificationCenter.fileLoadProgressChanged) {
                 String fileName = (String) args[0];

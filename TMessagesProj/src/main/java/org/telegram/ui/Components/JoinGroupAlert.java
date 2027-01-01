@@ -40,6 +40,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tlgen.*;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.SimpleTextView;
@@ -359,49 +360,71 @@ public class JoinGroupAlert extends BottomSheet {
             joinTextView.setTypeface(AndroidUtilities.bold());
             linearLayout.addView(joinTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, Gravity.START, 14, 0, 14, 14));
             joinTextView.setOnClickListener(v -> {
-                dismiss();
-                final TLMethod_messages_importChatInvite req = new TLMethod_messages_importChatInvite();
-                req.hash = hash;
-                ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, null, (response, error) -> {
-                    final TLGen_Updates updates;
-                    if (response instanceof TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultOk) {
-                        updates = ((TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultOk) response).updates;
-                        MessagesController.getInstance(currentAccount).processUpdates(updates, false);
-                    } else if (response instanceof TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView) {
-                        TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView resultWebView = (TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView) response;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            MessagesController.getInstance(currentAccount).putUsers(resultWebView.users, false);
-                            BotGuardHelper.getInstance(currentAccount).openGuardBotWebApp(dialogId,
-                                    resultWebView.bot_id, resultWebView.query_id);
-                        });
-                        updates = null;
-                    } else {
-                        updates = null;
-                    }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (fragment == null || fragment.getParentActivity() == null) {
-                            return;
-                        }
-                        if (error == null) {
-                            if (updates != null && !updates.chats.isEmpty()) {
-                                final TLGen_Chat chat = updates.chats.get(0);
-                                chat.left = false;
-                                chat.kicked = false;
-                                MessagesController.getInstance(currentAccount).putUsers(updates.users, false);
-                                MessagesController.getInstance(currentAccount).putChats(updates.chats, false);
-                                openChat(chat.id, !ChatObject.isChannelAndNotMegaGroup(chat));
-                            }
-                        } else {
-                            if ("USER_ALREADY_PARTICIPANT".equals(error.text) && origination == ORIGINATION_SPONSORED_CHAT && chatInvite != null && chatInvite.chat != null) {
-                                openChat(chatInvite.chat.id, false);
-                            } else {
-                                AlertsCreator.processError(currentAccount, error, fragment, req);
-                            }
-                        }
-                    });
-                }, ConnectionsManager.RequestFlagFailOnServerErrors);
+                // Original peek confirmation (ChatActivity): cancelling
+                // keeps this sheet open and does not join; only JOIN
+                // imports the invite and opens the chat as a member.
+                AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), resourcesProvider);
+                if (isJoinToChannel) {
+                    builder.setMessage(getString(R.string.JoinByPeekChannelText));
+                    builder.setTitle(getString(R.string.JoinByPeekChannelTitle));
+                } else {
+                    builder.setMessage(getString(R.string.JoinByPeekGroupText));
+                    builder.setTitle(getString(R.string.JoinByPeekGroupTitle));
+                }
+                builder.setPositiveButton(getString(R.string.JoinByPeekJoin), (dialogInterface, i) -> joinByInvite(dialogId, origination, isJoinToChannel));
+                builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+                builder.show();
             });
         }
+    }
+
+    private void joinByInvite(long dialogId, int origination, boolean isJoinToChannel) {
+        dismiss();
+        final TLMethod_messages_importChatInvite req = new TLMethod_messages_importChatInvite();
+        req.hash = hash;
+        ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, null, (response, error) -> {
+            final TLGen_Updates updates;
+            if (response instanceof TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultOk) {
+                updates = ((TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultOk) response).updates;
+                MessagesController.getInstance(currentAccount).processUpdates(updates, false);
+            } else if (response instanceof TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView) {
+                TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView resultWebView = (TLGen_messages_ChatInviteJoinResult_chatInviteJoinResultWebView) response;
+                AndroidUtilities.runOnUIThread(() -> {
+                    MessagesController.getInstance(currentAccount).putUsers(resultWebView.users, false);
+                    BotGuardHelper.getInstance(currentAccount).openGuardBotWebApp(dialogId,
+                            resultWebView.bot_id, resultWebView.query_id);
+                });
+                updates = null;
+            } else {
+                updates = null;
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                if (fragment == null || fragment.getParentActivity() == null) {
+                    return;
+                }
+                if (error == null) {
+                    if (updates != null && !updates.chats.isEmpty()) {
+                        final TLGen_Chat chat = updates.chats.get(0);
+                        chat.left = false;
+                        chat.kicked = false;
+                        MessagesController.getInstance(currentAccount).putUsers(updates.users, false);
+                        MessagesController.getInstance(currentAccount).putChats(updates.chats, false);
+                        openChat(chat.id, !ChatObject.isChannelAndNotMegaGroup(chat));
+                    }
+                } else {
+                    if ("INVITE_REQUEST_SENT".equals(error.text)) {
+                        // The sheet is already dismissed at this point,
+                        // so show the original request-sent bulletin
+                        // directly, as in the Request to Join branch.
+                        showBulletin(getContext(), fragment, bulletinFactory, isJoinToChannel);
+                    } else if ("USER_ALREADY_PARTICIPANT".equals(error.text) && origination == ORIGINATION_SPONSORED_CHAT && chatInvite != null && chatInvite.chat != null) {
+                        openChat(chatInvite.chat.id, false);
+                    } else {
+                        AlertsCreator.processError(currentAccount, error, fragment, req);
+                    }
+                }
+            });
+        }, ConnectionsManager.RequestFlagFailOnServerErrors);
     }
 
     private BulletinFactory bulletinFactory;
