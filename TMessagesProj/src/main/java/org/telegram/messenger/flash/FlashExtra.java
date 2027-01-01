@@ -435,6 +435,25 @@ public final class FlashExtra {
                                 auth.region = "";
                                 res.authorizations.add(0, auth);
                             }
+                            // Original new-device confirmation banner:
+                            // unconfirmed other sessions feed the
+                            // original UnconfirmedAuthController.
+                            for (TLGen_Authorization a :
+                                    res.authorizations) {
+                                if (a.unconfirmed && !a.current) {
+                                    TLGen_Update_updateNewAuthorization u =
+                                            new TLGen_Update_updateNewAuthorization();
+                                    u.unconfirmed = true;
+                                    u.hash = a.hash;
+                                    u.date = a.date_created;
+                                    u.device = a.device_model;
+                                    u.location = a.region;
+                                    org.telegram.messenger.MessagesController
+                                            .getInstance(FlashBridge.currentAccount())
+                                            .getUnconfirmedAuthController()
+                                            .processUpdate(u);
+                                }
+                            }
                             FlashBridge.ok(cb, res);
                         }
                         @Override public void onError(int c, String m) {
@@ -442,6 +461,25 @@ public final class FlashExtra {
                         }
                     });
           });
+            return true;
+        }
+        if (request instanceof TLMethod_account_changeAuthorizationSettings) {
+            TLMethod_account_changeAuthorizationSettings req =
+                    (TLMethod_account_changeAuthorizationSettings) request;
+            try {
+                FlashBridge.client().rpc("confirm_my_session",
+                        new JSONObject().put("p_hash", req.hash),
+                        new FlashSupabaseClient.Callback<JSONArray>() {
+                            @Override public void onSuccess(JSONArray rows) {
+                                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                            }
+                            @Override public void onError(int c, String m) {
+                                FlashBridge.err(cb, 500, "FLASH_ERROR");
+                            }
+                        });
+            } catch (Exception e) {
+                FlashBridge.err(cb, 500, "FLASH_ERROR");
+            }
             return true;
         }
         if (request instanceof TLMethod_account_resetAuthorization) {
@@ -4575,6 +4613,7 @@ public final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 
