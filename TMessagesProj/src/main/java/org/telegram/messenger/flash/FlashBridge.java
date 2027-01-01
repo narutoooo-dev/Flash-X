@@ -9459,7 +9459,11 @@ public final class FlashBridge {
             TLRPC.MessageMedia built = message.media;
             if (built instanceof TLRPC.TL_messageMediaPhoto) {
                 TLRPC.TL_photo photo =
-                        ((TLRPC.TL_messageMediaPhoto) built).photo;
+                        ((TLRPC.TL_messageMediaPhoto) built).photo
+                                instanceof TLRPC.TL_photo
+                                ? (TLRPC.TL_photo)
+                                        ((TLRPC.TL_messageMediaPhoto) built).photo
+                                : null;
                 boolean sizedSource = false;
                 if (photo != null && photo.id != 0
                         && photo.sizes != null) {
@@ -9487,7 +9491,11 @@ public final class FlashBridge {
                 mediaIncomplete = !sizedSource;
             } else if (built instanceof TLRPC.TL_messageMediaDocument) {
                 TLRPC.TL_document document =
-                        ((TLRPC.TL_messageMediaDocument) built).document;
+                        ((TLRPC.TL_messageMediaDocument) built).document
+                                instanceof TLRPC.TL_document
+                                ? (TLRPC.TL_document)
+                                        ((TLRPC.TL_messageMediaDocument) built).document
+                                : null;
                 if (document == null || document.id == 0
                         || cleanText(document.mime_type) == null
                         || document.file_reference == null
