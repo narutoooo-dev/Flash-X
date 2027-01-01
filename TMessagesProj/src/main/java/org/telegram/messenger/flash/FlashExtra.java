@@ -59,6 +59,12 @@ public final class FlashExtra {
             getFullUser((TLMethod_users_getFullUser) request, cb, account);
             return true;
         }
+        if (request instanceof TLMethod_users_getRequirementsToContact) {
+            getRequirementsToContact(
+                    (TLMethod_users_getRequirementsToContact) request,
+                    cb, account);
+            return true;
+        }
         if (request instanceof TLMethod_account_updateProfile) {
             updateProfile((TLMethod_account_updateProfile) request, cb);
             return true;
@@ -1540,6 +1546,92 @@ public final class FlashExtra {
     // ---------- profile ----------
 
 
+    /**
+     * users.getRequirementsToContact (original): one
+     * RequirementToContact per requested id, in request order --
+     * PaidMessages (stars_amount) when the peer charges Stars,
+     * Premium when they require Premium, Empty otherwise. Was
+     * unhandled, so the original contact-blocked cache never
+     * learned a peer's requirement outside a full profile load
+     * and the Premium/Stars composer surface stayed missing.
+     * Answers from the same scrubbed flash_profiles_for read as
+     * getFullUser, so contact/exception state is server-decided
+     * (an exempt conversation answers Empty, never forced).
+     */
+    private static void getRequirementsToContact(
+            TLMethod_users_getRequirementsToContact req,
+            RequestDelegate cb, int account) {
+        final java.util.ArrayList<String> ids =
+                new java.util.ArrayList<>();
+        try {
+            JSONArray wanted = new JSONArray();
+            if (req.id != null) {
+                for (TLGen_InputUser input : req.id) {
+                    String userId = input == null ? null
+                            : input instanceof TLGen_InputUser_inputUserSelf
+                            ? FlashBridge.clientFor(account).getUserId()
+                            : FlashBridge.uuidForLong(input.user_id);
+                    ids.add(userId);
+                    if (userId != null) wanted.put(userId);
+                }
+            }
+            if (wanted.length() == 0) {
+                answerRequirements(cb, ids, null, account);
+                return;
+            }
+            FlashBridge.clientFor(account).rpc("flash_profiles_for",
+                    new JSONObject().put("p_ids", wanted),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            answerRequirements(cb, ids, rows, account);
+                        }
+                        @Override public void onError(int code,
+                                                      String msg) {
+                            FlashBridge.err(cb, 500, "FLASH_ERROR");
+                        }
+                    });
+        } catch (Exception e) {
+            FlashBridge.err(cb, 500, "FLASH_ERROR");
+        }
+    }
+
+    private static void answerRequirements(RequestDelegate cb,
+            java.util.ArrayList<String> ids, JSONArray rows,
+            int account) {
+        java.util.HashMap<String, JSONObject> byId =
+                new java.util.HashMap<>();
+        if (rows != null) {
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row != null) byId.put(row.optString("id"), row);
+            }
+        }
+        String selfId = FlashBridge.clientFor(account).getUserId();
+        org.telegram.tgnet.Vector<TLGen_RequirementToContact> res =
+                new org.telegram.tgnet.Vector<>(
+                        TLGen_RequirementToContact::TLdeserialize);
+        for (String userId : ids) {
+            JSONObject row = userId == null ? null : byId.get(userId);
+            long stars = row == null || userId.equals(selfId) ? 0
+                    : row.optLong("_send_paid_messages_stars", 0);
+            if (stars > 0) {
+                TLGen_RequirementToContact_requirementToContactPaidMessages paid =
+                        new TLGen_RequirementToContact_requirementToContactPaidMessages();
+                paid.stars_amount = stars;
+                res.objects.add(paid);
+            } else if (row != null && !userId.equals(selfId)
+                    && row.optBoolean("_contact_require_premium",
+                            false)) {
+                res.objects.add(
+                        new TLGen_RequirementToContact_requirementToContactPremium());
+            } else {
+                res.objects.add(
+                        new TLGen_RequirementToContact_requirementToContactEmpty());
+            }
+        }
+        FlashBridge.ok(cb, res);
+    }
+
     private static void getFullUser(TLMethod_users_getFullUser req,
             RequestDelegate cb, int account) {
         String userId = req.id instanceof TLGen_InputUser_inputUserSelf
@@ -1836,6 +1928,19 @@ public final class FlashExtra {
                                                 if (fullUser != null) {
                                                     fullUser.contact_require_premium =
                                                             full.contact_require_premium;
+                                                    // Paid-messages price rides
+                                                    // on TL_user too (original
+                                                    // isUserContactBlocked /
+                                                    // composer hint read it
+                                                    // there); copying only
+                                                    // the Premium flag left
+                                                    // the Stars surface dead
+                                                    // until a full reload.
+                                                    fullUser.send_paid_messages_stars =
+                                                            full.send_paid_messages_stars;
+                                                    if (fullUser.send_paid_messages_stars > 0) {
+                                                        fullUser.flags2 |= 16384;
+                                                    }
                                                 }
                                                 res.users.add(fullUser);
                                                 FlashBusiness.applyToFullUser(
@@ -4613,6 +4718,7 @@ public final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 

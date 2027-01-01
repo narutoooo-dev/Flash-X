@@ -3534,6 +3534,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             });
                         } else if (error.text.startsWith("SIM_") && showSimError(error.text, phone)) {
                             FileLog.d("sendCode refused by the SIM: " + error.text);
+                        } else if (error.text.contains("FLASH_ERROR") || error.text.contains("BOT_NOT_CONFIGURED")) {
+                            // Our server could not start verification:
+                            // processError has no auth.sendCode branch
+                            // and returned null, so the failure was
+                            // silent. Original alert, original text.
+                            needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString(R.string.ErrorOccurred));
                         } else if (error.code != -1000) {
                             AlertsCreator.processError(currentAccount, error, LoginActivity.this, req, phoneInputData.phoneNumber);
                         }
@@ -11182,6 +11188,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         parentLayout = null;
     }
 }
+
 
 
 

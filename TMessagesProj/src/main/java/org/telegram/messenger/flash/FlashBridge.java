@@ -5921,6 +5921,32 @@ public final class FlashBridge {
                             pollBotVerification(pendingSessionId[currentAccount()], pendingCode[currentAccount()], 0);
                         }
                         @Override public void onError(int code, String msg) {
+                            // Deterministic 4xx (e.g. the server
+                            // raising anonymous_number_unavailable
+                            // for an unowned +888) will fail
+                            // identically on every retry: answer
+                            // now with the original invalid-number
+                            // alert instead of ~15 s of retries
+                            // ending in a swallowed FLASH_ERROR.
+                            // Only transport failures (code < 0),
+                            // 408/429 and 5xx are retried.
+                            String m = msg == null ? "" : msg;
+                            if (code >= 400 && code < 500
+                                    && code != 408 && code != 429) {
+                                if (m.contains(
+                                        "anonymous_number_unavailable")
+                                        || m.contains("phone_invalid")) {
+                                    err(cb, 400,
+                                            "PHONE_NUMBER_INVALID");
+                                } else if (m.contains("flood_wait")) {
+                                    err(cb, 420, "FLOOD_WAIT_3600");
+                                } else {
+                                    FileLog.e("FlashBridge sendCode http="
+                                            + code);
+                                    err(cb, 500, "FLASH_ERROR");
+                                }
+                                return;
+                            }
                             retryStartPhoneVerification(cb, attempt);
                         }
                     });
@@ -6868,6 +6894,25 @@ public final class FlashBridge {
                 frozen.setBoolean(user, true);
             } catch (Throwable ignored) {}
         }
+        // Contact requirement (original Premium/Stars composer
+        // surface + isUserContactBlocked read these on TL_user):
+        // set each field only when the row carries it; an absent
+        // key is unknown (partial row), never a removal, so
+        // preserveCachedIdentity inherits the known value instead
+        // of zeroing a live requirement. Paid replaces Premium,
+        // exactly as getFullUser answers it.
+        if (!self && profile.has("_send_paid_messages_stars")) {
+            user.send_paid_messages_stars = profile.optLong(
+                    "_send_paid_messages_stars", 0);
+            if (user.send_paid_messages_stars > 0) {
+                user.contact_require_premium = false;
+            }
+        }
+        if (!self && profile.has("_contact_require_premium")
+                && user.send_paid_messages_stars <= 0) {
+            user.contact_require_premium = profile.optBoolean(
+                    "_contact_require_premium", false);
+        }
         preserveCachedIdentity(user, profile);
         // Identity restored from cache above may have brought back
         // a name for a non-contact: the number must not replace it
@@ -6948,9 +6993,15 @@ public final class FlashBridge {
             // gated phone) made a saved contact look like a
             // stranger until the next full profile load.
             boolean needContact = !profile.has("_contact");
+            // Absent requirement keys are unknown, not "no
+            // requirement": a partial row must not clear a known
+            // Premium/Stars gate (see toUser).
+            boolean needRequirement = !user.self
+                    && (!profile.has("_contact_require_premium")
+                    || !profile.has("_send_paid_messages_stars"));
             if (!needUsername && !needName && !needPhoto
                     && !needBadges && !needEmoji && !needUsernames
-                    && !needContact) return;
+                    && !needContact && !needRequirement) return;
             TLGen_User cached = null;
             try {
                 cached = MessagesController.getInstance(
@@ -7036,6 +7087,17 @@ public final class FlashBridge {
                 if (avatar != null) {
                     user.photo = FlashFiles.userPhoto(
                             avatar, self.optString("id"));
+                }
+            }
+            if (needRequirement) {
+                if (!profile.has("_send_paid_messages_stars")) {
+                    user.send_paid_messages_stars =
+                            cached.send_paid_messages_stars;
+                }
+                if (!profile.has("_contact_require_premium")
+                        && user.send_paid_messages_stars <= 0) {
+                    user.contact_require_premium =
+                            cached.contact_require_premium;
                 }
             }
             if (!profile.has("is_verified")) user.verified = cached.verified;
@@ -7227,6 +7289,10 @@ public final class FlashBridge {
         if (user.bot_verification_icon != 0) user.flags2 |= 1 << 14;
         // TL_user flags2 bit 21 = linked_community_id (bot/user peer).
         if (user.linked_community_id != 0) user.flags2 |= 1 << 21;
+        // flags2 bit 14 = send_paid_messages_stars on the wire;
+        // without it the local DB round-trip dropped the price and
+        // the original paid composer surface vanished on reopen.
+        if (user.send_paid_messages_stars > 0) user.flags2 |= 16384;
     }
 
 
@@ -11836,6 +11902,27 @@ public final class FlashBridge {
                                     settings.share_contact = false;
                                     settings.need_contacts_exception =
                                             false;
+                                }
+                                // Original peerSettings.
+                                // charge_paid_message_stars: the
+                                // price I charge THIS peer (top
+                                // bar "remove fee" surface), set
+                                // only for the charging account.
+                                // Server answers it as
+                                // _my_charge_paid_message_stars;
+                                // flags.14 on the wire, without
+                                // it the DB round-trip drops it.
+                                if (row.has(
+                                        "_my_charge_paid_message_stars")) {
+                                    settings.charge_paid_message_stars =
+                                            row.optLong(
+                                            "_my_charge_paid_message_stars",
+                                            0);
+                                    if (settings.charge_paid_message_stars > 0) {
+                                        settings.flags |= 1 << 14;
+                                    } else {
+                                        settings.flags &= ~(1 << 14);
+                                    }
                                 }
                             }
                             if (done != null) done.accept(row);

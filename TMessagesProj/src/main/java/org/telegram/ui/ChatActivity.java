@@ -3121,6 +3121,17 @@ public class ChatActivity extends BaseFragment implements
         } else if (currentUser != null) {
             if (chatMode != MODE_PINNED) {
                 getMessagesController().loadUserInfo(currentUser, true, classGuid, startLoadFromMessageId);
+                // Opening a 1:1 chat always refetches UserFull
+                // (force bypasses the 60 s cache window in
+                // processUserInfo): the peer's Premium/Stars
+                // contact requirement, block and peer settings
+                // must reflect their current server state, not
+                // the state at first load. One getFullUser per
+                // chat open; loadFullUser already de-dupes
+                // concurrent loads of the same user.
+                if (chatMode == MODE_DEFAULT) {
+                    getMessagesController().loadFullUser(currentUser, classGuid, true);
+                }
             }
             loadInfo = userInfo == null;
         }
@@ -31970,8 +31981,10 @@ public class ChatActivity extends BaseFragment implements
         super.onResume();
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
-        if (wasPaused && currentUser != null && currentUser.bot && chatMode == MODE_DEFAULT) {
-            // the chat was kept open (back stack, app in background): the bot's description is not pushed by the server
+        if (wasPaused && currentUser != null && chatMode == MODE_DEFAULT) {
+            // the chat was kept open (back stack, app in background): the bot's description is not pushed by the server;
+            // likewise a peer's Premium/Stars contact requirement changed while away is not pushed,
+            // so any 1:1 chat refetches UserFull on resume when the last load is over 5 s old
             getMessagesController().reloadFullUserIfOutdated(currentUser, classGuid, 5000);
         }
         if (openImport && getSendMessagesHelper().getImportingHistory(dialog_id) != null) {
