@@ -1819,8 +1819,27 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
         if (id == NotificationCenter.chatInfoDidLoad) {
             TLGen_ChatFull chatFull = (TLGen_ChatFull) args[0];
             if (chatFull.id == chatId) {
-                if (info == null && descriptionTextView != null) {
+                // Refill an untouched/blank description from the
+                // fresh full chat even when a stale info object
+                // already existed (blank edit fields over a real
+                // group/channel/bot description).
+                if (descriptionTextView != null
+                        && (info == null
+                                || android.text.TextUtils.isEmpty(
+                                        descriptionTextView.getText())
+                                || android.text.TextUtils.equals(
+                                        info.about,
+                                        descriptionTextView.getText()
+                                                .toString()))) {
                     descriptionTextView.setText(chatFull.about);
+                }
+                if (nameTextView != null
+                        && android.text.TextUtils.isEmpty(
+                                nameTextView.getText())
+                        && currentChat != null
+                        && !android.text.TextUtils.isEmpty(
+                                currentChat.title)) {
+                    nameTextView.setText(currentChat.title);
                 }
                 boolean infoWasEmpty = info == null;
                 info = chatFull;

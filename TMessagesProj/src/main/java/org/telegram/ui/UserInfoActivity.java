@@ -696,8 +696,6 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
 
     private boolean valueSet;
     private void setValue() {
-        if (valueSet) return;
-
         final long selfId = getUserConfig().getClientUserId();
         TLGen_UserFull userFull = getMessagesController().getUserFull(selfId);
         if (userFull == null) {
@@ -706,16 +704,49 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         }
 
         TLGen_User user = userFull.user;
+        TLGen_User currentUser = getUserConfig().getCurrentUser();
         if (user == null) {
-            user = getUserConfig().getCurrentUser();
+            user = currentUser;
         }
-
         if (user == null) {
             return;
         }
+        // A stale/partial cached full user must not paint blank
+        // fields over a real account: fall back per-field to the
+        // signed-in user, and force a server refresh so the bio
+        // (only on userFull) heals too. No logout, no wipe.
+        String firstName = user.first_name;
+        String lastName = user.last_name;
+        if (TextUtils.isEmpty(firstName) && currentUser != null
+                && !TextUtils.isEmpty(currentUser.first_name)) {
+            firstName = currentUser.first_name;
+        }
+        if (TextUtils.isEmpty(lastName) && currentUser != null
+                && !TextUtils.isEmpty(currentUser.last_name)) {
+            lastName = currentUser.last_name;
+        }
+        if (valueSet) {
+            // Refill only fields the user has not touched since
+            // the (possibly blank) first paint.
+            boolean untouched =
+                    TextUtils.equals(currentFirstName == null ? "" : currentFirstName, firstNameEdit.getText().toString())
+                    && TextUtils.equals(currentLastName == null ? "" : currentLastName, lastNameEdit.getText().toString())
+                    && TextUtils.equals(currentBio == null ? "" : currentBio, bioEdit.getText().toString());
+            if (!untouched) {
+                return;
+            }
+            if (TextUtils.equals(currentFirstName, firstName)
+                    && TextUtils.equals(currentLastName, lastName)
+                    && TextUtils.equals(currentBio, userFull.about)) {
+                return;
+            }
+        } else if (TextUtils.isEmpty(user.first_name)
+                || TextUtils.isEmpty(userFull.about)) {
+            getMessagesController().loadUserInfo(currentUser, true, getClassGuid());
+        }
 
-        firstNameEdit.setText(currentFirstName = user.first_name);
-        lastNameEdit.setText(currentLastName = user.last_name);
+        firstNameEdit.setText(currentFirstName = firstName);
+        lastNameEdit.setText(currentLastName = lastName);
         bioEdit.setText(currentBio = userFull.about);
         birthday = currentBirthday = userFull.birthday;
         if ((userFull.flags2 & 64) != 0) {
@@ -782,12 +813,21 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             )
         ) {
             TLMethod_account_updateProfile req1 = new TLMethod_account_updateProfile();
-
-            req1.first_name = user.first_name = firstNameEdit.getText().toString();
-
-            req1.last_name = user.last_name = lastNameEdit.getText().toString();
-
-            req1.about = userFull.about = bioEdit.getText().toString();
+            // Only changed fields are flagged/sent: saving with a
+            // field that loaded blank can never erase the real
+            // stored name/bio (original TL flag semantics).
+            if (!TextUtils.equals(currentFirstName, firstNameEdit.getText().toString())) {
+                req1.flags |= 1;
+                req1.first_name = user.first_name = firstNameEdit.getText().toString();
+            }
+            if (!TextUtils.equals(currentLastName, lastNameEdit.getText().toString())) {
+                req1.flags |= 2;
+                req1.last_name = user.last_name = lastNameEdit.getText().toString();
+            }
+            if (!TextUtils.equals(currentBio, bioEdit.getText().toString())) {
+                req1.flags |= 4;
+                req1.about = userFull.about = bioEdit.getText().toString();
+            }
             userFull.flags = TextUtils.isEmpty(userFull.about) ? (userFull.flags & ~2) : (userFull.flags | 2);
 
             requests.add(req1);

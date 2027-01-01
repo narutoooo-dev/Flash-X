@@ -1975,6 +1975,15 @@ public final class FlashExtra {
                                                         fullUser.flags2 |= 16384;
                                                     }
                                                 }
+                                                // Account/edit screens
+                                                // read userFull.user:
+                                                // carry the real user
+                                                // on the full object
+                                                // too, not only in
+                                                // res.users, or a
+                                                // cached full paints
+                                                // blank name fields.
+                                                full.user = fullUser;
                                                 res.users.add(fullUser);
                                                 FlashBusiness.applyToFullUser(
                                                         full, profile, self,
@@ -2602,6 +2611,13 @@ public final class FlashExtra {
             boolean hasFirst = (req.flags & 1) != 0;
             boolean hasLast = (req.flags & 2) != 0;
             boolean hasAbout = (req.flags & 4) != 0;
+            if (req.flags == 0) {
+                // Legacy callers that set fields without flags:
+                // a non-null field is present, a null one absent.
+                hasFirst = req.first_name != null;
+                hasLast = req.last_name != null;
+                hasAbout = req.about != null;
+            }
             String first = req.first_name == null ? "" : req.first_name.trim();
             String last = req.last_name == null ? "" : req.last_name.trim();
             if (hasFirst && first.isEmpty()) {
