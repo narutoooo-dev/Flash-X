@@ -1637,6 +1637,14 @@ public final class FlashExtra {
                             if (full.voice_messages_forbidden) {
                                 full.flags |= 1 << 20;
                             }
+                            // Premium-required restriction (original
+                            // bottom overlay + greetings surface):
+                            // without this flag the sender only saw
+                            // red failed messages.
+                            full.contact_require_premium = !self
+                                    && profile.optBoolean(
+                                            "_contact_require_premium",
+                                            false);
                             full.stories_pinned_available = profile.optBoolean("_stories_pinned_available", false);
                             full.display_gifts_button = profile
                                     .optBoolean("_display_gifts_button", true);
@@ -1783,9 +1791,15 @@ public final class FlashExtra {
                                                 // screen reads it from
                                                 // full.share_theme
                                                 res.full_user = full;
-                                                res.users.add(FlashBridge
-                                                        .toUser(profile,
-                                                                self));
+                                                TLGen_User fullUser =
+                                                        FlashBridge.toUser(
+                                                                profile,
+                                                                self);
+                                                if (fullUser != null) {
+                                                    fullUser.contact_require_premium =
+                                                            full.contact_require_premium;
+                                                }
+                                                res.users.add(fullUser);
                                                 FlashBusiness.applyToFullUser(
                                                         full, profile, self,
                                                         () -> {
