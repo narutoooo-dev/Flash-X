@@ -105,6 +105,45 @@ public final class FlashBridge {
     // screen; it is never returned to this device (unlike the bot
     // flow, where pendingCode is the code sent TO the bot).
     private static final boolean[] pendingAnonymous = new boolean[4];
+    @SuppressWarnings("unchecked")
+    private static final java.util.Set<String>[] contactIds =
+            new java.util.Set[4];
+    private static final boolean[] contactIdsKnown = new boolean[4];
+
+    static synchronized void noteContactIds(
+            java.util.Collection<String> ids, boolean replace) {
+        int slot = currentAccount();
+        if (contactIds[slot] == null) {
+            contactIds[slot] = new java.util.HashSet<>();
+        }
+        if (replace) contactIds[slot].clear();
+        if (ids != null) {
+            for (String id : ids) {
+                if (id != null && !id.isEmpty()) {
+                    contactIds[slot].add(id);
+                }
+            }
+        }
+        if (replace) contactIdsKnown[slot] = true;
+    }
+
+    static synchronized void noteContact(String id, boolean isContact) {
+        if (id == null || id.isEmpty()) return;
+        int slot = currentAccount();
+        if (contactIds[slot] == null) {
+            contactIds[slot] = new java.util.HashSet<>();
+        }
+        if (isContact) contactIds[slot].add(id);
+        else contactIds[slot].remove(id);
+    }
+
+    /** null = not loaded yet; otherwise the server contact verdict. */
+    static synchronized Boolean knownContact(String id) {
+        int slot = currentAccount();
+        if (!contactIdsKnown[slot] || id == null) return null;
+        return contactIds[slot] != null
+                && contactIds[slot].contains(id);
+    }
     private static final String[] pendingRecoveryEmail = {"", "", "", ""};
 
     /** Pending bot-verified phone session for the login 2SV gate
@@ -209,6 +248,10 @@ public final class FlashBridge {
         pendingSessionId[slot] = "";
         pendingCode[slot] = "";
         pendingAnonymous[slot] = false;
+        synchronized (FlashBridge.class) {
+            if (contactIds[slot] != null) contactIds[slot].clear();
+            contactIdsKnown[slot] = false;
+        }
         pendingRecoveryEmail[slot] = "";
         presenceOnline[slot] = false;
         presenceBeatAt[slot] = 0;
@@ -3097,6 +3140,20 @@ public final class FlashBridge {
                     pushDialogFiltersUpdate();
                 }
                 JSONObject changed = record != null ? record : oldRecord;
+                if (changed != null && "contacts".equals(table)) {
+                    String owner = cleanText(
+                            changed.optString("owner_id", null));
+                    String contactId = cleanText(
+                            changed.optString("contact_id", null));
+                    if (contactId != null && owner != null
+                            && owner.equals(client().getUserId())) {
+                        // INSERT/UPDATE carry the row; DELETE only
+                        // oldRecord. Same-device add/delete already
+                        // noted it; this keeps other devices and
+                        // every screen in step.
+                        noteContact(contactId, record != null);
+                    }
+                }
                 if (changed != null && "chat_members".equals(table)) {
                     // Role/label/anonymous may have changed: drop the
                     // cached member identity so the next history/bubble
@@ -4978,6 +5035,29 @@ public final class FlashBridge {
                                     return;
                                 }
                                 bootstrapCaches[currentAccount()] = boot;
+                                try {
+                                    JSONArray contactList =
+                                            boot.optJSONArray(
+                                                    "contacts");
+                                    if (contactList != null) {
+                                        ArrayList<String> ids =
+                                                new ArrayList<>();
+                                        for (int i = 0;
+                                                i < contactList.length();
+                                                i++) {
+                                            String id = cleanText(
+                                                    contactList.optString(
+                                                            i, null));
+                                            if (id != null) ids.add(id);
+                                        }
+                                        noteContactIds(ids, true);
+                                    }
+                                } catch (Throwable e) {
+                                    if (e instanceof VirtualMachineError) {
+                                        throw (VirtualMachineError) e;
+                                    }
+                                    FileLog.e(e);
+                                }
                                 // Dialogs FIRST, isolated: a throw
                                 // mapping me/settings/freeze (the
                                 // green-N profile round) used to
@@ -6640,8 +6720,16 @@ public final class FlashBridge {
         FlashCommunities.noteRow(profile);
         user.linked_community_id =
                 FlashCommunities.linkedCommunityLong(profile);
-        user.contact = self || profile.optBoolean("_contact", false);
-        user.mutual_contact = profile.optBoolean("_mutual_contact", false);
+        if (profile.has("_contact")) {
+            user.contact = self
+                    || profile.optBoolean("_contact", false);
+            if (!self) noteContact(uid, user.contact);
+        } else {
+            Boolean known = self ? Boolean.TRUE : knownContact(uid);
+            user.contact = known != null && known;
+        }
+        user.mutual_contact = user.contact
+                && profile.optBoolean("_mutual_contact", false);
         user.close_friend = profile.optBoolean("_close_friend", false);
         user.access_hash = user.id;
         String avatarVideo = profile.optString("avatar_video_url", null);
@@ -6959,7 +7047,13 @@ public final class FlashBridge {
             if (needEmoji && user.emoji_status == null) {
                 user.emoji_status = cached.emoji_status;
             }
-            if (needContact && cached.contact) {
+            Boolean knownContact = knownContact(
+                    uuidForLong(user.id));
+            if (needContact && knownContact != null
+                    && !knownContact && !user.self) {
+                user.contact = false;
+                user.mutual_contact = false;
+            } else if (needContact && cached.contact) {
                 user.contact = true;
                 user.mutual_contact = cached.mutual_contact;
                 if (user.phone == null && cached.phone != null

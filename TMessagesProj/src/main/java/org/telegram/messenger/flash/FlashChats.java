@@ -7723,6 +7723,7 @@ final class FlashChats {
                         // the original profile/chat screens treated every
                         // contact as a stranger (Add-contact bar, no
                         // contact status) on entry.
+                        FlashBridge.noteContactIds(ids, true);
                         FlashBridge.loadProfilesExisting(ids, users -> {
                             TLGen_contacts_Contacts res =
                                     new TLGen_contacts_Contacts_contacts();
@@ -7780,6 +7781,7 @@ final class FlashChats {
             FlashBridge.client().rpc("flash_add_contact", args,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
+                            FlashBridge.noteContact(userId, true);
                             FlashBridge.loadProfiles(single(userId), users -> {
                                 try {
                                     for (TLGen_User user : users) {
@@ -7832,6 +7834,9 @@ final class FlashChats {
                 new java.util.concurrent.atomic.AtomicInteger(users.size());
         final java.util.concurrent.atomic.AtomicBoolean failed =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.Set<String> deletedIds =
+                java.util.Collections.synchronizedSet(
+                        new java.util.HashSet<>());
         for (TLGen_InputUser user : users) {
             String userId = user == null ? null
                     : FlashBridge.uuidForLong(user.user_id);
@@ -7846,12 +7851,24 @@ final class FlashChats {
                     "owner_id=eq." + me + "&contact_id=eq." + userId,
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
+                            FlashBridge.noteContact(userId, false);
+                            deletedIds.add(userId);
                             if (remaining.decrementAndGet() == 0) {
                                 if (failed.get()) {
                                     FlashBridge.err(cb, 500, "FLASH_ERROR");
                                 } else {
-                                    FlashBridge.ok(cb,
-                                            new TLGen_Updates_updates());
+                                    FlashBridge.loadProfiles(
+                                            new ArrayList<>(deletedIds),
+                                            loaded -> {
+                                                TLGen_Updates_updates res =
+                                                        new TLGen_Updates_updates();
+                                                for (TLGen_User u : loaded) {
+                                                    u.contact = false;
+                                                    u.mutual_contact = false;
+                                                    res.users.add(u);
+                                                }
+                                                FlashBridge.ok(cb, res);
+                                            });
                                 }
                             }
                         }
