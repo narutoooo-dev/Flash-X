@@ -2009,6 +2009,8 @@ public final class FlashStories {
                         req.offset == null ? "0" : req.offset));
             } catch (Exception ignored) {}
             int limit = Math.max(1, Math.min(req.limit <= 0 ? 50 : req.limit, 100));
+            final int pageOffset = offset;
+            final int pageLimit = limit;
             TLGen_stories_StoryViewsList_storyViewsList res = new TLGen_stories_StoryViewsList_storyViewsList();
             FlashBridge.loadProfilesExisting(new ArrayList<>(viewers), users -> {
                 java.util.Set<Long> real = new HashSet<>();
@@ -2027,12 +2029,14 @@ public final class FlashStories {
                 }
                 res.views_count = viewsCount;
                 res.reactions_count = reactionsCount;
-                for (int i = offset;
-                        i < Math.min(entries.size(), offset + limit); i++) {
+                for (int i = pageOffset;
+                        i < Math.min(entries.size(),
+                                pageOffset + pageLimit); i++) {
                     res.views.add(entries.get(i));
                 }
-                if (offset + limit < entries.size()) {
-                    res.next_offset = String.valueOf(offset + limit);
+                if (pageOffset + pageLimit < entries.size()) {
+                    res.next_offset = String.valueOf(
+                            pageOffset + pageLimit);
                     res.flags |= 1;
                 }
                 res.users.addAll(users);
