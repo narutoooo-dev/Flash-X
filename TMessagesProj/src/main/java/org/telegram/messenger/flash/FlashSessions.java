@@ -130,6 +130,7 @@ public final class FlashSessions {
                                     && !alertMessageId.isEmpty()) {
                                 FlashPush.requestLoginAlertPush(alertMessageId);
                             }
+                            checkUnconfirmed(client);
                         }
                         @Override public void onError(int c, String m) {
                             // Never block login/foreground on this.
@@ -140,5 +141,41 @@ public final class FlashSessions {
             FileLog.e(e);
         }
     }
-}
 
+    /** Original new-device confirmation: any unconfirmed OTHER
+     *  session feeds the original UnconfirmedAuth banner (Yes/No).
+     *  Runs after login and on the throttled foreground register,
+     *  so it re-checks periodically like the original. */
+    private static void checkUnconfirmed(FlashSupabaseClient client) {
+        try {
+            client.rpc("list_my_sessions", new JSONObject(),
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            for (int i = 0; i < rows.length(); i++) {
+                                JSONObject r = rows.optJSONObject(i);
+                                if (r == null || r.optBoolean("current", false)
+                                        || r.optBoolean("confirmed", true)) {
+                                    continue;
+                                }
+                                org.telegram.tlgen.TLGen_Update_updateNewAuthorization u =
+                                        new org.telegram.tlgen.TLGen_Update_updateNewAuthorization();
+                                u.unconfirmed = true;
+                                u.hash = r.optLong("hash", 0);
+                                u.date = (int) r.optLong("date_created", 0);
+                                u.device = r.optString("device_model", "");
+                                u.location = r.optString("timezone", "");
+                                org.telegram.messenger.AndroidUtilities.runOnUIThread(() ->
+                                        org.telegram.messenger.MessagesController
+                                                .getInstance(client.account)
+                                                .getUnconfirmedAuthController()
+                                                .processUpdate(u));
+                            }
+                        }
+                        @Override public void onError(int c, String m) {
+                        }
+                    });
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+}
