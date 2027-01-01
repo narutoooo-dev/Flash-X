@@ -3054,6 +3054,74 @@ public final class FlashExtra {
         FlashBridge.loadDialogs(null);
     }
 
+    private static void getUserPhotos(TLMethod_photos_getUserPhotos req,
+                                      RequestDelegate cb) {
+        // Restored 2027-01-01: the tlgen migration kept the dispatch
+        // branch but dropped this handler, breaking compilation.
+        String userId = req.user_id == null ? null
+                : req.user_id instanceof TLGen_InputUser_inputUserSelf
+                ? FlashBridge.client().getUserId()
+                : FlashBridge.uuidForLong(req.user_id.user_id);
+        if (userId == null) {
+            FlashBridge.ok(cb, new TLGen_photos_Photos_photos());
+            return;
+        }
+        // Scrubbed server read only: a direct profiles select leaked
+        // the main photo past photo privacy. flash_profiles_for
+        // substitutes the public (fallback) photo for viewers who
+        // may not see the main one, and returns no photo once the
+        // public photo is deleted (deletePhotos clears
+        // fallback_avatar_url through set_my_profile_photo), so a
+        // deleted public photo cannot reappear here.
+        try {
+            FlashBridge.client().rpc("flash_profiles_for",
+                    new JSONObject().put("p_ids",
+                            new JSONArray().put(userId)),
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        TLGen_photos_Photos res =
+                                new TLGen_photos_Photos_photos();
+                        JSONObject row = rows.length() > 0
+                                ? rows.optJSONObject(0) : null;
+                        String avatar = row == null ? null
+                                : row.optString("avatar_url", null);
+                        if (avatar != null && !avatar.isEmpty()
+                                && !"null".equals(avatar)) {
+                            JSONObject media = FlashFiles.mediaJson(
+                                    "avatars",
+                                    FlashFiles.avatarPath(avatar),
+                                    "image/jpeg", 640, 640, 0, 0,
+                                    "avatar.jpg", "photo");
+                            // Server sends avatar_video_url only
+                            // while the owner is Premium and photo
+                            // privacy allows this viewer; otherwise
+                            // the still frame alone (original).
+                            String video = row.optString(
+                                    "avatar_video_url", null);
+                            if (video != null && !video.isEmpty()
+                                    && !"null".equals(video)) {
+                                try {
+                                    media.put("video_path",
+                                            FlashFiles.avatarPath(video));
+                                    media.put("video_start_ts",
+                                            row.optDouble(
+                                            "avatar_video_start_ts", 0));
+                                } catch (Exception ignored) {}
+                            }
+                            res.photos.add(FlashFiles.photo(media));
+                        }
+                        FlashBridge.ok(cb, res);
+                    }
+                    @Override public void onError(int code, String msg) {
+                        FlashBridge.ok(cb,
+                                new TLGen_photos_Photos_photos());
+                    }
+                });
+        } catch (Exception e) {
+            FlashBridge.ok(cb, new TLGen_photos_Photos_photos());
+        }
+    }
+
     // ---------- resolve / QR ----------
 
     private static void resolveUsername(String username, RequestDelegate cb) {
@@ -4475,6 +4543,7 @@ public final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 
