@@ -886,7 +886,19 @@ public class StoriesUtilities {
         }
         if (storyItem.media != null && storyItem.media.document != null) {
             TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(storyItem.media.document.thumbs, Integer.MAX_VALUE);
-            imageReceiver.setImage(ImageLocation.getForDocument(size, storyItem.media.document), filter, null, null, ImageLoader.createStripedBitmap(storyItem.media.document.thumbs), 0, null, storyItem, 0);
+            if (size == null) {
+                // Video story stored without a thumbnail (pre-fix
+                // uploads): the viewers-sheet preview rendered pure
+                // black. Show the story widgets/caption over a
+                // themed backdrop instead of black.
+                Bitmap bitmap = Bitmap.createBitmap(360, 640,
+                        Bitmap.Config.ARGB_8888);
+                bitmap.eraseColor(ColorUtils.blendARGB(Color.BLACK,
+                        Color.WHITE, 0.25f));
+                imageReceiver.setImageBitmap(bitmap);
+            } else {
+                imageReceiver.setImage(ImageLocation.getForDocument(size, storyItem.media.document), filter, null, null, ImageLoader.createStripedBitmap(storyItem.media.document.thumbs), 0, null, storyItem, 0);
+            }
             imageReceiver.addDecorator(new StoryWidgetsImageDecorator(storyItem));
         } else {
             TLRPC.Photo photo = storyItem.media != null ? storyItem.media.photo : null;
@@ -1662,3 +1674,4 @@ public class StoriesUtilities {
         }
     }
 }
+
