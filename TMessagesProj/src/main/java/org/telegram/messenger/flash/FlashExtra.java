@@ -1626,6 +1626,17 @@ public final class FlashExtra {
                                     && profile.optBoolean("_calls_allowed", true);
                             full.phone_calls_available = callsAllowed;
                             full.video_calls_available = callsAllowed;
+                            // Voice Messages privacy (original):
+                            // Nobody / contacts+Premium forbids the
+                            // mic + round video in the original
+                            // composer; flags.20 on the wire.
+                            full.voice_messages_forbidden = !self
+                                    && profile.optBoolean(
+                                            "_voice_messages_forbidden",
+                                            false);
+                            if (full.voice_messages_forbidden) {
+                                full.flags |= 1 << 20;
+                            }
                             full.stories_pinned_available = profile.optBoolean("_stories_pinned_available", false);
                             full.display_gifts_button = profile
                                     .optBoolean("_display_gifts_button", true);
@@ -3634,6 +3645,9 @@ public final class FlashExtra {
             if (exc.optBoolean("close_friends", false)) {
                 res.rules.add(new TLGen_PrivacyRule_privacyValueAllowCloseFriends());
             }
+            if (exc.optBoolean("premium", false)) {
+                res.rules.add(new TLGen_PrivacyRule_privacyValueAllowPremium());
+            }
         }
         return res;
     }
@@ -3659,12 +3673,14 @@ public final class FlashExtra {
         JSONArray allow = new JSONArray();
         JSONArray disallow = new JSONArray();
         boolean closeFriends = false;
+        boolean premium = false;
         if (req.rules != null) {
             for (TLGen_InputPrivacyRule rule : req.rules) {
                 if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowAll) value = "everyone";
                 else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueDisallowAll) value = "nobody";
                 else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowContacts) value = "contacts";
                 else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowCloseFriends) closeFriends = true;
+                else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowPremium) premium = true;
                 else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) {
                     for (TLGen_InputUser user :
                             ((TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) rule).users) {
@@ -3682,13 +3698,15 @@ public final class FlashExtra {
         }
         final String finalValue = value;
         final boolean finalCloseFriends = closeFriends;
+        final boolean finalPremium = premium;
         getSettings("privacy", json -> {
             try {
                 json.put(key, finalValue);
                 json.put(key + "_exceptions", new JSONObject()
                         .put("allow", allow)
                         .put("disallow", disallow)
-                        .put("close_friends", finalCloseFriends));
+                        .put("close_friends", finalCloseFriends)
+                        .put("premium", finalPremium));
                 saveSettings("privacy", json, () -> {
                     if ("phone".equals(key)) {
                         try {
@@ -4543,6 +4561,7 @@ public final class FlashExtra {
         return localeCountry == null ? "" : localeCountry.toUpperCase(java.util.Locale.US);
     }
 }
+
 
 
 
