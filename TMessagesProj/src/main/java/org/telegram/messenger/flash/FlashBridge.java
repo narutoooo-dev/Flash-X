@@ -5756,15 +5756,16 @@ public final class FlashBridge {
                                 return;
                             }
                             pendingSessionId[currentAccount()] = r.optString("session_id", "");
+                            String pendingDigits = pendingPhone[
+                                    currentAccount()] == null ? ""
+                                    : pendingPhone[currentAccount()]
+                                            .replaceAll("[^0-9]", "");
                             pendingAnonymous[currentAccount()] =
                                     "flash_messenger".equals(
-                                            r.optString("channel", ""));
+                                            r.optString("channel", ""))
+                                    || pendingDigits.matches(
+                                            "888[0-9]{8}");
                             if (pendingAnonymous[currentAccount()]) {
-                                // +888: code already delivered to the
-                                // owner's Flash Messenger chat. No bot
-                                // to open, nothing to poll/auto-fill:
-                                // the owner types the code into the
-                                // original code screen.
                                 pendingCode[currentAccount()] = "";
                                 TLGen_auth_SentCode res =
                                         new TLGen_auth_SentCode_sentCode();
@@ -5859,7 +5860,11 @@ public final class FlashBridge {
 
     /** Poll until the bot verification lands, then exchange for a session. */
     private static void claimPhoneVerification(String typedCode, RequestDelegate cb, int attempt) {
-        if (pendingAnonymous[currentAccount()]) {
+        String claimDigits = pendingPhone[currentAccount()] == null
+                ? "" : pendingPhone[currentAccount()]
+                        .replaceAll("[^0-9]", "");
+        if (pendingAnonymous[currentAccount()]
+                || claimDigits.matches("888[0-9]{8}")) {
             claimAnonymousVerification(typedCode, cb);
             return;
         }
@@ -5917,8 +5922,10 @@ public final class FlashBridge {
      *  the existing exchange mint a session for the owner account. */
     private static void claimAnonymousVerification(String typedCode,
             RequestDelegate cb) {
+        final String code = typedCode == null ? ""
+                : typedCode.replaceAll("[^0-9]", "");
         if (pendingSessionId[currentAccount()].isEmpty()
-                || typedCode == null || typedCode.isEmpty()) {
+                || code.isEmpty()) {
             err(cb, 400, "PHONE_CODE_INVALID");
             return;
         }
@@ -5927,7 +5934,7 @@ public final class FlashBridge {
                     new JSONObject()
                             .put("p_session",
                                     pendingSessionId[currentAccount()])
-                            .put("p_code", typedCode),
+                            .put("p_code", code),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             JSONObject r = rows.length() > 0
@@ -5935,9 +5942,7 @@ public final class FlashBridge {
                             String status = r == null ? ""
                                     : r.optString("status", "");
                             if ("verified".equals(status)) {
-                                // Exchange + 2SV gate key off the
-                                // same typed code from here on.
-                                pendingCode[currentAccount()] = typedCode;
+                                pendingCode[currentAccount()] = code;
                                 exchangePhoneSession(cb);
                             } else if ("invalid".equals(status)) {
                                 err(cb, 400, "PHONE_CODE_INVALID");
