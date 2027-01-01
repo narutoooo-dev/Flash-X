@@ -180,6 +180,13 @@ public final class FlashExtra {
                 res.hide_read_marks = json.optBoolean("hide_read_marks", false);
                 res.new_noncontact_peers_require_premium =
                         json.optBoolean("require_premium", false);
+                // Charge for Messages price (original): was never
+                // stored/returned, so the setting reset to 0.
+                res.noncontact_peers_paid_stars =
+                        json.optLong("paid_stars", 0);
+                if (res.noncontact_peers_paid_stars > 0) {
+                    res.flags |= 32;
+                }
                 res.display_gifts_button = json.optBoolean("display_gifts_button", true);
                 FlashBridge.ok(cb, res);
             });
@@ -197,6 +204,8 @@ public final class FlashExtra {
                         .put("hide_read_marks", settings.hide_read_marks)
                         .put("require_premium",
                                 settings.new_noncontact_peers_require_premium)
+                        .put("paid_stars",
+                                settings.noncontact_peers_paid_stars)
                         .put("display_gifts_button", settings.display_gifts_button);
                 saveSettings("privacy", json, () -> {
                     TLGen_GlobalPrivacySettings_globalPrivacySettings res =
@@ -208,6 +217,11 @@ public final class FlashExtra {
                     res.hide_read_marks = settings.hide_read_marks;
                     res.new_noncontact_peers_require_premium =
                             settings.new_noncontact_peers_require_premium;
+                    res.noncontact_peers_paid_stars =
+                            settings.noncontact_peers_paid_stars;
+                    if (res.noncontact_peers_paid_stars > 0) {
+                        res.flags |= 32;
+                    }
                     res.display_gifts_button = settings.display_gifts_button;
                     FlashBridge.ok(cb, res);
                 }, cb);
@@ -1622,6 +1636,14 @@ public final class FlashExtra {
                                     && profile.optBoolean(
                                             "_contact_require_premium",
                                             false);
+                            full.send_paid_messages_stars = self ? 0
+                                    : profile.optLong(
+                                            "_send_paid_messages_stars",
+                                            0);
+                            if (full.send_paid_messages_stars > 0) {
+                                full.flags2 |= 16384;
+                                full.contact_require_premium = false;
+                            }
                             full.flags2 |= 1 << 16;
                             if (profile.optBoolean("is_official", false)) {
                                 // Original profile banner row: icon +
