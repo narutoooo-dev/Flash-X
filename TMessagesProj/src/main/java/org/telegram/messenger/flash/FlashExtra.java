@@ -1615,6 +1615,13 @@ public final class FlashExtra {
                             full.stories_pinned_available = profile.optBoolean("_stories_pinned_available", false);
                             full.display_gifts_button = profile
                                     .optBoolean("_display_gifts_button", true);
+                            // Original Premium restriction bar for a
+                            // non-contact non-Premium sender instead
+                            // of a composer that only fails.
+                            full.contact_require_premium = !self
+                                    && profile.optBoolean(
+                                            "_contact_require_premium",
+                                            false);
                             full.flags2 |= 1 << 16;
                             if (profile.optBoolean("is_official", false)) {
                                 // Original profile banner row: icon +

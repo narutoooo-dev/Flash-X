@@ -456,7 +456,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView.addView(cameraButton, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(34, 34, Gravity.LEFT | Gravity.TOP));
 
         titleView = new SimpleTextView(context);
-        titleView.setTextSize(22);
+        titleView.setTextSize(20);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setGravity(Gravity.CENTER);
         titleBotDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(titleView, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_EMOJI_STATUS);
@@ -598,12 +598,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             if (listView != null && listView.adapter != null) listView.adapter.update(true);
         }
         final StringBuilder sb = new StringBuilder();
-        if (user != null) {
+        // Never "+null": self phone may not be loaded yet (or the
+        // account signed in with an anonymous number).
+        if (user != null && user.phone != null
+                && !user.phone.isEmpty()
+                && !"null".equals(user.phone)) {
             sb.append(PhoneFormat.getInstance().format("+" + user.phone));
         }
         final String username = UserObject.getPublicUsername(user);
         if (username != null) {
-            sb.append(" • @").append(username);
+            if (sb.length() > 0) sb.append(" • ");
+            sb.append("@").append(username);
         }
         subtitleView.setText(sb);
 
