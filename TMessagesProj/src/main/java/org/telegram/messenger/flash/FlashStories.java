@@ -651,8 +651,15 @@ public final class FlashStories {
             JSONObject row = rows.optJSONObject(i);
             if (row != null) ids.add(row.optString("id"));
         }
-        viewCache().clear();
-        reactionCache().clear();
+        // Merge, never clear: parallel loads for different story sets
+        // used to wipe each other's views, so the footer fell back to
+        // "No views yet" while the viewers sheet listed viewers.
+        synchronized (viewCache()) {
+            for (String id : ids) viewCache().remove(id);
+        }
+        synchronized (reactionCache()) {
+            for (String id : ids) reactionCache().remove(id);
+        }
         if (ids.isEmpty()) { done.run(); return; }
         String in = "story_id=in.(" + String.join(",", ids) + ")";
         // Views and reactions in parallel (was sequential).
@@ -1124,8 +1131,8 @@ public final class FlashStories {
 
     private static void deliverStory(JSONObject story, TLGen_Peer peer,
                                      String chatId, RequestDelegate cb) {
-        viewCache().clear();
-        reactionCache().clear();
+        viewCache().remove(story.optString("id"));
+        reactionCache().remove(story.optString("id"));
         TLGen_Updates_updates updates = new TLGen_Updates_updates();
         TLGen_Update_updateStory update = new TLGen_Update_updateStory();
         update.peer = peer;
@@ -1155,12 +1162,17 @@ public final class FlashStories {
                                         String chatId, TLGen_Peer peer,
                                         RequestDelegate cb) {
         String me = FlashBridge.client().getUserId();
+        // Capture a first-frame thumb before upload consumes the file:
+        // story videos stored no thumb_path, so the original viewers
+        // sheet preview (and every thumb surface) rendered black.
+        final byte[][] storyThumb = {extractStoryThumb(req)};
         FlashBridge.uploadInputMedia(req.media, "stories", me, (media, kind) -> {
             if (media == null) {
                 FlashBridge.err(cb, 400, "MEDIA_INVALID");
                 return;
             }
             Privacy privacy = parsePrivacy(req.privacy_rules);
+            Runnable insert = () -> {
             // period: 6/12/24/48h from the original picker; pinned with no
             // period is its "forever" choice, not 24h.
             long periodSeconds;
@@ -1192,7 +1204,78 @@ public final class FlashStories {
             } catch (Exception e) {
                 FlashBridge.err(cb, 500, "FLASH_ERROR");
             }
+            };
+            if (storyThumb[0] != null && storyThumb[0].length > 0
+                    && media.optString("thumb_path", "").isEmpty()) {
+                String thumbPath = FlashFiles.newPath(me, "thumb.jpg",
+                        "image/jpeg");
+                byte[] thumbBytes = storyThumb[0];
+                FlashFiles.upload("stories", thumbPath, thumbBytes,
+                        "image/jpeg", () -> {
+                            try {
+                                media.put("thumb_bucket", "stories")
+                                     .put("thumb_path", thumbPath)
+                                     .put("thumb_mime", "image/jpeg")
+                                     .put("thumb_size_bytes",
+                                             thumbBytes.length)
+                                     .put("thumb_width",
+                                             media.optInt("width", 320))
+                                     .put("thumb_height",
+                                             media.optInt("height", 320));
+                            } catch (Exception ignored) {}
+                            insert.run();
+                        }, insert);
+            } else {
+                insert.run();
+            }
         });
+    }
+
+    /** First frame of an uploaded story video as JPEG, or null. */
+    private static byte[] extractStoryThumb(
+            TLMethod_stories_sendStory req) {
+        java.io.File tmp = null;
+        android.media.MediaMetadataRetriever retriever = null;
+        try {
+            if (req == null || req.media == null
+                    || req.media.file == null) return null;
+            String name = req.media.file.name == null
+                    ? "" : req.media.file.name.toLowerCase();
+            boolean video = name.endsWith(".mp4") || name.endsWith(".mov")
+                    || name.endsWith(".webm") || name.endsWith(".mkv");
+            if (!video && req.media.mime_type != null) {
+                video = req.media.mime_type.startsWith("video/");
+            }
+            if (!video) return null;
+            byte[] bytes = FlashFiles.assemble(req.media.file);
+            if (bytes == null || bytes.length == 0) return null;
+            tmp = java.io.File.createTempFile("story-thumb", ".mp4",
+                    org.telegram.messenger.ApplicationLoader
+                            .applicationContext.getCacheDir());
+            try (java.io.FileOutputStream out =
+                         new java.io.FileOutputStream(tmp)) {
+                out.write(bytes);
+            }
+            retriever = new android.media.MediaMetadataRetriever();
+            retriever.setDataSource(tmp.getAbsolutePath());
+            android.graphics.Bitmap frame =
+                    retriever.getFrameAtTime(0,
+                            android.media.MediaMetadataRetriever
+                                    .OPTION_CLOSEST_SYNC);
+            if (frame == null) return null;
+            java.io.ByteArrayOutputStream jpeg =
+                    new java.io.ByteArrayOutputStream();
+            frame.compress(android.graphics.Bitmap.CompressFormat.JPEG,
+                    85, jpeg);
+            frame.recycle();
+            return jpeg.toByteArray();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try { if (retriever != null) retriever.release(); }
+            catch (Exception ignored) {}
+            if (tmp != null) tmp.delete();
+        }
     }
 
     private static void insertStory(JSONObject row,
@@ -2136,11 +2219,20 @@ public final class FlashStories {
                         new TL_stories.TL_storyItemDeleted();
                 deleted.id = FlashBridge.intId(row.optString("id"));
                 update.story = deleted;
+                updates.updates.add(update);
+                FlashBridge.pushUpdates(updates);
             } else {
-                update.story = toStory(row);
+                // Load real views/reactions first: toStory on an empty
+                // cache overwrote the count with 0 ("No views yet"
+                // under a viewers sheet that lists viewers).
+                JSONArray rows = new JSONArray();
+                rows.put(row);
+                loadViewsAndReactions(rows, () -> {
+                    update.story = toStory(row);
+                    updates.updates.add(update);
+                    FlashBridge.pushUpdates(updates);
+                });
             }
-            updates.updates.add(update);
-            FlashBridge.pushUpdates(updates);
         } else if ("story_views".equals(table) || "story_reactions".equals(table)) {
             // Views/reactions refresh through getStoriesViews; realtime event
             // still wakes the original controller via a story update when the
@@ -2226,6 +2318,7 @@ public final class FlashStories {
         return graph;
     }
 }
+
 
 
 
