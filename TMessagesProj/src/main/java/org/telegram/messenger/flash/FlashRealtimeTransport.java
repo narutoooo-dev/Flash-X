@@ -42,6 +42,7 @@ public final class FlashRealtimeTransport {
             "messages", "flash_reaction_signals",
             "message_receipts",
             "polls", "poll_votes", "stories", "story_audience_events", "story_albums",
+            "story_views", "story_read_state", "story_reactions",
             "story_album_items", "chat_members", "chats",
             "chat_permission_exceptions",
             "profiles", "user_presence", "announcements",

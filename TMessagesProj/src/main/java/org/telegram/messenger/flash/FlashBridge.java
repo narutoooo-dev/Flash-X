@@ -2724,6 +2724,7 @@ public final class FlashBridge {
             } else if ("stories".equals(table)
                     || "story_audience_events".equals(table)
                     || "story_views".equals(table)
+                    || "story_read_state".equals(table)
                     || "story_reactions".equals(table)
                     || "story_albums".equals(table)
                     || "story_album_items".equals(table)) {
@@ -3099,7 +3100,6 @@ public final class FlashBridge {
                     || "feed_hidden_channels".equals(table)
                     || "feed_post_reactions".equals(table)
                     || "story_hidden_peers".equals(table)
-                    || "story_read_state".equals(table)
                     || "forum_topic_members".equals(table)
                     || "group_call_rooms".equals(table)
                     || "message_attachments".equals(table)) {
@@ -3610,6 +3610,68 @@ public final class FlashBridge {
         } catch (Exception e) {
             return 0;
         }
+    }
+
+    // Story TL ids are 1_000_000_000 + stories.seq (migration
+    // 202701010017): chronological like the original, clear of
+    // message seq (same uuidForInt map) and of the old UUID-hash
+    // range 0x10000000..0x1fffffff, so a cached hash max_read_id can
+    // never outrank a real story after the update (self-heal).
+    static final int STORY_ID_BASE = 1_000_000_000;
+
+    static int registerStoryRow(JSONObject row) {
+        if (row == null) return 0;
+        String uuid = cleanText(row.optString("id", null));
+        long seq = row.optLong("seq", 0);
+        if (uuid == null || seq <= 0 || seq > 1_100_000_000L) return 0;
+        int storyId = STORY_ID_BASE + (int) seq;
+        Integer known = seqByUuidCache.get(uuid);
+        if (known == null || known != storyId) {
+            seqByUuidCache.put(uuid, storyId);
+            uuidBySeqCache.put(storyId, uuid);
+            if (idMapInt("m" + uuid, 0) != storyId) {
+                queueIdWrite("m" + uuid, storyId);
+                queueIdWrite("i" + storyId, uuid);
+            }
+        }
+        return storyId;
+    }
+
+    /** Story TL id for a row; hash fallback only for a row that
+     *  predates the seq migration (never for a fetched row now). */
+    static int storyIdOfRow(JSONObject row) {
+        int storyId = registerStoryRow(row);
+        return storyId > 0 ? storyId
+                : intId(row == null ? null : row.optString("id", null));
+    }
+
+    /** Story TL id by uuid (reply header / forwarded story media):
+     *  the persisted seq mapping when known; otherwise the hash id
+     *  for this render plus a one-shot fetch that registers the
+     *  real seq id for every later render and tap. */
+    static int storyIntId(String uuid) {
+        if (uuid == null) return 0;
+        Integer known = seqByUuidCache.get(uuid);
+        if (known != null && known > STORY_ID_BASE) return known;
+        int persisted = idMapInt("m" + uuid, 0);
+        if (persisted > STORY_ID_BASE) {
+            seqByUuidCache.put(uuid, persisted);
+            uuidBySeqCache.put(persisted, uuid);
+            return persisted;
+        }
+        try {
+            client().select("stories",
+                    "id=eq." + uuid + "&select=id,seq",
+                    new FlashSupabaseClient.Callback<JSONArray>() {
+                        @Override public void onSuccess(JSONArray rows) {
+                            if (rows.length() > 0) {
+                                registerStoryRow(rows.optJSONObject(0));
+                            }
+                        }
+                        @Override public void onError(int code, String msg) {}
+                    });
+        } catch (Exception ignored) {}
+        return intId(uuid);
     }
 
     static int intId(String uuid) {
@@ -9209,7 +9271,7 @@ public final class FlashBridge {
             if (story.id == 0) {
                 String storyUuid = cleanText(
                         media.optString("story_id", null));
-                if (storyUuid != null) story.id = intId(storyUuid);
+                if (storyUuid != null) story.id = storyIntId(storyUuid);
             }
             message.media = story;
         } else if ("game".equals(mediaKind) && media != null) {
@@ -9290,7 +9352,7 @@ public final class FlashBridge {
         if (replyStory != null) {
             TLRPC.TL_messageReplyStoryHeader header =
                     new TLRPC.TL_messageReplyStoryHeader();
-            header.story_id = intId(replyStory);
+            header.story_id = storyIntId(replyStory);
             header.peer = peer;
             message.reply_to = header;
         } else if (replyTo != null || topicSeq > 1 || quote != null) {

@@ -4196,8 +4196,16 @@ final class FlashThemes {
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.optJSONObject(i);
                 if (item == null) continue;
+                // Original requests compound emoticons for
+                // greetings/premium ("👋⭐", "🗂⭐"): an item
+                // matches when its emoji is one of the requested
+                // symbols. Exact equality returned nothing, so
+                // the greeting card reserved a blank sticker.
+                String itemEmoji = item.optString("emoji", "");
                 if (emoticon != null && !emoticon.isEmpty()
-                        && !emoticon.equals(item.optString("emoji", ""))) {
+                        && !emoticon.equals(itemEmoji)
+                        && (itemEmoji.isEmpty()
+                                || !emoticon.contains(itemEmoji))) {
                     continue;
                 }
                 JSONObject pack = packById.get(item.optString("pack_id"));

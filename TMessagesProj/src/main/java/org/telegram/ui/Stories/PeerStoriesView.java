@@ -6878,6 +6878,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
     public class StoryItemHolder {
         public TL_stories.StoryItem storyItem = null;
+        private int sentViewStoryId = 0;
         public StoriesController.UploadingStory uploadingStory = null;
         public TL_stories.StoryItem editingSourceItem;
         boolean skipped;
@@ -6980,6 +6981,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
         void set(TL_stories.StoryItem storyItem) {
             this.storyItem = storyItem;
+            this.sentViewStoryId = 0;
             this.panel = null;
             this.musicPanel = null;
             this.uploadingStory = null;
@@ -7055,7 +7057,16 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                     }
                 }
             }
-            if (isActive && this.storyItem != null && userStories != null && ((!StoriesUtilities.hasExpiredViews(storyItem) && (this.storyItem.id > userStories.max_read_id || this.storyItem.id > storiesController.dialogIdToMaxReadId.get(dialogId, 0))) || isSelf)) {
+            // Every actual view is sent (server mark is
+            // idempotent/monotonic); the old id-comparison gate
+            // silently dropped views and the ring returned unread.
+            if (isActive && this.storyItem != null && userStories != null && (!StoriesUtilities.hasExpiredViews(storyItem) || isSelf)) {
+                // checkSendView runs per frame: send once per
+                // story per opening (set() resets), not per frame.
+                if (this.storyItem.id == sentViewStoryId) {
+                    return;
+                }
+                sentViewStoryId = this.storyItem.id;
                 if (storyViewer.overrideUserStories != null) {
                     if (storiesController.markStoryAsRead(storyViewer.overrideUserStories, storyItem, true)) {
                         storyViewer.unreadStateChanged = true;
@@ -8466,4 +8477,5 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 .getStoriesController();
     }
 }
+
 

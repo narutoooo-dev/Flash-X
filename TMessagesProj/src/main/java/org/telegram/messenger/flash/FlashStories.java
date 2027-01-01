@@ -105,7 +105,7 @@ public final class FlashStories {
                         (TLMethod_stories_togglePeerStoriesHidden) object;
                 toggleHidden(req.peer, req.hidden, cb);
             } else if (object instanceof TLMethod_stories_getAllReadPeerStories) {
-                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                allReadPeerStories(cb);
             } else if (object instanceof TLMethod_stories_exportStoryLink) {
                 TLGen_ExportedStoryLink res = new TLGen_ExportedStoryLink();
                 res.link = FlashBridge.profileLinkBase() + "s/"
@@ -425,7 +425,7 @@ public final class FlashStories {
     }
 
     private static String select() {
-        return "select=*&order=created_at.desc&limit=500";
+        return "select=*&order=seq.desc&limit=1000";
     }
 
     // Last good stories page: a failed refresh (dead session/offline)
@@ -453,8 +453,8 @@ public final class FlashStories {
         // max_read_id is truthful) -- they just no longer wait on
         // each other.
         final Set<String>[] hiddenHolder = new Set[]{new HashSet<>()};
-        final Map<String, String>[] readHolder =
-                new Map[]{new HashMap<>()};
+        final Map<String, Long>[] readHolder =
+                new Map[]{null};
         final JSONArray[] rowsHolder = new JSONArray[1];
         java.util.concurrent.atomic.AtomicInteger pending =
                 new java.util.concurrent.atomic.AtomicInteger(3);
@@ -510,33 +510,120 @@ public final class FlashStories {
     }
 
     private interface ReadStateCallback {
-        void onState(Map<String, String> maxCreatedByAuthor);
+        // null = fetch failed: keep the local mark, never reset
+        // every ring to unread because one read failed.
+        void onState(Map<String, Long> maxReadSeqByPeer);
+    }
+
+    private static String readKey(String authorId, String chatId) {
+        return chatId != null && !chatId.isEmpty() && !"null".equals(chatId)
+                ? "c:" + chatId : "u:" + authorId;
+    }
+
+    /** Local dialogIdToMaxReadId merged in: an offline mark the
+     *  server has not seen yet must not un-read on refresh. Old
+     *  hash values sit below STORY_ID_BASE, so they never outrank
+     *  a seq story id. */
+    private static int mergedMaxReadId(long dialogId, long serverSeq) {
+        int serverId = serverSeq > 0
+                ? FlashBridge.STORY_ID_BASE + (int) serverSeq : 0;
+        int local = 0;
+        try {
+            local = org.telegram.messenger.MessagesController
+                    .getInstance(FlashBridge.currentAccount())
+                    .getStoriesController().dialogIdToMaxReadId
+                    .get(dialogId, 0);
+        } catch (Throwable ignored) {}
+        return Math.max(serverId, local);
     }
 
     private static void loadReadState(ReadStateCallback callback) {
         String me = FlashBridge.client().getUserId();
         FlashBridge.client().select("story_read_state",
-                "viewer_id=eq." + me + "&select=author_id,max_story_created_at",
+                "viewer_id=eq." + me
+                        + "&select=author_id,chat_id,max_read_seq",
                 new FlashSupabaseClient.Callback<JSONArray>() {
                     @Override public void onSuccess(JSONArray rows) {
-                        Map<String, String> state = new HashMap<>();
+                        Map<String, Long> state = new HashMap<>();
                         for (int i = 0; i < rows.length(); i++) {
                             JSONObject row = rows.optJSONObject(i);
                             if (row != null) {
-                                state.put(row.optString("author_id"),
-                                        row.optString("max_story_created_at", ""));
+                                state.put(readKey(
+                                                row.optString("author_id"),
+                                                row.optString("chat_id", "")),
+                                        row.optLong("max_read_seq", 0));
                             }
                         }
                         callback.onState(state);
                     }
                     @Override public void onError(int code, String msg) {
-                        callback.onState(new HashMap<>());
+                        callback.onState(null);
+                    }
+                });
+    }
+
+    /** stories.getAllReadPeerStories: real updateReadStories per
+     *  peer (personal and channel separately). The old boolTrue
+     *  stub was cast to Updates by StoriesController, so
+     *  read_loaded never set and the request repeated forever. */
+    private static void allReadPeerStories(RequestDelegate cb) {
+        String me = FlashBridge.client().getUserId();
+        FlashBridge.client().select("story_read_state",
+                "viewer_id=eq." + me
+                        + "&select=author_id,chat_id,max_read_seq",
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        TLGen_Updates_updates res =
+                                new TLGen_Updates_updates();
+                        res.date = (int) (System.currentTimeMillis() / 1000);
+                        Set<String> authors = new HashSet<>();
+                        Set<String> chats = new HashSet<>();
+                        for (int i = 0; i < rows.length(); i++) {
+                            JSONObject row = rows.optJSONObject(i);
+                            if (row == null) continue;
+                            long seq = row.optLong("max_read_seq", 0);
+                            if (seq <= 0) continue;
+                            TLGen_Update_updateReadStories update =
+                                    new TLGen_Update_updateReadStories();
+                            String chatId = row.optString("chat_id", "");
+                            if (!chatId.isEmpty()
+                                    && !"null".equals(chatId)) {
+                                TLGen_Peer_peerChannel peer =
+                                        new TLGen_Peer_peerChannel();
+                                peer.channel_id =
+                                        FlashBridge.longId(chatId);
+                                update.peer = peer;
+                                chats.add(chatId);
+                            } else {
+                                TLGen_Peer_peerUser peer =
+                                        new TLGen_Peer_peerUser();
+                                peer.user_id = FlashBridge.longId(
+                                        row.optString("author_id"));
+                                update.peer = peer;
+                                authors.add(row.optString("author_id"));
+                            }
+                            update.max_id =
+                                    FlashBridge.STORY_ID_BASE + (int) seq;
+                            res.updates.add(update);
+                        }
+                        FlashBridge.loadProfiles(
+                                new ArrayList<>(authors), users -> {
+                            res.users.addAll(users);
+                            FlashBridge.loadChats(
+                                    new ArrayList<>(chats), chatList -> {
+                                res.chats.addAll(chatList);
+                                FlashBridge.ok(cb, res);
+                            });
+                        });
+                    }
+                    @Override public void onError(int code, String msg) {
+                        FlashBridge.err(cb, 500, "FLASH_ERROR");
                     }
                 });
     }
 
     private static void buildAll(JSONArray rows, Set<String> hiddenAuthors,
-                                 Map<String, String> readState,
+                                 Map<String, Long> readState,
                                  RequestDelegate cb) {
         Map<String, ArrayList<JSONObject>> byAuthor = new LinkedHashMap<>();
         Set<String> authors = new HashSet<>();
@@ -595,18 +682,28 @@ public final class FlashStories {
                             peerStories.peer = peer;
                         }
                         String author = first.optString("author_id");
-                        String maxReadAt = readState.get(author);
                         for (JSONObject row : entry.getValue()) {
-                            TL_stories.TL_storyItem item = toStory(row);
-                            peerStories.stories.add(item);
+                            peerStories.stories.add(toStory(row));
                             count++;
-                            // max_read_id = newest story at or before the
-                            // stored read mark; own stories are read.
-                            if (author.equals(me) || (maxReadAt != null
-                                    && row.optString("created_at", "")
-                                            .compareTo(maxReadAt) <= 0)) {
-                                peerStories.max_read_id = item.id;
-                            }
+                        }
+                        // Exact seq mark for THIS peer (channel rows
+                        // keyed by chat, personal by author), merged
+                        // with the local mark; own stories are read.
+                        // A failed read-state fetch (null) keeps the
+                        // local mark instead of un-reading everything.
+                        long dialogId = channelStory
+                                ? -FlashBridge.longId(chatId)
+                                : FlashBridge.longId(author);
+                        if (!channelStory && author.equals(me)) {
+                            peerStories.max_read_id = peerStories.stories
+                                    .get(peerStories.stories.size() - 1).id;
+                        } else {
+                            Long serverSeq = readState == null ? null
+                                    : readState.get(readKey(author,
+                                            channelStory ? chatId : null));
+                            peerStories.max_read_id = mergedMaxReadId(
+                                    dialogId,
+                                    serverSeq == null ? 0 : serverSeq);
                         }
                         res.peer_stories.add(peerStories);
                     }
@@ -706,7 +803,7 @@ public final class FlashStories {
 
     static TL_stories.TL_storyItem toStory(JSONObject row) {
         TL_stories.TL_storyItem item = new TL_stories.TL_storyItem();
-        item.id = FlashBridge.intId(row.optString("id"));
+        item.id = FlashBridge.storyIdOfRow(row);
         item.date = (int) FlashBridge.epochSeconds(row.optString("created_at", null));
         item.expire_date = (int) FlashBridge.epochSeconds(row.optString("expires_at", null));
         item.caption = row.optString("caption", "");
@@ -734,6 +831,10 @@ public final class FlashStories {
         }
         JSONObject media = row.optJSONObject("media");
         String kind = storyKind(row.optString("kind", "photo"), media);
+        if (item.out && "video".equals(kind) && media != null
+                && media.optString("thumb_path", "").isEmpty()) {
+            scheduleOwnThumbHeal(row, media);
+        }
         if (media != null) {
             try { media.put("kind", kind); } catch (Exception ignored) {}
             item.media = FlashFiles.messageMedia(media, kind);
@@ -803,7 +904,8 @@ public final class FlashStories {
             }
             if (item.albums.isEmpty()) item.albums = null;
         }
-        item.views = viewsObject(row.optString("id"));
+        item.views = viewsObject(row.optString("id"),
+                row.optString("author_id"));
         String me = FlashBridge.client().getUserId();
         ArrayList<JSONObject> reactions = reactionCache().get(row.optString("id"));
         if (reactions != null) {
@@ -828,6 +930,97 @@ public final class FlashStories {
         return item;
     }
 
+    private static final java.util.Set<String> thumbHealAttempted =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Video stories uploaded before first-frame thumbnails have
+     *  no thumb_path: Posts/Archived/viewers tiles render blank.
+     *  On the author's device, extract the frame once, upload it
+     *  and merge it server-side (flash_heal_story_thumb, not an
+     *  edit); realtime then repaints every surface. */
+    private static void scheduleOwnThumbHeal(JSONObject row,
+                                             JSONObject media) {
+        String storyId = row.optString("id", "");
+        String path = media.optString("path", "");
+        String bucket = media.optString("bucket", "stories");
+        long size = media.optLong("size_bytes", 0);
+        if (storyId.isEmpty() || path.isEmpty()
+                || size > 96L * 1024 * 1024
+                || !thumbHealAttempted.add(storyId)) {
+            return;
+        }
+        final int account = FlashBridge.currentAccount();
+        new Thread(() -> FlashSupabaseClient.withAccount(account, () -> {
+            java.io.File tmp = null;
+            android.media.MediaMetadataRetriever retriever = null;
+            try {
+                byte[] bytes = FlashBridge.client().rawBytes("GET",
+                        FlashServerConfig.STORAGE_URL
+                                + "/object/authenticated/" + bucket
+                                + "/" + path,
+                        null, null, true, null);
+                if (bytes == null || bytes.length == 0) return;
+                tmp = java.io.File.createTempFile("story-heal", ".mp4",
+                        org.telegram.messenger.ApplicationLoader
+                                .applicationContext.getCacheDir());
+                try (java.io.FileOutputStream out =
+                             new java.io.FileOutputStream(tmp)) {
+                    out.write(bytes);
+                }
+                retriever = new android.media.MediaMetadataRetriever();
+                retriever.setDataSource(tmp.getAbsolutePath());
+                android.graphics.Bitmap frame =
+                        retriever.getFrameAtTime(0,
+                                android.media.MediaMetadataRetriever
+                                        .OPTION_CLOSEST_SYNC);
+                if (frame == null) return;
+                java.io.ByteArrayOutputStream jpeg =
+                        new java.io.ByteArrayOutputStream();
+                frame.compress(android.graphics.Bitmap.CompressFormat.JPEG,
+                        85, jpeg);
+                int frameW = frame.getWidth();
+                int frameH = frame.getHeight();
+                frame.recycle();
+                byte[] thumbBytes = jpeg.toByteArray();
+                String me = FlashBridge.client().getUserId();
+                String thumbPath = FlashFiles.newPath(me, "thumb.jpg",
+                        "image/jpeg");
+                FlashFiles.upload("stories", thumbPath, thumbBytes,
+                        "image/jpeg", () -> {
+                            try {
+                                JSONObject thumb = new JSONObject()
+                                        .put("thumb_bucket", "stories")
+                                        .put("thumb_path", thumbPath)
+                                        .put("thumb_mime", "image/jpeg")
+                                        .put("thumb_size_bytes",
+                                                thumbBytes.length)
+                                        .put("thumb_width", frameW)
+                                        .put("thumb_height", frameH);
+                                FlashBridge.client().rpc(
+                                        "flash_heal_story_thumb",
+                                        new JSONObject()
+                                                .put("p_story", storyId)
+                                                .put("p_thumb", thumb),
+                                        new FlashSupabaseClient
+                                                .Callback<JSONArray>() {
+                                            @Override public void onSuccess(
+                                                    JSONArray rows) {}
+                                            @Override public void onError(
+                                                    int code, String msg) {}
+                                        });
+                            } catch (Exception ignored) {}
+                        }, () -> {});
+            } catch (Exception ignored) {
+                // Best effort; next process retries.
+            } finally {
+                try {
+                    if (retriever != null) retriever.release();
+                } catch (Exception ignored) {}
+                if (tmp != null) tmp.delete();
+            }
+        })).start();
+    }
+
     private static TLGen_PrivacyRule privacyRule(String privacy) {
         if ("contacts".equals(privacy)) return new TLGen_PrivacyRule_privacyValueAllowContacts();
         if ("close_friends".equals(privacy)) {
@@ -839,14 +1032,28 @@ public final class FlashStories {
     }
 
     private static TLGen_StoryViews_storyViews viewsObject(String storyId) {
+        return viewsObject(storyId, null);
+    }
+
+    private static TLGen_StoryViews_storyViews viewsObject(
+            String storyId, String authorId) {
         TLGen_StoryViews_storyViews views = new TLGen_StoryViews_storyViews();
         ArrayList<JSONObject> rows = viewCache().get(storyId);
         if (rows != null) {
-            views.views_count = rows.size();
-            views.has_viewers = !rows.isEmpty();
-            for (int i = Math.max(0, rows.size() - 3); i < rows.size(); i++) {
+            // The author never counts as a viewer: count, recent
+            // viewers and the viewers sheet must agree.
+            ArrayList<JSONObject> real = new ArrayList<>();
+            for (JSONObject row : rows) {
+                if (authorId == null
+                        || !authorId.equals(row.optString("viewer_id"))) {
+                    real.add(row);
+                }
+            }
+            views.views_count = real.size();
+            views.has_viewers = !real.isEmpty();
+            for (int i = Math.max(0, real.size() - 3); i < real.size(); i++) {
                 views.recent_viewers.add(
-                        FlashBridge.longId(rows.get(i).optString("viewer_id")));
+                        FlashBridge.longId(real.get(i).optString("viewer_id")));
             }
         }
         ArrayList<JSONObject> reactions = reactionCache().get(storyId);
@@ -922,14 +1129,59 @@ public final class FlashStories {
                                         if (row != null) peerStories.stories.add(toStory(row));
                                     }
                                     String me = FlashBridge.client().getUserId();
-                                    if (authorId != null && authorId.equals(me)
-                                            && !peerStories.stories.isEmpty()) {
-                                        peerStories.max_read_id = peerStories.stories
-                                                .get(peerStories.stories.size() - 1).id;
-                                    }
                                     res.stories = peerStories;
                                     res.users.addAll(users);
-                                    FlashBridge.ok(cb, res);
+                                    if (chatId == null && authorId != null
+                                            && authorId.equals(me)
+                                            && !peerStories.stories.isEmpty()) {
+                                        peerStories.max_read_id =
+                                                peerStories.stories.get(
+                                                        peerStories.stories
+                                                                .size() - 1).id;
+                                        FlashBridge.ok(cb, res);
+                                        return;
+                                    }
+                                    // Everyone else: the stored seq
+                                    // mark for this exact peer (the
+                                    // old code left max_read_id = 0,
+                                    // so profile rings always showed
+                                    // unread), merged with local.
+                                    String stateFilter = "viewer_id=eq." + me
+                                            + (chatId != null
+                                                    ? "&chat_id=eq." + chatId
+                                                    : "&author_id=eq."
+                                                            + authorId
+                                                            + "&chat_id=is.null")
+                                            + "&select=max_read_seq";
+                                    long dialogId = chatId != null
+                                            ? -FlashBridge.longId(chatId)
+                                            : FlashBridge.longId(authorId);
+                                    FlashBridge.client().select(
+                                            "story_read_state", stateFilter,
+                                            new FlashSupabaseClient
+                                                    .Callback<JSONArray>() {
+                                        @Override public void onSuccess(
+                                                JSONArray state) {
+                                            long seq = state.length() > 0
+                                                    && state.optJSONObject(0)
+                                                            != null
+                                                    ? state.optJSONObject(0)
+                                                            .optLong(
+                                                            "max_read_seq", 0)
+                                                    : 0;
+                                            peerStories.max_read_id =
+                                                    mergedMaxReadId(
+                                                            dialogId, seq);
+                                            FlashBridge.ok(cb, res);
+                                        }
+                                        @Override public void onError(
+                                                int code, String msg) {
+                                            peerStories.max_read_id =
+                                                    mergedMaxReadId(
+                                                            dialogId, 0);
+                                            FlashBridge.ok(cb, res);
+                                        }
+                                    });
                                 });
                             });
                         }
@@ -964,7 +1216,7 @@ public final class FlashStories {
             // bounded read (500) slices the page in memory; views
             // and reactions load for the page rows only.
             FlashBridge.client().select("stories",
-                    filter + "&select=*&order=created_at.desc&limit=500",
+                    filter + "&select=*&order=seq.desc&limit=1000",
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
                             final int total = rows.length();
@@ -1011,13 +1263,7 @@ public final class FlashStories {
 
     private static void byId(TLGen_InputPeer input, ArrayList<Integer> ids,
                              RequestDelegate cb) {
-        ArrayList<String> uuids = new ArrayList<>();
-        if (ids != null) {
-            for (Integer id : ids) {
-                String uuid = id == null ? null : FlashBridge.uuidForInt(id);
-                if (uuid != null) uuids.add(uuid);
-            }
-        }
+        resolveStoryUuids(ids, (uuids, complete) -> {
         if (uuids.isEmpty()) {
             FlashBridge.ok(cb, new TLGen_stories_Stories());
             return;
@@ -1048,6 +1294,7 @@ public final class FlashStories {
                         FlashBridge.err(cb, 500, "FLASH_ERROR");
                     }
                 });
+        });
     }
 
     private static class Privacy {
@@ -1351,8 +1598,11 @@ public final class FlashStories {
     }
 
     private static void edit(TLMethod_stories_editStory req, RequestDelegate cb) {
-        String storyId = FlashBridge.uuidForInt(req.id);
-        if (storyId == null) { FlashBridge.err(cb, 400, "STORY_ID_INVALID"); return; }
+        ArrayList<Integer> one = new ArrayList<>();
+        one.add(req.id);
+        resolveStoryUuids(one, (uuids, complete) -> {
+        if (uuids.isEmpty()) { FlashBridge.err(cb, 400, "STORY_ID_INVALID"); return; }
+        final String storyId = uuids.get(0);
         // TL flags: 1 media, 2 caption+entities, 4 privacy rules,
         // 8 media_areas, 16 music. Only flagged fields are sent;
         // the atomic RPC changes exactly those and never expires_at,
@@ -1431,6 +1681,7 @@ public final class FlashStories {
                 save.accept(null, null);
             }
         });
+        });
     }
 
     private static void updateStoryRow(String storyId, JSONObject row,
@@ -1470,73 +1721,139 @@ public final class FlashStories {
                 });
     }
 
+    private interface UuidsCallback {
+        void onUuids(ArrayList<String> uuids, boolean complete);
+    }
+
+    /** int story ids -> uuids. The persisted seq mapping covers
+     *  every loaded story; an id this device never mapped (reply
+     *  header, restored cache) resolves by seq on the server
+     *  instead of failing as a missing uuid. */
+    private static void resolveStoryUuids(ArrayList<Integer> ids,
+                                          UuidsCallback callback) {
+        ArrayList<String> uuids = new ArrayList<>();
+        ArrayList<Long> unknownSeqs = new ArrayList<>();
+        if (ids != null) {
+            for (Integer id : ids) {
+                if (id == null) continue;
+                String uuid = FlashBridge.uuidForInt(id);
+                if (uuid != null) {
+                    if (!uuids.contains(uuid)) uuids.add(uuid);
+                } else if (id > FlashBridge.STORY_ID_BASE) {
+                    unknownSeqs.add((long) (id - FlashBridge.STORY_ID_BASE));
+                }
+            }
+        }
+        if (unknownSeqs.isEmpty()) {
+            callback.onUuids(uuids,
+                    ids == null || uuids.size() >= ids.size());
+            return;
+        }
+        StringBuilder in = new StringBuilder("seq=in.(");
+        for (int i = 0; i < unknownSeqs.size(); i++) {
+            if (i > 0) in.append(',');
+            in.append(unknownSeqs.get(i));
+        }
+        in.append(")&select=id,seq");
+        FlashBridge.client().select("stories", in.toString(),
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        for (int i = 0; i < rows.length(); i++) {
+                            JSONObject row = rows.optJSONObject(i);
+                            if (row != null) {
+                                FlashBridge.registerStoryRow(row);
+                                String uuid = row.optString("id", "");
+                                if (!uuid.isEmpty()
+                                        && !uuids.contains(uuid)) {
+                                    uuids.add(uuid);
+                                }
+                            }
+                        }
+                        callback.onUuids(uuids,
+                                ids == null || uuids.size() >= ids.size());
+                    }
+                    @Override public void onError(int code, String msg) {
+                        callback.onUuids(uuids, false);
+                    }
+                });
+    }
+
+    /** One atomic server mark (flash_mark_stories_read): views for
+     *  every story up to the mark, stealth-safe, monotonic. Waits
+     *  for the result, retries once (idempotent), and reports a
+     *  real error instead of the old fake success. */
+    private static void markReadRpc(JSONObject args, RequestDelegate cb,
+                                    int attempt) {
+        FlashBridge.client().rpc("flash_mark_stories_read", args,
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray rows) {
+                        FlashBridge.ok(cb,
+                                new TLEnumObject<>(TLGen_Bool.boolTrue));
+                    }
+                    @Override public void onError(int code, String msg) {
+                        if (attempt < 1) {
+                            markReadRpc(args, cb, attempt + 1);
+                        } else {
+                            FileLog.d("stories mark read failed code="
+                                    + code + " msg=" + msg);
+                            FlashBridge.err(cb, 500, "FLASH_ERROR");
+                        }
+                    }
+                });
+    }
+
     private static void read(TLGen_InputPeer input, int maxId, RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
-            String me = FlashBridge.client().getUserId();
-            if (authorId != null && !authorId.equals(me)) {
-                try {
-                    FlashBridge.client().upsert("story_read_state", "viewer_id,author_id",
-                            new JSONObject().put("viewer_id", me)
-                                    .put("author_id", authorId)
-                                    .put("max_story_created_at", Instant.now().toString()),
-                            new FlashSupabaseClient.Callback<JSONArray>() {
-                                @Override public void onSuccess(JSONArray rows) {}
-                                @Override public void onError(int code, String msg) {}
-                            });
-                } catch (Exception ignored) {}
+            try {
+                JSONObject args = new JSONObject();
+                String uuid = FlashBridge.uuidForInt(maxId);
+                if (uuid != null) {
+                    args.put("p_max_story", uuid);
+                } else if (maxId > FlashBridge.STORY_ID_BASE) {
+                    if (chatId != null) args.put("p_chat", chatId);
+                    else args.put("p_author", authorId);
+                    args.put("p_max_seq",
+                            (long) (maxId - FlashBridge.STORY_ID_BASE));
+                } else {
+                    FlashBridge.err(cb, 400, "STORY_ID_INVALID");
+                    return;
+                }
+                markReadRpc(args, cb, 0);
+            } catch (Exception e) {
+                FlashBridge.err(cb, 500, "FLASH_ERROR");
             }
-            ArrayList<Integer> ids = new ArrayList<>();
-            ids.add(maxId);
-            incrementViews(input, ids, cb);
         });
     }
 
+    /** Album/pinned/single-story view: same atomic RPC with the
+     *  exact story set, so it records the view AND advances the
+     *  peer mark (the old path only upserted story_views and
+     *  answered boolTrue on every failure). */
     private static void incrementViews(TLGen_InputPeer input, ArrayList<Integer> ids,
                                        RequestDelegate cb) {
-        String me = FlashBridge.client().getUserId();
         if (ids == null || ids.isEmpty()) {
             FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
             return;
         }
-        final int[] remaining = {ids.size()};
-        for (Integer id : ids) {
-            String storyId = id == null ? null : FlashBridge.uuidForInt(id);
-            if (storyId == null) {
-                if (--remaining[0] == 0) FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-                continue;
+        resolveStoryUuids(ids, (uuids, complete) -> {
+            if (!complete || uuids.isEmpty()) {
+                FlashBridge.err(cb, 400, "STORY_ID_INVALID");
+                return;
             }
             try {
-                FlashBridge.client().upsert("story_views", "story_id,viewer_id",
-                        new JSONObject().put("story_id", storyId)
-                                .put("viewer_id", me)
-                                .put("viewed_at", Instant.now().toString()),
-                        new FlashSupabaseClient.Callback<JSONArray>() {
-                            @Override public void onSuccess(JSONArray rows) {
-                                if (--remaining[0] == 0) {
-                                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-                                }
-                            }
-                            @Override public void onError(int code, String msg) {
-                                if (--remaining[0] == 0) {
-                                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
-                                }
-                            }
-                        });
+                JSONArray array = new JSONArray();
+                for (String uuid : uuids) array.put(uuid);
+                markReadRpc(new JSONObject().put("p_story_ids", array),
+                        cb, 0);
             } catch (Exception e) {
-                if (--remaining[0] == 0) FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                FlashBridge.err(cb, 500, "FLASH_ERROR");
             }
-        }
+        });
     }
 
     private static void views(TLGen_InputPeer input, ArrayList<Integer> ids,
                               RequestDelegate cb) {
-        ArrayList<String> uuids = new ArrayList<>();
-        if (ids != null) {
-            for (Integer id : ids) {
-                String uuid = id == null ? null : FlashBridge.uuidForInt(id);
-                if (uuid != null) uuids.add(uuid);
-            }
-        }
+        resolveStoryUuids(ids, (uuids, complete) -> {
         if (uuids.isEmpty()) {
             FlashBridge.ok(cb, new TLGen_stories_StoryViews());
             return;
@@ -1549,8 +1866,18 @@ public final class FlashStories {
                             TLGen_stories_StoryViews res =
                                     new TLGen_stories_StoryViews();
                             Set<String> viewers = new HashSet<>();
+                            Map<String, String> authorByStory =
+                                    new HashMap<>();
+                            for (int i = 0; i < rows.length(); i++) {
+                                JSONObject row = rows.optJSONObject(i);
+                                if (row != null) {
+                                    authorByStory.put(row.optString("id"),
+                                            row.optString("author_id"));
+                                }
+                            }
                             for (String uuid : uuids) {
-                                res.views.add(viewsObject(uuid));
+                                res.views.add(viewsObject(uuid,
+                                        authorByStory.get(uuid)));
                                 ArrayList<JSONObject> viewRows = viewCache().get(uuid);
                                 if (viewRows != null) {
                                     for (JSONObject row : viewRows) {
@@ -1568,20 +1895,33 @@ public final class FlashStories {
                         FlashBridge.err(cb, 500, "FLASH_ERROR");
                     }
                 });
+        });
     }
 
     private static void viewsList(TLMethod_stories_getStoryViewsList req,
                                   RequestDelegate cb) {
-        String storyId = FlashBridge.uuidForInt(req.id);
-        if (storyId == null) {
-            FlashBridge.ok(cb, new TLGen_stories_StoryViewsList_storyViewsList());
+        ArrayList<Integer> one = new ArrayList<>();
+        one.add(req.id);
+        resolveStoryUuids(one, (uuids, complete) -> {
+        if (uuids.isEmpty()) {
+            FlashBridge.err(cb, 400, "STORY_ID_INVALID");
             return;
         }
+        String storyId = uuids.get(0);
         // Fetch the full set (bounded) and page locally: the old code
         // returned only viewers (reactors who never opened the story were
         // invisible), ignored offset/just_contacts/reactions_first, and
         // reported count = page size instead of the total.
-        FlashBridge.client().select("story_views",
+        FlashBridge.client().select("stories",
+                "id=eq." + storyId + "&select=author_id",
+                new FlashSupabaseClient.Callback<JSONArray>() {
+                    @Override public void onSuccess(JSONArray storyRows) {
+                        String authorId = storyRows.length() > 0
+                                && storyRows.optJSONObject(0) != null
+                                ? storyRows.optJSONObject(0)
+                                        .optString("author_id", "")
+                                : "";
+                        FlashBridge.client().select("story_views",
                 "story_id=eq." + storyId
                         + "&select=*&order=viewed_at.desc&limit=1000",
                 new FlashSupabaseClient.Callback<JSONArray>() {
@@ -1590,11 +1930,12 @@ public final class FlashStories {
                                 "story_id=eq." + storyId + "&select=*",
                                 new FlashSupabaseClient.Callback<JSONArray>() {
                                     @Override public void onSuccess(JSONArray reactions) {
-                                        buildViewsList(req, rows, reactions, cb);
+                                        buildViewsList(req, rows, reactions,
+                                                authorId, cb);
                                     }
                                     @Override public void onError(int code, String msg) {
                                         buildViewsList(req, rows,
-                                                new JSONArray(), cb);
+                                                new JSONArray(), authorId, cb);
                                     }
                                 });
                     }
@@ -1602,10 +1943,17 @@ public final class FlashStories {
                         FlashBridge.err(cb, 500, "FLASH_ERROR");
                     }
                 });
+                    }
+                    @Override public void onError(int code, String msg) {
+                        FlashBridge.err(cb, 500, "FLASH_ERROR");
+                    }
+                });
+        });
     }
 
     private static void buildViewsList(TLMethod_stories_getStoryViewsList req,
                                        JSONArray rows, JSONArray reactions,
+                                       String authorId,
                                        RequestDelegate cb) {
         Map<String, JSONObject> reactionByUser = new LinkedHashMap<>();
         for (int i = 0; i < reactions.length(); i++) {
@@ -1615,11 +1963,17 @@ public final class FlashStories {
         ArrayList<TLGen_StoryView_storyView> entries = new ArrayList<>();
         Set<String> viewers = new HashSet<>();
         Set<String> seen = new HashSet<>();
+        Set<Long> viewUserIds = new HashSet<>();
+        String author = authorId;
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
             String viewer = row.optString("user_id", row.optString("viewer_id"));
-            if (viewer.isEmpty() || !seen.add(viewer)) continue;
+            // Author never lists as own viewer (channel author is
+            // the poster; personal author is me, the list owner).
+            if (viewer.isEmpty() || viewer.equals(author)
+                    || !seen.add(viewer)) continue;
+            viewUserIds.add(FlashBridge.longId(viewer));
             viewers.add(viewer);
             TLGen_StoryView_storyView view = new TLGen_StoryView_storyView();
             view.user_id = FlashBridge.longId(viewer);
@@ -1633,7 +1987,8 @@ public final class FlashStories {
             entries.add(view);
         }
         for (Map.Entry<String, JSONObject> entry : reactionByUser.entrySet()) {
-            if (seen.contains(entry.getKey())) continue;
+            if (seen.contains(entry.getKey())
+                    || entry.getKey().equals(author)) continue;
             viewers.add(entry.getKey());
             TLGen_StoryView_storyView view = new TLGen_StoryView_storyView();
             view.user_id = FlashBridge.longId(entry.getKey());
@@ -1655,22 +2010,31 @@ public final class FlashStories {
             } catch (Exception ignored) {}
             int limit = Math.max(1, Math.min(req.limit <= 0 ? 50 : req.limit, 100));
             TLGen_stories_StoryViewsList_storyViewsList res = new TLGen_stories_StoryViewsList_storyViewsList();
-            res.count = entries.size();
-            res.views_count = rows.length();
-            res.reactions_count = reactions.length();
-            for (int i = offset; i < Math.min(entries.size(), offset + limit); i++) {
-                res.views.add(entries.get(i));
-            }
-            if (offset + limit < entries.size()) {
-                res.next_offset = String.valueOf(offset + limit);
-                res.flags |= 1;
-            }
             FlashBridge.loadProfilesExisting(new ArrayList<>(viewers), users -> {
                 java.util.Set<Long> real = new HashSet<>();
                 for (TLGen_User u : users) real.add(u.id);
-                res.views.removeIf(v -> !real.contains(v.user_id));
-                res.count = Math.max(res.views.size(),
-                        Math.min(res.count, res.views.size()));
+                // Filter first, then page and count: count must
+                // equal the entries the sheet can actually show
+                // (the old code paged, then dropped profile-less
+                // viewers, so count and list disagreed).
+                entries.removeIf(v -> !real.contains(v.user_id));
+                res.count = entries.size();
+                int viewsCount = 0;
+                int reactionsCount = 0;
+                for (TLGen_StoryView_storyView entry : entries) {
+                    if (viewUserIds.contains(entry.user_id)) viewsCount++;
+                    if (entry.reaction != null) reactionsCount++;
+                }
+                res.views_count = viewsCount;
+                res.reactions_count = reactionsCount;
+                for (int i = offset;
+                        i < Math.min(entries.size(), offset + limit); i++) {
+                    res.views.add(entries.get(i));
+                }
+                if (offset + limit < entries.size()) {
+                    res.next_offset = String.valueOf(offset + limit);
+                    res.flags |= 1;
+                }
                 res.users.addAll(users);
                 FlashBridge.ok(cb, res);
             });
@@ -1705,12 +2069,15 @@ public final class FlashStories {
 
     private static void react(TLGen_InputPeer input, int storyIntId,
                               TLRPC.Reaction reaction, RequestDelegate cb) {
-        String storyId = FlashBridge.uuidForInt(storyIntId);
-        String emoji = reactionString(reaction);
-        if (storyId == null) {
-            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+        ArrayList<Integer> one = new ArrayList<>();
+        one.add(storyIntId);
+        resolveStoryUuids(one, (uuids, complete) -> {
+        if (uuids.isEmpty()) {
+            FlashBridge.err(cb, 400, "STORY_ID_INVALID");
             return;
         }
+        String storyId = uuids.get(0);
+        String emoji = reactionString(reaction);
         if (emoji.isEmpty()) {
             FlashBridge.client().delete("story_reactions",
                     "story_id=eq." + storyId + "&user_id=eq."
@@ -1720,7 +2087,8 @@ public final class FlashStories {
                             FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                         }
                         @Override public void onError(int code, String msg) {
-                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                            FlashBridge.err(cb, 403,
+                                    "STORY_REACTION_FORBIDDEN");
                         }
                     });
             return;
@@ -1732,7 +2100,19 @@ public final class FlashStories {
                             .put("emoji", emoji),
                     new FlashSupabaseClient.Callback<JSONArray>() {
                         @Override public void onSuccess(JSONArray rows) {
-                            FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                            // Reacting means viewed: advance the
+                            // read mark too (view row itself is
+                            // recorded by the server trigger,
+                            // stealth-safe).
+                            try {
+                                JSONArray array = new JSONArray();
+                                array.put(storyId);
+                                markReadRpc(new JSONObject()
+                                        .put("p_story_ids", array), cb, 0);
+                            } catch (Exception e) {
+                                FlashBridge.ok(cb, new TLEnumObject<>(
+                                        TLGen_Bool.boolTrue));
+                            }
                         }
                         @Override public void onError(int code, String msg) {
                             FlashBridge.err(cb, 403, "STORY_REACTION_FORBIDDEN");
@@ -1741,16 +2121,15 @@ public final class FlashStories {
         } catch (Exception e) {
             FlashBridge.err(cb, 500, "FLASH_ERROR");
         }
+        });
     }
 
     private static void delete(TLGen_InputPeer input, ArrayList<Integer> ids,
                                RequestDelegate cb) {
-        ArrayList<String> uuids = new ArrayList<>();
-        if (ids != null) {
-            for (Integer id : ids) {
-                String uuid = id == null ? null : FlashBridge.uuidForInt(id);
-                if (uuid != null) uuids.add(uuid);
-            }
+        resolveStoryUuids(ids, (uuids, complete) -> {
+        if (!complete) {
+            FlashBridge.err(cb, 400, "STORY_ID_INVALID");
+            return;
         }
         if (uuids.isEmpty()) {
             FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
@@ -1766,16 +2145,15 @@ public final class FlashStories {
                         FlashBridge.err(cb, 403, "STORY_DELETE_FORBIDDEN");
                     }
                 });
+        });
     }
 
     private static void togglePinned(TLGen_InputPeer input, ArrayList<Integer> ids,
                                      boolean pinned, RequestDelegate cb) {
-        ArrayList<String> uuids = new ArrayList<>();
-        if (ids != null) {
-            for (Integer id : ids) {
-                String uuid = id == null ? null : FlashBridge.uuidForInt(id);
-                if (uuid != null) uuids.add(uuid);
-            }
+        resolveStoryUuids(ids, (uuids, complete) -> {
+        if (!complete) {
+            FlashBridge.err(cb, 400, "STORY_ID_INVALID");
+            return;
         }
         if (uuids.isEmpty()) {
             FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
@@ -1796,13 +2174,14 @@ public final class FlashStories {
         } catch (Exception e) {
             FlashBridge.err(cb, 500, "FLASH_ERROR");
         }
+        });
     }
 
     private static void toggleHidden(TLGen_InputPeer input, boolean hidden,
                                      RequestDelegate cb) {
         peerIds(input, (authorId, chatId, peer) -> {
             if (authorId == null) {
-                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                FlashBridge.err(cb, 400, "PEER_ID_INVALID");
                 return;
             }
             String me = FlashBridge.client().getUserId();
@@ -1816,11 +2195,11 @@ public final class FlashStories {
                                     FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                                 }
                                 @Override public void onError(int code, String msg) {
-                                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                                    FlashBridge.err(cb, 500, "FLASH_ERROR");
                                 }
                             });
                 } catch (Exception e) {
-                    FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                    FlashBridge.err(cb, 500, "FLASH_ERROR");
                 }
             } else {
                 FlashBridge.client().delete("story_hidden_peers",
@@ -1830,7 +2209,7 @@ public final class FlashStories {
                                 FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
                             }
                             @Override public void onError(int code, String msg) {
-                                FlashBridge.ok(cb, new TLEnumObject<>(TLGen_Bool.boolTrue));
+                                FlashBridge.err(cb, 500, "FLASH_ERROR");
                             }
                         });
             }
@@ -1920,12 +2299,10 @@ public final class FlashStories {
                                 FlashBridge.ok(cb, res);
                             }
                             @Override public void onError(int code, String msg) {
-                                // Albums are a profile decoration load:
-                                // an empty list, never an error banner.
-                                TLGen_stories_Albums_albums res =
-                                        new TLGen_stories_Albums_albums();
-                                res.albums = new ArrayList<>();
-                                FlashBridge.ok(cb, res);
+                                // A failed load is not "no albums":
+                                // silent error keeps the previous
+                                // list instead of blanking it.
+                                FlashBridge.errSilent(cb, "FLASH_ERROR");
                             }
                         });
             } catch (Exception e) {
@@ -2086,8 +2463,7 @@ public final class FlashStories {
                             });
                         }
                         @Override public void onError(int code, String msg) {
-                            FlashBridge.ok(cb,
-                                    new TLGen_stories_Stories());
+                            FlashBridge.errSilent(cb, "FLASH_ERROR");
                         }
                     });
         } catch (Exception e) {
@@ -2182,7 +2558,7 @@ public final class FlashStories {
             if ("removed".equals(row.optString("change"))) {
                 TL_stories.TL_storyItemDeleted deleted =
                         new TL_stories.TL_storyItemDeleted();
-                deleted.id = FlashBridge.intId(storyId);
+                deleted.id = FlashBridge.storyIntId(storyId);
                 update.story = deleted;
                 updates.updates.add(update);
                 FlashBridge.pushUpdates(updates);
@@ -2201,6 +2577,31 @@ public final class FlashStories {
             }
             return;
         }
+        if ("story_read_state".equals(table)) {
+            // Another device/session marked stories read: push the
+            // original updateReadStories so rings fade live here.
+            if ("DELETE".equals(event)) return;
+            long seq = row.optLong("max_read_seq", 0);
+            if (seq <= 0) return;
+            TLGen_Updates_updates updates = new TLGen_Updates_updates();
+            TLGen_Update_updateReadStories update =
+                    new TLGen_Update_updateReadStories();
+            String chatId = row.optString("chat_id", "");
+            if (!chatId.isEmpty() && !"null".equals(chatId)) {
+                TLGen_Peer_peerChannel peer = new TLGen_Peer_peerChannel();
+                peer.channel_id = FlashBridge.longId(chatId);
+                update.peer = peer;
+            } else {
+                TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
+                peer.user_id = FlashBridge.longId(
+                        row.optString("author_id"));
+                update.peer = peer;
+            }
+            update.max_id = FlashBridge.STORY_ID_BASE + (int) seq;
+            updates.updates.add(update);
+            FlashBridge.pushUpdates(updates);
+            return;
+        }
         if ("stories".equals(table)) {
             TLGen_Updates_updates updates = new TLGen_Updates_updates();
             TLGen_Update_updateStory update = new TLGen_Update_updateStory();
@@ -2217,7 +2618,7 @@ public final class FlashStories {
             if ("DELETE".equals(event)) {
                 TL_stories.TL_storyItemDeleted deleted =
                         new TL_stories.TL_storyItemDeleted();
-                deleted.id = FlashBridge.intId(row.optString("id"));
+                deleted.id = FlashBridge.storyIdOfRow(row);
                 update.story = deleted;
                 updates.updates.add(update);
                 FlashBridge.pushUpdates(updates);
@@ -2258,9 +2659,18 @@ public final class FlashStories {
                                    RequestDelegate cb) {
         TLGen_stats_StoryStats res =
                 new TLGen_stats_StoryStats();
-        String storyUuid = FlashBridge.uuidForInt(storyId);
+        ArrayList<Integer> one = new ArrayList<>();
+        one.add(storyId);
+        resolveStoryUuids(one, (uuids, complete) -> {
+        if (uuids.isEmpty()) {
+            res.views_graph = statsGraphError();
+            res.reactions_by_emotion_graph = statsGraphError();
+            FlashBridge.ok(cb, res);
+            return;
+        }
+        String storyUuid = uuids.get(0);
         FlashBridge.client().select("story_views",
-                (storyUuid == null ? "" : "story_id=eq." + storyUuid + "&")
+                "story_id=eq." + storyUuid + "&"
                         + "select=viewed_at&limit=1000",
                 new FlashSupabaseClient.Callback<JSONArray>() {
             @Override public void onSuccess(JSONArray rows) {
@@ -2288,6 +2698,7 @@ public final class FlashStories {
                 res.reactions_by_emotion_graph = statsGraphError();
                 FlashBridge.ok(cb, res);
             }
+        });
         });
     }
 
@@ -2318,6 +2729,7 @@ public final class FlashStories {
         return graph;
     }
 }
+
 
 
 

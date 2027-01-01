@@ -928,7 +928,7 @@ public class PrivacyControlActivity extends BaseFragment implements Notification
         doneButton.setLoading(false, true);
         if ((rulesType == PRIVACY_RULES_TYPE_MESSAGES || rulesType == PRIVACY_RULES_TYPE_INVITE || rulesType == PRIVACY_RULES_TYPE_CALLS) && currentType != TYPE_EVERYBODY) {
             final TLGen_GlobalPrivacySettings globalSettings = ContactsController.getInstance(currentAccount).getGlobalPrivacySettings();
-            if (globalSettings != null && (globalSettings.new_noncontact_peers_require_premium || globalSettings.noncontact_peers_paid_stars > 0)) {
+            if (globalSettings != null && (globalSettings.new_noncontact_peers_require_premium || ((globalSettings.flags & 32) != 0 && globalSettings.noncontact_peers_paid_stars > 0))) {
                 final int[] checkTypes = new int[] { PRIVACY_RULES_TYPE_INVITE, PRIVACY_RULES_TYPE_CALLS };
                 for (int type : checkTypes) {
                     final ArrayList<TLGen_PrivacyRule> inviteRules = ContactsController.getInstance(currentAccount).getPrivacyRules(type);
@@ -1036,7 +1036,12 @@ public class PrivacyControlActivity extends BaseFragment implements Notification
                             settings.noncontact_peers_paid_stars = req2.settings.noncontact_peers_paid_stars;
                         } else {
                             settings.flags &=~ 32;
-                            settings.noncontact_peers_paid_stars = 0;
+                            // Keep the saved price in cache:
+                            // turning Charge off must not erase it.
+                            if (currentStars > 0) {
+                                settings.noncontact_peers_paid_stars =
+                                        currentStars;
+                            }
                         }
                     }
                     if (done[0]) {
@@ -1267,7 +1272,15 @@ public class PrivacyControlActivity extends BaseFragment implements Notification
                 initialStars = currentStars = Utilities.clamp(settings.noncontact_peers_paid_stars, getMessagesController().config.starsPaidMessageAmountMax.get(), 1);
                 initialRulesType = currentType = TYPE_PAY;
             } else {
-                initialStars = currentStars = 10;
+                // Slider starts from the saved Charge price,
+                // not a fixed 10, when Charge is off.
+                initialStars = currentStars = settings != null
+                        && settings.noncontact_peers_paid_stars > 0
+                        ? Utilities.clamp(
+                                settings.noncontact_peers_paid_stars,
+                                getMessagesController().config
+                                        .starsPaidMessageAmountMax.get(), 1)
+                        : 10;
             }
 
             ArrayList<TLGen_PrivacyRule> privacyRules = ContactsController.getInstance(currentAccount).getPrivacyRules(ContactsController.PRIVACY_RULES_TYPE_NO_PAID_MESSAGES);

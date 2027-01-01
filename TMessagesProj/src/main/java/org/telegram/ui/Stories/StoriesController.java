@@ -793,6 +793,19 @@ public class StoriesController {
 
     private void putToAllStories(long dialogId, TLGen_PeerStories stories) {
         TLGen_PeerStories old = allStoriesMap.get(dialogId);
+        if (stories != null) {
+            // A refresh must never un-read: final mark is the max
+            // of server, previous in-memory and local persisted.
+            int merged = Math.max(stories.max_read_id,
+                    dialogIdToMaxReadId.get(dialogId, 0));
+            if (old != null) {
+                merged = Math.max(merged, old.max_read_id);
+            }
+            stories.max_read_id = merged;
+            if (merged > dialogIdToMaxReadId.get(dialogId, 0)) {
+                dialogIdToMaxReadId.put(dialogId, merged);
+            }
+        }
         if (
             old != null && old.stories != null && !old.stories.isEmpty() &&
             stories != null && stories.stories != null && !stories.stories.isEmpty()
@@ -1338,14 +1351,16 @@ public class StoriesController {
         NotificationsController.getInstance(currentAccount).processReadStories(dialogId, newReadId);
         userStories.max_read_id = newReadId;
         dialogIdToMaxReadId.put(dialogId, newReadId);
+        // Always persist locally (profile views too) and always
+        // send: the server mark is idempotent/monotonic, and the
+        // old "only when the id grew" gate dropped real views
+        // whenever the local mark was already ahead of the server.
+        storiesStorage.updateMaxReadId(dialogId, newReadId);
+        TLMethod_stories_readStories req = new TLMethod_stories_readStories();
+        req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
+        req.max_id = storyItem.id;
+        ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
         if (newReadId > currentReadId) {
-            if (!profile) {
-                storiesStorage.updateMaxReadId(dialogId, newReadId);
-            }
-            TLMethod_stories_readStories req = new TLMethod_stories_readStories();
-            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-            req.max_id = storyItem.id;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesReadUpdated);
             return true;
         }
@@ -1400,7 +1415,8 @@ public class StoriesController {
 //            if (userStories.stories.get(i).justUploaded) {
 //                return true;
 //            }
-            if (storyItem.id > userStories.max_read_id) {
+            if (storyItem.id > Math.max(userStories.max_read_id,
+                    dialogIdToMaxReadId.get(dialogId, 0))) {
                 return true;
             }
         }
@@ -1426,7 +1442,8 @@ public class StoriesController {
             if (storyItem.media instanceof TLRPC.TL_messageMediaVideoStream) {
                 return 2;
             }
-            if (storyItem.id > userStories.max_read_id) {
+            if (storyItem.id > Math.max(userStories.max_read_id,
+                    dialogIdToMaxReadId.get(dialogId, 0))) {
                 return 1;
             }
         }
@@ -3809,6 +3826,16 @@ public class StoriesController {
             if (seenStories.contains(storyId)) return false;
             seenStories.add(storyId);
             saveCache();
+            // Mirror the server mark locally (album/pinned view
+            // goes through the same atomic RPC server-side).
+            StoriesController controller = MessagesController
+                    .getInstance(currentAccount).getStoriesController();
+            if (storyId > controller.dialogIdToMaxReadId
+                    .get(dialogId, 0)) {
+                controller.dialogIdToMaxReadId.put(dialogId, storyId);
+                controller.storiesStorage.updateMaxReadId(
+                        dialogId, storyId);
+            }
             TLMethod_stories_incrementStoryViews req = new TLMethod_stories_incrementStoryViews();
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
             req.id.add(storyId);
@@ -5449,6 +5476,7 @@ public class StoriesController {
         }));
     }
 }
+
 
 
 

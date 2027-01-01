@@ -64,6 +64,7 @@ public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
     public BackupImageView nextStickerToSendView;
     private final Theme.ResourcesProvider resourcesProvider;
     boolean wasDraw;
+    private boolean hasSticker;
 
     public ChatGreetingsView(Context context, TLGen_User user, int currentAccount, TLRPC.Document sticker, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -106,6 +107,11 @@ public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
         preloadedGreetingsSticker = sticker;
         if (preloadedGreetingsSticker == null) {
             preloadedGreetingsSticker = MediaDataController.getInstance(currentAccount).getGreetingsSticker();
+        }
+        // No sticker yet: do not reserve its 112dp blank area.
+        // fetchSticker()/setSticker() reveal it when one exists.
+        if (preloadedGreetingsSticker == null) {
+            stickerContainer.setVisibility(View.GONE);
         }
     }
 
@@ -243,8 +249,13 @@ public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
 
     public void setSticker(TLRPC.Document sticker) {
         if (sticker == null) {
+            if (!hasSticker) {
+                stickerContainer.setVisibility(View.GONE);
+            }
             return;
         }
+        hasSticker = true;
+        stickerContainer.setVisibility(View.VISIBLE);
         wasDraw = true;
         nextStickerToSendView.clearImage();
         SvgHelper.SvgDrawable svgThumb = DocumentObject.getSvgThumb(sticker, Theme.key_chat_serviceBackground, 1.0f);
@@ -263,8 +274,13 @@ public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
 
     public void setSticker(String stickerPath) {
         if (stickerPath == null) {
+            if (!hasSticker) {
+                stickerContainer.setVisibility(View.GONE);
+            }
             return;
         }
+        hasSticker = true;
+        stickerContainer.setVisibility(View.VISIBLE);
         wasDraw = true;
         nextStickerToSendView.clearImage();
         stickerToSendView.setImage(ImageLocation.getForPath(stickerPath), "256_256", null, null, 0, null);
@@ -490,6 +506,8 @@ public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
             preloadedGreetingsSticker = MediaDataController.getInstance(currentAccount).getGreetingsSticker();
             if (wasDraw) {
                 setSticker(preloadedGreetingsSticker);
+            } else if (preloadedGreetingsSticker == null && !hasSticker) {
+                stickerContainer.setVisibility(View.GONE);
             }
         }
     }

@@ -2029,7 +2029,15 @@ public class MediaDataController extends BaseController {
                 } else {
                     lastLoadTime = preferences.getLong("lastStickersLoadTimeFavs", 0);
                 }
-                if (Math.abs(System.currentTimeMillis() - lastLoadTime) < 60 * 60 * 1000) {
+                // An empty list must self-heal immediately (e.g.
+                // greetings stickers cached empty by a server
+                // mismatch): the 1h throttle only applies when
+                // there is something to show.
+                boolean emptyList = gif
+                        ? recentGifs == null || recentGifs.isEmpty()
+                        : recentStickers[type] == null
+                                || recentStickers[type].isEmpty();
+                if (!emptyList && Math.abs(System.currentTimeMillis() - lastLoadTime) < 60 * 60 * 1000) {
                     if (gif) {
                         loadingRecentGifs = false;
                     } else {

@@ -206,7 +206,11 @@ public class StoriesStorage {
                     data.reuse();
                 }
                 state.dispose();
-                database.executeFast(String.format(Locale.US, "REPLACE INTO stories_counter VALUES(%d, %d, %d)", dialogId, 0, userStories.max_read_id)).stepThis().dispose();
+                // Monotonic: a stale/zero server page must never
+                // erase a correct local read mark. Old hash marks
+                // sit below the seq id base, so they self-heal on
+                // the first server refresh without wiping data.
+                database.executeFast(String.format(Locale.US, "INSERT INTO stories_counter VALUES(%d, %d, %d) ON CONFLICT(dialog_id) DO UPDATE SET max_read = MAX(max_read, excluded.max_read)", dialogId, 0, userStories.max_read_id)).stepThis().dispose();
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -447,13 +451,15 @@ public class StoriesStorage {
     public void updateMaxReadId(long dialogId, int max_read_id) {
         if (dialogId > 0) {
             TLGen_UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
-            if (userFull != null && userFull.stories != null) {
+            if (userFull != null && userFull.stories != null
+                    && max_read_id > userFull.stories.max_read_id) {
                 userFull.stories.max_read_id = max_read_id;
                 storage.updateUserInfo(userFull, false);
             }
         } else {
             TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
-            if (chatFull != null && chatFull.stories != null) {
+            if (chatFull != null && chatFull.stories != null
+                    && max_read_id > chatFull.stories.max_read_id) {
                 chatFull.stories.max_read_id = max_read_id;
                 storage.updateChatInfo(chatFull, false);
             }
@@ -461,7 +467,7 @@ public class StoriesStorage {
         storage.getStorageQueue().postRunnable(() -> {
             SQLiteDatabase database = storage.getDatabase();
             try {
-                database.executeFast(String.format(Locale.US, "REPLACE INTO stories_counter VALUES(%d, 0, %d)", dialogId, max_read_id)).stepThis().dispose();
+                database.executeFast(String.format(Locale.US, "INSERT INTO stories_counter VALUES(%d, 0, %d) ON CONFLICT(dialog_id) DO UPDATE SET max_read = MAX(max_read, excluded.max_read)", dialogId, max_read_id)).stepThis().dispose();
             } catch (Throwable e) {
                 storage.checkSQLException(e);
             }
@@ -802,3 +808,4 @@ public class StoriesStorage {
         });
     }
 }
+

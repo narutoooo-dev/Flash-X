@@ -1143,6 +1143,13 @@ public final class FlashFiles {
             if (width <= 0) width = 720;
             if (height <= 0) height = 1280;
         }
+        if ("video".equals(kind) || "video_note".equals(kind)
+                || mime.startsWith("video/")) {
+            // 0 dims made a 1x1 video attribute: cells reserved
+            // a sliver/blank instead of a real preview area.
+            if (width <= 0) width = 720;
+            if (height <= 0) height = 720;
+        }
         TLRPC.TL_document document = new TLRPC.TL_document();
         document.id = stableId(bucket + "/" + path);
         document.access_hash = document.id;
@@ -1287,6 +1294,22 @@ public final class FlashFiles {
                     Math.max(0, size));
             thumb.location = location(reference(bucket, path, mime, size,
                     thumb.w, thumb.h, 0, name),
+                    stableId("thumb/" + bucket + "/" + path));
+            document.thumbs.add(thumb);
+            document.flags |= 1;
+        }
+        if (document.thumbs.isEmpty()
+                && ("gif".equals(kind) || "image/gif".equals(mime))) {
+            // GIF cells load the thumb first; without one the
+            // cell stayed blank until the full file arrived.
+            TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();
+            thumb.type = "m";
+            thumb.w = Math.max(1, width);
+            thumb.h = Math.max(1, height);
+            thumb.size = (int) Math.min(Integer.MAX_VALUE,
+                    Math.max(0, size));
+            thumb.location = location(reference(bucket, path, mime,
+                    size, thumb.w, thumb.h, 0, name),
                     stableId("thumb/" + bucket + "/" + path));
             document.thumbs.add(thumb);
             document.flags |= 1;

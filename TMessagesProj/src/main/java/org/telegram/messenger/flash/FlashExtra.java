@@ -186,11 +186,15 @@ public final class FlashExtra {
                 res.hide_read_marks = json.optBoolean("hide_read_marks", false);
                 res.new_noncontact_peers_require_premium =
                         json.optBoolean("require_premium", false);
-                // Charge for Messages price (original): was never
-                // stored/returned, so the setting reset to 0.
+                // Charge for Messages: slider shows the SAVED
+                // price; flag 32 (Charge active) only when the
+                // active price is > 0. Switching to Premium/
+                // Everybody must not erase the saved price.
+                long activeStars = json.optLong("paid_stars", 0);
+                long savedStars = json.optLong("paid_stars_saved", 0);
                 res.noncontact_peers_paid_stars =
-                        json.optLong("paid_stars", 0);
-                if (res.noncontact_peers_paid_stars > 0) {
+                        savedStars > 0 ? savedStars : activeStars;
+                if (activeStars > 0) {
                     res.flags |= 32;
                 }
                 res.display_gifts_button = json.optBoolean("display_gifts_button", true);
@@ -201,18 +205,47 @@ public final class FlashExtra {
         if (request instanceof TLMethod_account_setGlobalPrivacySettings) {
             TLGen_GlobalPrivacySettings settings =
                     ((TLMethod_account_setGlobalPrivacySettings) request).settings;
+            // The Messages privacy screen always sets flag 32
+            // (explicit mode save). Other screens copy the whole
+            // settings object to change one unrelated field;
+            // their copy now carries the SAVED price, so writing
+            // it back would activate Charge by accident. Only an
+            // explicit save writes paid_stars/require_premium;
+            // copy saves omit both and the merge preserves them.
+            final boolean explicitModeSave = (settings.flags & 32) != 0;
+            getSettingsStrict("privacy", stored -> {
             try {
+                long storedActive = stored.optLong("paid_stars", 0);
+                long storedSaved = stored.optLong("paid_stars_saved", 0);
                 JSONObject json = new JSONObject()
                         .put("archive_and_mute",
                                 settings.archive_and_mute_new_noncontact_peers)
                         .put("keep_archived_unmuted", settings.keep_archived_unmuted)
                         .put("keep_archived_folders", settings.keep_archived_folders)
                         .put("hide_read_marks", settings.hide_read_marks)
-                        .put("require_premium",
-                                settings.new_noncontact_peers_require_premium)
-                        .put("paid_stars",
-                                settings.noncontact_peers_paid_stars)
                         .put("display_gifts_button", settings.display_gifts_button);
+                final long activeStars;
+                final long savedStars;
+                final boolean requirePremium;
+                if (explicitModeSave) {
+                    activeStars = settings.noncontact_peers_paid_stars;
+                    requirePremium =
+                            settings.new_noncontact_peers_require_premium;
+                    savedStars = activeStars > 0 ? activeStars
+                            : (storedSaved > 0 ? storedSaved
+                                    : storedActive);
+                    json.put("require_premium", requirePremium)
+                            .put("paid_stars", activeStars);
+                    if (activeStars > 0) {
+                        json.put("paid_stars_saved", activeStars);
+                    }
+                } else {
+                    activeStars = storedActive;
+                    savedStars = storedSaved > 0 ? storedSaved
+                            : storedActive;
+                    requirePremium = stored.optBoolean(
+                            "require_premium", false);
+                }
                 saveSettings("privacy", json, () -> {
                     TLGen_GlobalPrivacySettings_globalPrivacySettings res =
                             new TLGen_GlobalPrivacySettings_globalPrivacySettings();
@@ -222,10 +255,9 @@ public final class FlashExtra {
                     res.keep_archived_folders = settings.keep_archived_folders;
                     res.hide_read_marks = settings.hide_read_marks;
                     res.new_noncontact_peers_require_premium =
-                            settings.new_noncontact_peers_require_premium;
-                    res.noncontact_peers_paid_stars =
-                            settings.noncontact_peers_paid_stars;
-                    if (res.noncontact_peers_paid_stars > 0) {
+                            requirePremium;
+                    res.noncontact_peers_paid_stars = savedStars;
+                    if (activeStars > 0) {
                         res.flags |= 32;
                     }
                     res.display_gifts_button = settings.display_gifts_button;
@@ -234,6 +266,7 @@ public final class FlashExtra {
             } catch (Exception e) {
                 FlashBridge.err(cb, 500, "FLASH_ERROR");
             }
+            }, cb);
             return true;
         }
         if (request instanceof TLMethod_account_getContentSettings) {
