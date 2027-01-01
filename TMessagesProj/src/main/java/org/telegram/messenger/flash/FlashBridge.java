@@ -7516,6 +7516,13 @@ public final class FlashBridge {
     /** Push a fresh bot row into the original UI (profile/chat list). */
     static void pushBotRow(JSONObject bot) {
         if (bot == null) return;
+        // owner_edit_bot_profile returns scalar jsonb: PostgREST
+        // wraps it as [{"owner_edit_bot_profile": {...bot...}}].
+        // Pushing the wrapper built a nameless/photoless bot user,
+        // so a saved bot photo/name never appeared.
+        JSONObject wrapped = bot.optJSONObject(
+                "owner_edit_bot_profile");
+        if (wrapped != null) bot = wrapped;
         invalidateAvatarCache(bot.optString("id", null));
         botRowCache[currentAccount()].put(bot.optString("id"), bot);
         botRowCacheAt[currentAccount()].put(bot.optString("id"),
