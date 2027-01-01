@@ -1475,7 +1475,7 @@ public final class FlashStories {
                                     }
                                 }
                             }
-                            FlashBridge.loadProfiles(new ArrayList<>(viewers), users -> {
+                            FlashBridge.loadProfilesExisting(new ArrayList<>(viewers), users -> {
                                 res.users.addAll(users);
                                 FlashBridge.ok(cb, res);
                             });
@@ -1582,7 +1582,12 @@ public final class FlashStories {
                 res.next_offset = String.valueOf(offset + limit);
                 res.flags |= 1;
             }
-            FlashBridge.loadProfiles(new ArrayList<>(viewers), users -> {
+            FlashBridge.loadProfilesExisting(new ArrayList<>(viewers), users -> {
+                java.util.Set<Long> real = new HashSet<>();
+                for (TLGen_User u : users) real.add(u.id);
+                res.views.removeIf(v -> !real.contains(v.user_id));
+                res.count = Math.max(res.views.size(),
+                        Math.min(res.count, res.views.size()));
                 res.users.addAll(users);
                 FlashBridge.ok(cb, res);
             });
