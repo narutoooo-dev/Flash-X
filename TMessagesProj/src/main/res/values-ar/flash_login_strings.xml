@@ -2,4 +2,6 @@
 <resources>
     <string name="SentBotVerifyCode">أرسل الرمز إلى بوت التحقق وشارك رقم هاتفك، وسيكتمل تسجيل الدخول تلقائيًا هنا.</string>
     <string name="SentAnonymousNumberCode">أرسلنا الرمز إلى محادثة **Flash Messenger** في Flash X. أدخله هنا لتسجيل الدخول برقمك المجهول.</string>
+    <string name="FlashLoginServerBusy">الخادم مشغول الآن ولم يتمكن من إرسال الرمز. حاول مرة أخرى بعد قليل.</string>
+    <string name="FlashLoginBotNotConfigured">إرسال الرمز غير مهيأ على الخادم بعد. حاول مرة أخرى لاحقًا.</string>
 </resources>

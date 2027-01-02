@@ -299,6 +299,10 @@ public final class FlashSupabaseClient {
     }
 
     private static int priorityOf(String label) {
+        // Login code start: the user is staring at the phone screen;
+        // it must never queue behind background reads (2027-01-02
+        // +888 generic error: no session was ever created).
+        if ("anon:start_phone_verification".equals(label)) return 0;
         if ("send_message".equals(label)
                 || "flash_secret_send".equals(label)) return 0;
         if ("wallet_transfer".equals(label)) return 1;

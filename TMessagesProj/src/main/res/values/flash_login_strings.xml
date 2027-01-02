@@ -2,4 +2,6 @@
 <resources>
     <string name="SentBotVerifyCode">Send the code to the verification bot and share your phone number, and sign-in will complete automatically here.</string>
     <string name="SentAnonymousNumberCode">We\'ve sent the code to your **Flash Messenger** chat in Flash X. Enter it here to sign in with your anonymous number.</string>
+    <string name="FlashLoginServerBusy">The server is busy right now and could not send the code. Please try again in a moment.</string>
+    <string name="FlashLoginBotNotConfigured">Code delivery is not configured on the server yet. Please try again later.</string>
 </resources>

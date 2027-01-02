@@ -5996,8 +5996,19 @@ public final class FlashBridge {
                                         || "anonymous_number_unavailable"
                                                 .equals(e)) {
                                     err(cb, 400, "PHONE_NUMBER_INVALID");
-                                } else {
+                                } else if ("bot_not_configured".equals(e)) {
                                     err(cb, 500, "BOT_NOT_CONFIGURED");
+                                } else {
+                                    // Empty/unknown/server_busy answer:
+                                    // transient, retry the start (a
+                                    // fresh start cancels the previous
+                                    // pending session server-side)
+                                    // instead of an instant generic
+                                    // failure. No number in the log.
+                                    FileLog.e("FlashBridge sendCode"
+                                            + " transient answer attempt="
+                                            + attempt);
+                                    retryStartPhoneVerification(cb, attempt);
                                 }
                                 return;
                             }
@@ -6097,6 +6108,13 @@ public final class FlashBridge {
                             // Only transport failures (code < 0),
                             // 408/429 and 5xx are retried.
                             String m = msg == null ? "" : msg;
+                            // Last HTTP cause, no number/code.
+                            FileLog.e("FlashBridge sendCode http="
+                                    + code + " attempt=" + attempt);
+                            if (m.contains("server_busy")) {
+                                retryStartPhoneVerification(cb, attempt);
+                                return;
+                            }
                             if (code >= 400 && code < 500
                                     && code != 408 && code != 429) {
                                 if (m.contains(
@@ -6123,7 +6141,9 @@ public final class FlashBridge {
 
     private static void retryStartPhoneVerification(RequestDelegate cb, int attempt) {
         if (attempt >= 4) {
-            err(cb, 500, "FLASH_ERROR");
+            // Specific honest reason in the original alert, not the
+            // generic "An error occurred."
+            err(cb, 500, "SERVER_BUSY");
             return;
         }
         FlashGuard.delayed("retry-start-phone", 1500L * (attempt + 1),

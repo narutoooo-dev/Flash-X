@@ -3534,7 +3534,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             });
                         } else if (error.text.startsWith("SIM_") && showSimError(error.text, phone)) {
                             FileLog.d("sendCode refused by the SIM: " + error.text);
-                        } else if (error.text.contains("FLASH_ERROR") || error.text.contains("BOT_NOT_CONFIGURED")) {
+                        } else if (error.text.contains("SERVER_BUSY")) {
+                            needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString(R.string.FlashLoginServerBusy));
+                        } else if (error.text.contains("BOT_NOT_CONFIGURED")) {
+                            needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString(R.string.FlashLoginBotNotConfigured));
+                        } else if (error.text.contains("FLASH_ERROR")) {
                             // Our server could not start verification:
                             // processError has no auth.sendCode branch
                             // and returned null, so the failure was

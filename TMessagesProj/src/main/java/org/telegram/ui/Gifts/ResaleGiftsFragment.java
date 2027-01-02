@@ -1176,7 +1176,9 @@ public class ResaleGiftsFragment extends BaseFragment implements NotificationCen
         if (emptyView != null) {
             emptyView.setUnlisted(list.getUnlistedCount() > 0 ? unlistedText(true) : null);
         }
-        updateEmptyView(items.isEmpty() && !list.loading);
+        // The standalone +888 row is always an item, so items.isEmpty()
+        // swallowed the empty view; judge by the gift lots themselves.
+        updateEmptyView(list.gifts.isEmpty() && !list.loading);
     }
 
     private LinkSpanDrawable.LinksTextView unlistedFooterView;
