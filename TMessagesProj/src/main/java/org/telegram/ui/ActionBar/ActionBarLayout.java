@@ -774,6 +774,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private boolean showLastAfterAnimation;
     private long transitionAnimationStartTime;
     private Runnable transitionWatchdogRunnable;
+    private Runnable slideWatchdogRunnable;
     private long layoutAnimationStartTime;
     private boolean inActionMode;
     private int startedTrackingPointerId;
@@ -1498,6 +1499,15 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     // defers while a keyboard-close / delayed-open runnable is pending,
     // so legitimate delayed starts are not cut short.
     private void scheduleTransitionWatchdog() {
+        scheduleTransitionWatchdog(0);
+    }
+
+    // Deferrals are capped: a keyboard-close / delayed-open / swipe
+    // state that never clears used to defer (or silently kill) the
+    // watchdog forever, leaving the two containers overlapped with
+    // the chat list ghosting over the opened topic. After the cap
+    // the transition is force-ended through the normal path.
+    private void scheduleTransitionWatchdog(final int deferrals) {
         cancelTransitionWatchdog();
         Runnable watchdog = new Runnable() {
             @Override
@@ -1509,11 +1519,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 if (!transitionAnimationInProgress) {
                     return;
                 }
-                if (waitingForKeyboardCloseRunnable != null || delayedOpenAnimationRunnable != null) {
-                    scheduleTransitionWatchdog();
-                    return;
-                }
-                if (startedTracking || animationInProgress || predictiveBackInProgress) {
+                boolean busy = waitingForKeyboardCloseRunnable != null
+                        || delayedOpenAnimationRunnable != null
+                        || startedTracking || animationInProgress
+                        || predictiveBackInProgress;
+                if (busy && deferrals < 5) {
+                    scheduleTransitionWatchdog(deferrals + 1);
                     return;
                 }
                 onAnimationEndCheck(true);
@@ -1521,6 +1532,48 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         };
         transitionWatchdogRunnable = watchdog;
         AndroidUtilities.runOnUIThread(watchdog, 400);
+    }
+
+    // Swipe / predictive-back slide watchdog: if the animator never
+    // delivers its end (cancelled under jank, removed view), end the
+    // slide once through onSlideAnimationEnd. Idempotent: a late
+    // animator callback after this (or a natural end before it) is a
+    // no-op, and the animator's listeners are dropped before cancel
+    // so its cancel callback cannot flip the slide direction.
+    private void scheduleSlideWatchdog(final boolean backAnimation) {
+        cancelSlideWatchdog();
+        Runnable watchdog = new Runnable() {
+            @Override
+            public void run() {
+                if (slideWatchdogRunnable != this) {
+                    return;
+                }
+                slideWatchdogRunnable = null;
+                if (!animationInProgress) {
+                    return;
+                }
+                if (backAnimator != null) {
+                    AnimatorSet animator = backAnimator;
+                    backAnimator = null;
+                    animator.removeAllListeners();
+                    animator.cancel();
+                }
+                predictiveBackInProgress = false;
+                if (containerView != null) {
+                    containerView.setAlpha(1.0f);
+                }
+                onSlideAnimationEnd(backAnimation);
+            }
+        };
+        slideWatchdogRunnable = watchdog;
+        AndroidUtilities.runOnUIThread(watchdog, 700);
+    }
+
+    private void cancelSlideWatchdog() {
+        if (slideWatchdogRunnable != null) {
+            AndroidUtilities.cancelRunOnUIThread(slideWatchdogRunnable);
+            slideWatchdogRunnable = null;
+        }
     }
 
     private void cancelTransitionWatchdog() {
@@ -1531,8 +1584,18 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private void onSlideAnimationEnd(final boolean backAnimation) {
+        // Idempotent: natural animator end, its cancel callback and
+        // the slide watchdog may race; only the first ends the slide.
+        if (!animationInProgress && !startedTracking
+                && !predictiveBackInProgress) {
+            return;
+        }
+        cancelSlideWatchdog();
         if (!backAnimation) {
             if (fragmentsStack.size() < 2) {
+                startedTracking = false;
+                animationInProgress = false;
+                restoreContainerInvariantAfterTransition();
                 checkBlackScreen("onSlideAnimationEnd exit");
                 return;
             }
@@ -1921,6 +1984,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         animatorSet.start();
         animationInProgress = true;
         layoutToIgnore = containerViewBack;
+        scheduleSlideWatchdog(backAnimation);
     }
 
     @Override
@@ -2171,7 +2235,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     float clampedInterpolated = preview
                             ? MathUtils.clamp(interpolated, 0, 1)
                             : MathUtils.clamp(interpolated * 1.8f, 0, 1);
-                    containerView.setAlpha(clampedInterpolated);
+                    // Flash: incoming container opaque from the
+                    // first frame; the original 48dp slide below is
+                    // kept, only the fade that let the chat list
+                    // ghost over the opened topic is gone. Preview
+                    // keeps its original alpha curve.
+                    containerView.setAlpha(preview
+                            ? clampedInterpolated : 1.0f);
                     if (preview) {
                         containerView.setScaleX(0.7f + 0.3f * interpolated);
                         containerView.setScaleY(0.7f + 0.3f * interpolated);
@@ -2196,7 +2266,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     float clampedReverseInterpolated = preview
                             ? MathUtils.clamp(1f - interpolated, 0, 1)
                             : MathUtils.clamp((1f - interpolated) * 1.8f, 0, 1);
-                    containerViewBack.setAlpha(clampedReverseInterpolated);
+                    // Flash: closing container stays opaque while
+                    // it slides out over the revealed screen (same
+                    // first-frame rule as open); preview unchanged.
+                    containerViewBack.setAlpha(preview
+                            ? clampedReverseInterpolated : 1.0f);
                     if (preview) {
                         containerViewBack.setScaleX(0.9f + 0.1f * (1.0f - interpolated));
                         containerViewBack.setScaleY(0.9f + 0.1f * (1.0f - interpolated));
@@ -2488,6 +2562,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 transitionAnimationPreviewMode = preview;
                 transitionAnimationStartTime = System.currentTimeMillis();
                 transitionAnimationInProgress = true;
+                // Incoming container in front from transition start.
+                bringChildToFront(containerView);
+                if (sheetContainer != null) {
+                    bringChildToFront(sheetContainer);
+                }
                 scheduleTransitionWatchdog();
                 layoutToIgnore = containerView;
                 onOpenAnimationEndRunnable = () -> {
@@ -2523,7 +2602,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     animation = fragment.onCustomTransitionAnimation(true, () -> onAnimationEndCheck(false));
                 }
                 if (animation == null) {
-                    containerView.setAlpha(0.0f);
+                    containerView.setAlpha(preview ? 0.0f : 1.0f);
                     if (preview) {
                         containerView.setTranslationX(0.0f);
                         containerView.setScaleX(0.9f);
@@ -2946,6 +3025,14 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             if (needAnimation) {
                 transitionAnimationStartTime = System.currentTimeMillis();
                 transitionAnimationInProgress = true;
+                // Closing container in front of the revealed one
+                // from transition start, revealed opaque beneath.
+                containerView.setAlpha(1.0f);
+                containerViewBack.setAlpha(1.0f);
+                bringChildToFront(containerViewBack);
+                if (sheetContainer != null) {
+                    bringChildToFront(sheetContainer);
+                }
                 scheduleTransitionWatchdog();
                 layoutToIgnore = containerView;
                 final BaseFragment previousFragmentFinal = previousFragment;

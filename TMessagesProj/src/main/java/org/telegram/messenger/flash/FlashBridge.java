@@ -8418,8 +8418,13 @@ public final class FlashBridge {
             }
             if (!chat.has("is_scam")) result.scam = cached.scam;
             if (!chat.has("is_fake")) result.fake = cached.fake;
-            boolean roleKnown = chat.has("_role") || chat.has("_my_role")
-                    || chat.has("_is_admin");
+            // Empty _role/_my_role is unknown, not "member": a row
+            // built without my member entry must not overwrite the
+            // cached creator/admin identity (owner lost the compose
+            // box in a closed General topic that way).
+            boolean roleKnown = !chat.optString("_role", "").isEmpty()
+                    || !chat.optString("_my_role", "").isEmpty()
+                    || chat.optBoolean("_is_admin", false);
             if (!roleKnown) {
                 result.creator = result.creator || cached.creator;
                 if (cached.admin_rights != null
@@ -11422,7 +11427,10 @@ public final class FlashBridge {
                                                 JSONObject m = members.optJSONObject(j);
                                                 if (m != null && me != null
                                                         && me.equals(m.optString("user_id"))) {
-                                                    chat.put("_role", m.optString("role", ""));
+                                                    String myRole = m.optString("role", "");
+                                                    if (!myRole.isEmpty()) {
+                                                        chat.put("_role", myRole);
+                                                    }
                                                     if (m.optJSONObject("admin_rights") != null) {
                                                         chat.put("_admin_rights",
                                                                 m.optJSONObject("admin_rights"));
@@ -15232,6 +15240,34 @@ public final class FlashBridge {
         FlashSupabaseClient.Callback<JSONArray> done =
                 new FlashSupabaseClient.Callback<JSONArray>() {
             @Override public void onSuccess(JSONArray rows) {
+                // Server confirmation, not optimism: a pin that
+                // returned no row was refused/filtered by RLS and
+                // must surface as an error, never "Message pinned".
+                if (!unpin && (rows == null || rows.length() == 0)) {
+                    err(cb, 403, "PIN_FORBIDDEN");
+                    return;
+                }
+                if (unpin && (rows == null || rows.length() == 0)) {
+                    // Delete filtered by RLS also returns empty:
+                    // success only if the pin row is really gone.
+                    client().select("pinned_messages",
+                            "chat_id=eq." + chatUuid
+                                    + "&message_id=eq." + messageUuid
+                                    + "&select=message_id",
+                            new FlashSupabaseClient.Callback<JSONArray>() {
+                                @Override public void onSuccess(JSONArray left) {
+                                    if (left != null && left.length() > 0) {
+                                        err(cb, 403, "PIN_FORBIDDEN");
+                                    } else {
+                                        onSuccess(new JSONArray().put(new JSONObject()));
+                                    }
+                                }
+                                @Override public void onError(int code, String msg) {
+                                    err(cb, 403, "PIN_FORBIDDEN");
+                                }
+                            });
+                    return;
+                }
                 if (unpin) {
                     Integer current = pinnedMsgByChat[currentAccount()].get(chatUuid);
                     if (current != null && current == msgSeq) {

@@ -7764,7 +7764,14 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void pinMessage(TLGen_Chat chat, TLGen_User user, int id, boolean unpin, boolean oneSide, boolean notify) {
+        pinMessage(chat, user, id, unpin, oneSide, notify, null);
+    }
+
+    public void pinMessage(TLGen_Chat chat, TLGen_User user, int id, boolean unpin, boolean oneSide, boolean notify, Utilities.Callback2<Boolean, TLRPC.TL_error> done) {
         if (chat == null && user == null) {
+            if (done != null) {
+                done.run(false, null);
+            }
             return;
         }
         TLMethod_messages_updatePinnedMessage req = new TLMethod_messages_updatePinnedMessage();
@@ -7780,6 +7787,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 getMessagesStorage().updatePinnedMessages(chat != null ? -chat.id : user.id, ids, !unpin, -1, 0, false, null);
                 TLGen_Updates updates = (TLGen_Updates) response;
                 processUpdates(updates, false);
+            }
+            if (done != null) {
+                done.run(error == null, error);
             }
         });
     }

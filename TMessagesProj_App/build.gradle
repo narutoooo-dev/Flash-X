@@ -154,7 +154,7 @@ android {
         targetSdk 36
         // Single source: gradle.properties (was stale 13.4.13
         // while BUILD_VERSION_STRING moved on; fixed 13.4.29).
-        versionName '13.5.9'
+        versionName '13.5.10'
         ndkVersion "27.2.12479018"
 
         multiDexEnabled true

@@ -2259,7 +2259,12 @@ final class FlashChats {
                     && (viewerRights == null || viewerRights.length() == 0
                         || viewerRights.optBoolean("change_info", false)));
             try {
-                chat.put("_role", viewerRole);
+                // Absent member row = unknown role; writing "" made
+                // toChat treat the owner as a plain member and skip
+                // cached-identity restore.
+                if (!viewerRole.isEmpty()) {
+                    chat.put("_role", viewerRole);
+                }
                 if (viewerRights != null) {
                     chat.put("_admin_rights", viewerRights);
                 }
@@ -4672,7 +4677,8 @@ final class FlashChats {
         topic.hidden = row.optBoolean("hidden", false);
         topic.pinned = row.optBoolean("pinned", false);
         topic.pinnedOrder = row.optInt("pinned_order", 0);
-        topic.my = FlashBridge.client().getUserId() != null
+        topic.my = row.has("my") ? row.optBoolean("my", false)
+                : FlashBridge.client().getUserId() != null
                 && FlashBridge.client().getUserId()
                         .equals(row.optString("created_by", ""));
         // Real counters/top from flash_forum_topics (v45); the old
@@ -4704,7 +4710,9 @@ final class FlashChats {
         peer.channel_id = FlashBridge.longId(chatId);
         topic.peer = peer;
         TLGen_Peer_peerUser from = new TLGen_Peer_peerUser();
-        from.user_id = FlashBridge.longId(row.optString("created_by", ""));
+        String fromId = FlashBridge.cleanText(row.optString("from_id", null));
+        from.user_id = FlashBridge.longId(fromId != null ? fromId
+                : row.optString("created_by", ""));
         topic.from_id = from;
         topic.notify_settings = topicNotify(row.optJSONObject("notify_settings"));
         String draft = FlashBridge.cleanText(row.optString("draft_text", null));

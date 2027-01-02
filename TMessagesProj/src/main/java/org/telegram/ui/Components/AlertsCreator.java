@@ -574,6 +574,11 @@ public class AlertsCreator {
                     case "SCHEDULE_TOO_MUCH":
                         showSimpleToast(fragment, LocaleController.getString(R.string.MessageScheduledLimitReached));
                         break;
+                    case "TOPIC_CLOSED":
+                        // Flash: original closed-topic banner instead
+                        // of a silent red bubble.
+                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, LocaleController.getString(R.string.TopicClosedByAdmin));
+                        break;
                 }
             }
         } else if (request instanceof TLMethod_messages_importChatInvite) {

@@ -36193,15 +36193,24 @@ public class ChatActivity extends BaseFragment implements
                     checks = new boolean[]{false, true};
                 }
                 builder.setPositiveButton(LocaleController.getString(R.string.PinMessage), (dialogInterface, i) -> {
-                    getMessagesController().pinMessage(currentChat, currentUser, mid, false, !checks[1], checks[0]);
-                    Bulletin bulletin = BulletinFactory.createPinMessageBulletin(this, themeDelegate);
-                    bulletin.show();
-                    View view = bulletin.getLayout();
-                    view.postDelayed(() -> {
-                        try {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-                        } catch (Exception ignored) {}
-                    }, 550);
+                    // Flash: "Message pinned" only after the server
+                    // confirms the pin row; a refused pin (member
+                    // without pin permission) shows the original
+                    // error bulletin instead of a false success.
+                    getMessagesController().pinMessage(currentChat, currentUser, mid, false, !checks[1], checks[0], (success, error) -> AndroidUtilities.runOnUIThread(() -> {
+                        if (success) {
+                            Bulletin bulletin = BulletinFactory.createPinMessageBulletin(this, themeDelegate);
+                            bulletin.show();
+                            View view = bulletin.getLayout();
+                            view.postDelayed(() -> {
+                                try {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                                } catch (Exception ignored) {}
+                            }, 550);
+                        } else {
+                            BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.ErrorOccurred)).show();
+                        }
+                    }));
                 });
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                 showDialog(builder.create());
@@ -48040,6 +48049,16 @@ public class ChatActivity extends BaseFragment implements
             allowChatActions = false;
         }
 
+        // Flash: in the general (view-as-messages) forum view the
+        // long-press Reply gate was weaker than swipe-to-reply: it
+        // offered Reply into a closed topic and the send then failed
+        // red with TOPIC_CLOSED. Same gate as swipe: only when the
+        // selected message's topic accepts a send from this user
+        // (open topic, topic creator, or manage_topics admin).
+        final boolean allowReplyToTopic = currentChat == null
+                || !ChatObject.isForum(currentChat) || isTopic
+                || canSendMessageToTopic(selectedObject);
+
         if (message.isSponsored() && !getUserConfig().isPremium() && !getMessagesController().premiumFeaturesBlocked() && !message.sponsoredCanReport) {
             items.add(LocaleController.getString(R.string.HideAd));
             options.add(OPTION_HIDE_SPONSORED_MESSAGE);
@@ -48090,7 +48109,7 @@ public class ChatActivity extends BaseFragment implements
             icons.add(deleteIconRes);
         } else if (type == 1) {
             if (currentChat != null) {
-                if ((allowChatActions || isEphemeralFromBot) && (primaryMessage == null || !primaryMessage.isWelcomeMessage()) && !isInsideContainer && chatMode != MODE_WELCOME_MESSAGES) {
+                if ((allowChatActions || isEphemeralFromBot) && allowReplyToTopic && (primaryMessage == null || !primaryMessage.isWelcomeMessage()) && !isInsideContainer && chatMode != MODE_WELCOME_MESSAGES) {
                     items.add(LocaleController.getString(R.string.Reply));
                     options.add(OPTION_REPLY);
                     icons.add(R.drawable.menu_reply);
@@ -48194,7 +48213,7 @@ public class ChatActivity extends BaseFragment implements
                         icons.add(R.drawable.msg_fave);
                     }
                 }
-                if (((allowChatActions || isEphemeralFromBot) || !noforwardsOrPaidMedia && ChatObject.isChannelAndNotMegaGroup(currentChat) && !selectedObject.isSponsored() && selectedObject.contentType == ChatItemType.MESSAGE && chatMode == MODE_DEFAULT) && !isInsideContainer && (primaryMessage == null || !primaryMessage.isWelcomeMessage()) && chatMode != MODE_WELCOME_MESSAGES) {
+                if ((((allowChatActions || isEphemeralFromBot) || !noforwardsOrPaidMedia && ChatObject.isChannelAndNotMegaGroup(currentChat) && !selectedObject.isSponsored() && selectedObject.contentType == ChatItemType.MESSAGE && chatMode == MODE_DEFAULT) && allowReplyToTopic) && !isInsideContainer && (primaryMessage == null || !primaryMessage.isWelcomeMessage()) && chatMode != MODE_WELCOME_MESSAGES) {
                     items.add(LocaleController.getString(R.string.Reply));
                     options.add(OPTION_REPLY);
                     icons.add(R.drawable.menu_reply);
